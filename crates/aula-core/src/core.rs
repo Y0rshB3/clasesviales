@@ -92,7 +92,9 @@ impl Core {
         windows: Arc<dyn WindowHost>,
         secrets: Arc<dyn SecretStore>,
     ) -> AppResult<Core> {
-        let paths = Paths::new(data_dir);
+        // Rutas absolutas: los programas externos (LibreOffice) no dependen del directorio actual.
+        let data_dir = std::path::absolute(data_dir)?;
+        let paths = Paths::new(&data_dir);
         std::fs::create_dir_all(&paths.library_dir)?;
         std::fs::create_dir_all(&paths.backups_dir)?;
         let mut conn = crate::db::open(&paths.db_path, &paths.backups_dir)?;

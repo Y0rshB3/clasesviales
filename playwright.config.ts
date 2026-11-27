@@ -16,6 +16,7 @@ export default defineConfig({
     deviceScaleFactor: 2,
     locale: 'es-ES',
     trace: 'off',
+    screenshot: 'only-on-failure',
     launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
   },
   webServer: {

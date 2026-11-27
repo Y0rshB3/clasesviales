@@ -114,7 +114,7 @@ impl Converter for LibreOffice {
     }
     fn convert(&self, input: &Path, out_dir: &Path) -> Result<PathBuf, String> {
         // Perfil propio: funciona aunque el profesor tenga LibreOffice abierto.
-        let profile = out_dir.join("perfil-libreoffice");
+        let profile = std::path::absolute(out_dir.join("perfil-libreoffice")).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&self.exe);
         cmd.arg(format!("-env:UserInstallation={}", file_url(&profile)))
             .args(["--headless", "--norestore", "--nolockcheck", "--nodefault", "--convert-to", "pdf", "--outdir"])
@@ -277,6 +277,13 @@ mod tests {
     fn file_urls_are_encoded() {
         assert_eq!(file_url(Path::new("/tmp/mi perfil")), "file:///tmp/mi%20perfil");
         assert_eq!(file_url(Path::new(r"C:\Users\Profe Ñ\x")), "file:///C:/Users/Profe%20%C3%91/x");
+    }
+
+    #[test]
+    fn libreoffice_profile_uses_absolute_path() {
+        let rel = Path::new("tmp-relativo/perfil");
+        let url = file_url(&std::path::absolute(rel).unwrap());
+        assert!(url.contains("tmp-relativo") && url.len() > "file:///tmp-relativo/perfil".len(), "{url}");
     }
 
     /// Conversión real si LibreOffice está instalado (en CI se instala).

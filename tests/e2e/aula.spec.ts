@@ -358,6 +358,14 @@ a) Sí
       const url = teacher.locator('#ia input.input').first()
       await url.fill('http://127.0.0.1:11999')
       await url.press('Enter')
+      // Diagnóstico (aparece en el registro de CI si algo falla).
+      const diag = await teacher.evaluate(async () => {
+        const call = async (cmd: string) =>
+          (await fetch('/api/invoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd, args: {} }) })).json()
+        const s = await call('settings.get')
+        return { provider: s.aiProvider, url: s.ollamaUrl, status: await call('ai.status') }
+      })
+      console.log('[diagnóstico IA]', JSON.stringify(diag))
       // Espera a que se guarde la dirección y aparezcan los modelos de Ollama.
       await expect(async () => {
         await teacher.getByRole('button', { name: 'Probar conexión' }).click()

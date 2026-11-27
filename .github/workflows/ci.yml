@@ -53,6 +53,12 @@ jobs:
         with:
           name: capturas
           path: docs/capturas/
+      - name: Detalle de fallos de Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fallos-playwright
+          path: test-results/
 
   windows:
     name: Instalador para Windows

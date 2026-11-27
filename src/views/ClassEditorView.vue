@@ -31,6 +31,7 @@ import { useImport } from '@/composables/useImport'
 import { useDropTarget } from '@/composables/useDrop'
 import { blockKinds } from '@/texts/es'
 import TimeBar from '@/components/TimeBar.vue'
+import SyncedInput from '@/components/SyncedInput.vue'
 import ContentPicker from '@/components/ContentPicker.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 
@@ -92,12 +93,6 @@ async function withUndo(label: string, fn: () => Promise<ClassDetail>) {
 
 const updateClass = (patch: Parameters<typeof api.classes.update>[1]) => apply(() => api.classes.update(props.id, patch))
 const updateBlock = (b: Block, patch: Parameters<typeof api.blocks.update>[1]) => apply(() => api.blocks.update(b.id, patch))
-
-let notesTimer: number | undefined
-function debounced(fn: () => void) {
-  window.clearTimeout(notesTimer)
-  notesTimer = window.setTimeout(fn, 600)
-}
 
 function setMinutes(b: Block, delta: number) {
   const m = Math.max(1, b.plannedMinutes + delta)
@@ -202,12 +197,12 @@ async function duplicate(asTemplate: boolean) {
 
     <div class="page-head" style="align-items: flex-start">
       <div class="spacer col" style="gap: 8px">
-        <input
+        <SyncedInput
           class="input input-title"
-          :value="detail.title"
+          :model-value="detail.title"
           aria-label="Nombre de la clase"
           data-testid="editor-title"
-          @change="updateClass({ title: ($event.target as HTMLInputElement).value })"
+          @save="(v) => updateClass({ title: v })"
         />
         <div class="row">
           <select
@@ -235,15 +230,15 @@ async function duplicate(asTemplate: boolean) {
               {{ formatMinutes(m) }}
             </button>
             <button class="chip" :aria-pressed="custom" @click="custom = true">Otra</button>
-            <input
+            <SyncedInput
               v-if="custom"
               type="number"
               class="input"
               style="width: 100px"
               min="10"
-              :value="detail.targetMinutes"
+              :model-value="String(detail.targetMinutes)"
               aria-label="Duración en minutos"
-              @change="updateClass({ targetMinutes: Number(($event.target as HTMLInputElement).value) })"
+              @save="(v) => updateClass({ targetMinutes: Number(v) })"
             />
           </div>
         </div>
@@ -270,12 +265,12 @@ async function duplicate(asTemplate: boolean) {
         >
           <div class="row" style="gap: 8px">
             <span class="timebar-seg" :class="`k-${b.kind}`" style="width: 6px; height: 34px; border-radius: 4px" />
-            <input
+            <SyncedInput
               class="input"
               style="font-weight: 650; flex: 1; min-width: 180px"
-              :value="b.title"
+              :model-value="b.title"
               aria-label="Nombre de la parte"
-              @change="updateBlock(b, { title: ($event.target as HTMLInputElement).value })"
+              @save="(v) => updateBlock(b, { title: v })"
             />
             <select class="select" style="width: auto" :value="b.kind" aria-label="Tipo de parte" @change="updateBlock(b, { kind: ($event.target as HTMLSelectElement).value as BlockKind })">
               <option v-for="(label, k) in blockKinds" :key="k" :value="k">{{ label }}</option>
@@ -316,26 +311,26 @@ async function duplicate(asTemplate: boolean) {
                   </span>
                   <template v-if="it.resource?.kind === 'pdf'">
                     · Páginas
-                    <input
+                    <SyncedInput
                       class="input"
                       style="width: 64px; min-height: 30px; padding: 2px 6px"
                       type="number"
                       min="1"
-                      :placeholder="'1'"
-                      :value="it.pageFrom ?? ''"
+                      placeholder="1"
+                      :model-value="String(it.pageFrom ?? '')"
                       aria-label="Desde la página"
-                      @change="setPages(it, ($event.target as HTMLInputElement).value, String(it.pageTo ?? ''))"
+                      @save="(v) => setPages(it, v, String(it.pageTo ?? ''))"
                     />
                     a
-                    <input
+                    <SyncedInput
                       class="input"
                       style="width: 64px; min-height: 30px; padding: 2px 6px"
                       type="number"
                       min="1"
                       :placeholder="String(it.resource.pageCount ?? '')"
-                      :value="it.pageTo ?? ''"
+                      :model-value="String(it.pageTo ?? '')"
                       aria-label="Hasta la página"
-                      @change="setPages(it, String(it.pageFrom ?? ''), ($event.target as HTMLInputElement).value)"
+                      @save="(v) => setPages(it, String(it.pageFrom ?? ''), v)"
                     />
                   </template>
                 </div>
@@ -363,15 +358,17 @@ async function duplicate(asTemplate: boolean) {
               <NotebookPen :size="16" /> Notas privadas<span v-if="b.notes" class="badge badge-blue">1</span>
             </button>
           </div>
-          <textarea
+          <SyncedInput
             v-if="openNotes[b.id] || b.notes"
+            multiline
+            :debounce="600"
             class="textarea"
             style="margin: 10px 0 0 14px; width: calc(100% - 14px)"
-            :value="b.notes"
+            :model-value="b.notes"
             placeholder="Solo usted verá estas notas durante la clase."
             :data-testid="`notes-${bi}`"
             @click.stop
-            @input="debounced(() => updateBlock(b, { notes: ($event.target as HTMLTextAreaElement).value }))"
+            @save="(v) => updateBlock(b, { notes: v })"
           />
         </section>
 
@@ -394,12 +391,14 @@ async function duplicate(asTemplate: boolean) {
         </div>
         <div class="card col">
           <h3><NotebookPen :size="18" /> Notas de la clase</h3>
-          <textarea
+          <SyncedInput
+            multiline
+            :debounce="600"
             class="textarea"
             rows="6"
-            :value="detail.notes"
+            :model-value="detail.notes"
             placeholder="Recordatorios para usted. Nunca se muestran a los alumnos."
-            @input="debounced(() => updateClass({ notes: ($event.target as HTMLTextAreaElement).value }))"
+            @save="(v) => updateClass({ notes: v })"
           />
         </div>
         <div class="card col small muted">

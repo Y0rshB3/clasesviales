@@ -890,7 +890,7 @@ fn import_presentation(
     if let Some(existing) = resources::find_by_sha(&core.db(), &sha)? {
         return Ok((existing, true, None));
     }
-    let work = core.paths.data_dir.join("convirtiendo").join(crate::util::new_id());
+    let work = std::path::absolute(core.paths.data_dir.join("convirtiendo").join(crate::util::new_id()))?;
     std::fs::create_dir_all(&work)?;
     let result = (|| -> AppResult<(Resource, bool, Option<&'static str>)> {
         // Se trabaja sobre una copia con nombre simple: el original nunca se toca.

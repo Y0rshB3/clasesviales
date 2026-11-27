@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Archive, CircleCheck, FileInput, Monitor, Moon, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
 import type { AiStatus, AppInfo, BackupManifest, ConverterStatus, MonitorInfo, TrashItem } from '@shared/types'
@@ -25,6 +25,15 @@ const testing = ref(false)
 const restoreCandidate = ref<{ path: string; manifest: BackupManifest } | null>(null)
 const confirmEmpty = ref(false)
 const busy = ref(false)
+
+// Campos de texto con copia local: lo que el profesor escribe no se pierde si la
+// pantalla se actualiza antes de guardar (solo se sincronizan si cambia lo guardado).
+const ollamaUrl = ref('')
+const wifiName = ref('')
+const livePort = ref(47800)
+watch(() => s.value?.ollamaUrl, (v) => (ollamaUrl.value = v ?? ''), { immediate: true })
+watch(() => s.value?.liveWifiName, (v) => (wifiName.value = v ?? ''), { immediate: true })
+watch(() => s.value?.livePort, (v) => (livePort.value = v ?? 47800), { immediate: true })
 
 const entityNames: Record<string, string> = {
   modules: 'Módulo',
@@ -191,11 +200,11 @@ async function clearAiHistory() {
       <div class="grid grid-2">
         <label class="field">
           <span>Nombre del WiFi del aula (se muestra a los alumnos)</span>
-          <input class="input" :value="s.liveWifiName" placeholder="Ej.: AulaVial" @change="update({ liveWifiName: ($event.target as HTMLInputElement).value })" />
+          <input v-model="wifiName" class="input" placeholder="Ej.: AulaVial" @change="update({ liveWifiName: wifiName })" />
         </label>
         <label class="field">
           <span>Puerto (avanzado)</span>
-          <input class="input" type="number" min="1024" max="65535" :value="s.livePort" @change="update({ livePort: Number(($event.target as HTMLInputElement).value) })" />
+          <input v-model.number="livePort" class="input" type="number" min="1024" max="65535" @change="update({ livePort })" />
         </label>
       </div>
       <label class="check">
@@ -221,7 +230,7 @@ async function clearAiHistory() {
         </p>
         <label class="field">
           <span>Dirección de Ollama</span>
-          <input class="input" :value="s.ollamaUrl" @change="update({ ollamaUrl: ($event.target as HTMLInputElement).value }).then(refreshAi)" />
+          <input v-model="ollamaUrl" class="input" data-testid="ollama-url" @change="update({ ollamaUrl }).then(refreshAi)" />
         </label>
         <label v-if="aiStatus?.models.length" class="field">
           <span>Modelo</span>

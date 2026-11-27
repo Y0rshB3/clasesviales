@@ -6,7 +6,7 @@
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas) | `cargo test -p aula-core` | 126 | ✅ 126 de 126 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas) | `cargo test -p aula-core` | 127 | ✅ 127 de 127 |
 | Lógica de la interfaz | Vitest | 17 | ✅ 17 de 17 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |

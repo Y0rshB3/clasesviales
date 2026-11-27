@@ -117,6 +117,17 @@ fn client(timeout: Duration) -> AppResult<reqwest::Client> {
         .map_err(|_| AppError::user("No se pudo preparar la conexión con la IA."))
 }
 
+/// Ollama siempre está en este mismo equipo: se ignora cualquier proxy del sistema
+/// (en un colegio con proxy, la IA local seguiría funcionando).
+fn local_client(timeout: Duration) -> AppResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(5))
+        .no_proxy()
+        .build()
+        .map_err(|_| AppError::user("No se pudo preparar la conexión con la IA local."))
+}
+
 pub async fn status(core: &Core) -> AiStatus {
     let s = match core.settings() {
         Ok(s) => s,
@@ -181,11 +192,14 @@ pub async fn status(core: &Core) -> AiStatus {
 
 pub async fn ollama_models(base: &str) -> AppResult<Vec<String>> {
     let url = format!("{}/api/tags", base.trim_end_matches('/'));
-    let v: Value = client(Duration::from_secs(5))?
+    let v: Value = local_client(Duration::from_secs(5))?
         .get(url)
         .send()
         .await
-        .map_err(|_| AppError::user("No se pudo conectar con Ollama."))?
+        .map_err(|e| {
+            eprintln!("[aula-core] Ollama no responde: {e}");
+            AppError::user("No se pudo conectar con Ollama.")
+        })?
         .json()
         .await
         .map_err(|_| AppError::user("Ollama respondió algo inesperado."))?;
@@ -246,7 +260,7 @@ async fn complete_json(core: &Core, s: &Settings, user: &str, schema: &Value) ->
                     { "role": "user", "content": user }
                 ]
             });
-            let resp = client(Duration::from_secs(300))?
+            let resp = local_client(Duration::from_secs(300))?
                 .post(format!("{}/api/chat", s.ollama_url.trim_end_matches('/')))
                 .json(&body)
                 .send()
