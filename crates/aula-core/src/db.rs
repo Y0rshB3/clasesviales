@@ -1,0 +1,275 @@
+//! Conexión SQLite y migraciones versionadas (`PRAGMA user_version`).
+
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::Connection;
+
+use crate::error::{AppError, AppResult};
+
+/// Cada elemento es una migración; su número de versión es índice + 1.
+/// Nunca se modifica una migración publicada: se agrega una nueva.
+const MIGRATIONS: &[&str] = &[
+    // v1 — esquema inicial
+    r#"
+    CREATE TABLE modules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+
+    CREATE TABLE classes (
+        id TEXT PRIMARY KEY,
+        module_id TEXT REFERENCES modules(id),
+        title TEXT NOT NULL,
+        target_minutes INTEGER NOT NULL DEFAULT 90,
+        is_template INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        last_opened_at INTEGER,
+        deleted_at INTEGER
+    );
+    CREATE INDEX idx_classes_module ON classes(module_id);
+
+    CREATE TABLE class_blocks (
+        id TEXT PRIMARY KEY,
+        class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('intro','content','video','break','quiz','closing','free')),
+        planned_minutes INTEGER NOT NULL DEFAULT 10,
+        notes TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL
+    );
+    CREATE INDEX idx_blocks_class ON class_blocks(class_id);
+
+    CREATE TABLE resources (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('pdf','video','image','link')),
+        title TEXT NOT NULL,
+        original_name TEXT,
+        rel_path TEXT,
+        size_bytes INTEGER,
+        sha256 TEXT,
+        page_count INTEGER,
+        duration_s REAL,
+        url TEXT,
+        status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','missing','unplayable')),
+        module_id TEXT REFERENCES modules(id),
+        imported_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+    CREATE INDEX idx_resources_sha ON resources(sha256);
+
+    CREATE TABLE questions (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('single','true_false','poll')),
+        text TEXT NOT NULL,
+        explanation TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        difficulty TEXT NOT NULL DEFAULT '',
+        source_note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('draft','approved','inactive')),
+        origin TEXT NOT NULL DEFAULT 'manual',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+
+    CREATE TABLE question_options (
+        id TEXT PRIMARY KEY,
+        question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        is_correct INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL
+    );
+    CREATE INDEX idx_options_question ON question_options(question_id);
+
+    CREATE TABLE legal_sources (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        issuer TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL DEFAULT '',
+        consulted_at TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        validation_status TEXT NOT NULL DEFAULT 'pending' CHECK (validation_status IN ('pending','validated')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+
+    CREATE TABLE legal_articles (
+        id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL REFERENCES legal_sources(id),
+        number TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        validation_status TEXT NOT NULL DEFAULT 'pending' CHECK (validation_status IN ('pending','validated')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+    CREATE INDEX idx_articles_source ON legal_articles(source_id);
+
+    CREATE TABLE question_articles (
+        question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        article_id TEXT NOT NULL REFERENCES legal_articles(id) ON DELETE CASCADE,
+        PRIMARY KEY (question_id, article_id)
+    );
+
+    CREATE TABLE block_items (
+        id TEXT PRIMARY KEY,
+        block_id TEXT NOT NULL REFERENCES class_blocks(id) ON DELETE CASCADE,
+        item_type TEXT NOT NULL CHECK (item_type IN ('resource','question','article')),
+        resource_id TEXT REFERENCES resources(id),
+        question_id TEXT REFERENCES questions(id),
+        article_id TEXT REFERENCES legal_articles(id),
+        page_from INTEGER,
+        page_to INTEGER,
+        position INTEGER NOT NULL
+    );
+    CREATE INDEX idx_items_block ON block_items(block_id);
+
+    CREATE TABLE class_sessions (
+        id TEXT PRIMARY KEY,
+        -- Sin clave foránea: el historial se conserva aunque la clase se elimine.
+        class_id TEXT,
+        class_title TEXT NOT NULL,
+        group_label TEXT NOT NULL DEFAULT '',
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER
+    );
+
+    CREATE TABLE live_activities (
+        id TEXT PRIMARY KEY,
+        session_id TEXT REFERENCES class_sessions(id) ON DELETE CASCADE,
+        question_id TEXT,
+        question_text TEXT NOT NULL,
+        options_json TEXT NOT NULL,
+        correct_index INTEGER,
+        launched_at INTEGER NOT NULL,
+        closed_at INTEGER,
+        participants INTEGER NOT NULL DEFAULT 0,
+        counts_json TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX idx_activities_session ON live_activities(session_id);
+
+    CREATE TABLE live_responses (
+        id TEXT PRIMARY KEY,
+        activity_id TEXT NOT NULL REFERENCES live_activities(id) ON DELETE CASCADE,
+        alias TEXT NOT NULL,
+        option_index INTEGER NOT NULL,
+        answered_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+
+    CREATE TABLE ai_history (
+        id TEXT PRIMARY KEY,
+        action TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        item_count INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+    );
+    "#,
+];
+
+pub fn schema_version() -> i32 {
+    MIGRATIONS.len() as i32
+}
+
+/// Abre (o crea) la base de datos y aplica las migraciones pendientes.
+/// Si hay que migrar una base existente, antes se guarda una copia en `backups_dir`.
+pub fn open(path: &Path, backups_dir: &Path) -> AppResult<Connection> {
+    let existed = path.exists();
+    let conn = Connection::open(path)?;
+    configure(&conn)?;
+    let current: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let target = schema_version();
+    if current > target {
+        return Err(AppError::user(
+            "Estos datos fueron creados con una versión más nueva de Aula Digital. \
+             Actualice la aplicación para abrirlos.",
+        ));
+    }
+    if existed && current > 0 && current < target {
+        std::fs::create_dir_all(backups_dir)?;
+        let dest = backups_dir.join(format!(
+            "antes-de-actualizar-v{current}-{}.sqlite3",
+            crate::util::now_ms()
+        ));
+        conn.execute("VACUUM INTO ?1", [dest.to_string_lossy().to_string()])?;
+    }
+    migrate(&conn, current)?;
+    Ok(conn)
+}
+
+/// Base de datos en memoria (tests).
+pub fn open_in_memory() -> AppResult<Connection> {
+    let conn = Connection::open_in_memory()?;
+    configure(&conn)?;
+    migrate(&conn, 0)?;
+    Ok(conn)
+}
+
+fn configure(conn: &Connection) -> AppResult<()> {
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    Ok(())
+}
+
+fn migrate(conn: &Connection, from: i32) -> AppResult<()> {
+    for (i, sql) in MIGRATIONS.iter().enumerate() {
+        let version = i as i32 + 1;
+        if from < version {
+            conn.execute_batch(&format!(
+                "BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
+            ))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrations_apply_and_are_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aula.sqlite3");
+        let backups = dir.path().join("backups");
+        {
+            let conn = open(&path, &backups).unwrap();
+            let v: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+            assert_eq!(v, schema_version());
+        }
+        // Reabrir no vuelve a migrar ni falla.
+        let conn = open(&path, &backups).unwrap();
+        let n: i32 = conn
+            .query_row("SELECT count(*) FROM sqlite_master WHERE type='table'", [], |r| r.get(0))
+            .unwrap();
+        assert!(n >= 15);
+    }
+
+    #[test]
+    fn newer_database_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aula.sqlite3");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "user_version", 999).unwrap();
+        }
+        let err = open(&path, &dir.path().join("b")).unwrap_err();
+        assert!(matches!(err, AppError::User(_)));
+    }
+}

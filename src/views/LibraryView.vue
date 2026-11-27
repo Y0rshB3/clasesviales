@@ -1,0 +1,172 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import { ExternalLink, FolderOpen, Link, Pencil, Trash2, Upload } from 'lucide-vue-next'
+import type { Resource, ResourceKind } from '@shared/types'
+import { formatBytes, formatDate, formatDuration } from '@shared/format'
+import { platform } from '@shared/platform'
+import AudienceStage from '@shared/components/AudienceStage.vue'
+import { api } from '@/services/api'
+import { useUi } from '@/stores/ui'
+import { useImport } from '@/composables/useImport'
+import { useDropTarget } from '@/composables/useDrop'
+import { resourceKinds } from '@/texts/es'
+import Modal from '@/components/Modal.vue'
+import ResourceThumb from '@/components/ResourceThumb.vue'
+
+const ui = useUi()
+const { importPaths, pickAndImport } = useImport()
+const items = ref<Resource[]>([])
+const kind = ref<ResourceKind | null>(null)
+const search = ref('')
+const linkDialog = ref<{ title: string; url: string } | null>(null)
+const preview = ref<{ r: Resource; page: number; count: number } | null>(null)
+
+async function load() {
+  items.value = (await ui.attempt(() => api.resources.list({ kind: kind.value, search: search.value || null }))) ?? []
+}
+onMounted(load)
+watch(kind, load)
+let t: number | undefined
+watch(search, () => {
+  window.clearTimeout(t)
+  t = window.setTimeout(load, 200)
+})
+
+useDropTarget(
+  async (paths) => {
+    await importPaths(paths)
+    await load()
+  },
+  () => 'Suelte para agregar a Materiales',
+)
+
+async function add() {
+  await pickAndImport()
+  await load()
+}
+
+async function addLink() {
+  const d = linkDialog.value
+  if (!d) return
+  if (await ui.attempt(() => api.resources.addLink(d.title, d.url))) {
+    linkDialog.value = null
+    await load()
+  }
+}
+
+async function rename(r: Resource) {
+  const title = window.prompt('Nuevo nombre del material:', r.title)
+  if (title && title.trim() && title !== r.title) {
+    await ui.attempt(() => api.resources.update(r.id, { title }))
+    await load()
+  }
+}
+
+async function remove(r: Resource) {
+  if ((await ui.attempt(() => api.resources.remove(r.id))) === undefined) return
+  await load()
+  ui.toast(
+    r.usageCount ? `«${r.title}» enviado a la papelera (se usaba en ${r.usageCount} clases).` : `«${r.title}» enviado a la papelera.`,
+    'info',
+    { label: 'Deshacer', run: async () => { await api.trash.restore('resources', r.id); await load() } },
+  )
+}
+
+function open(r: Resource) {
+  if (r.kind === 'link' && r.url) platform.openExternal(r.url)
+  else preview.value = { r, page: 1, count: r.pageCount ?? 1 }
+}
+
+function previewView(p: { r: Resource; page: number }) {
+  const r = p.r
+  const stage =
+    r.kind === 'pdf'
+      ? { type: 'pdf' as const, resourceId: r.id, page: p.page }
+      : r.kind === 'image'
+        ? { type: 'image' as const, resourceId: r.id }
+        : { type: 'video' as const, resourceId: r.id, playing: false, positionS: 0, atMs: Date.now(), volume: 1 }
+  return { revision: 1, stage }
+}
+</script>
+
+<template>
+  <div class="page" data-testid="library">
+    <div class="page-head">
+      <div>
+        <h1>Materiales</h1>
+        <p class="page-sub">Presentaciones (PDF), videos MP4, imágenes y enlaces. Se guardan en este equipo y funcionan sin Internet.</p>
+      </div>
+      <span class="spacer" />
+      <button class="btn btn-lg" @click="linkDialog = { title: '', url: '' }"><Link :size="20" /> Agregar enlace</button>
+      <button class="btn btn-primary btn-lg" data-testid="library-add" @click="add"><Upload :size="20" /> Agregar archivos</button>
+    </div>
+    <div class="row">
+      <div class="chips">
+        <button class="chip" :aria-pressed="kind === null" @click="kind = null">Todos</button>
+        <button v-for="(label, k) in resourceKinds" :key="k" class="chip" :aria-pressed="kind === k" @click="kind = k">{{ label }}</button>
+      </div>
+      <span class="spacer" />
+      <input v-model="search" class="input" style="max-width: 320px" placeholder="Buscar por nombre…" aria-label="Buscar materiales" />
+    </div>
+
+    <div v-if="!items.length" class="card empty">
+      <FolderOpen :size="40" />
+      <h3>Todavía no hay materiales</h3>
+      <p>Arrastre aquí sus PDF, videos MP4 o imágenes desde el Explorador de Windows, o use «Agregar archivos».</p>
+      <p class="small">¿Tiene un PowerPoint? Expórtelo a PDF: Archivo → Exportar → PDF.</p>
+    </div>
+
+    <div class="grid grid-auto">
+      <div v-for="r in items" :key="r.id" class="card col" style="gap: 8px; padding: 12px" :data-testid="`resource-${r.title}`">
+        <button style="border: 0; padding: 0; background: none; cursor: pointer" :aria-label="`Ver ${r.title}`" @click="open(r)">
+          <ResourceThumb :resource="r" />
+        </button>
+        <strong class="ellipsis" :title="r.title">{{ r.title }}</strong>
+        <div class="row subtle" style="gap: 6px">
+          <span>{{ resourceKinds[r.kind] }}</span>
+          <span v-if="r.pageCount">· {{ r.pageCount }} págs.</span>
+          <span v-if="r.durationS">· {{ formatDuration(r.durationS) }}</span>
+          <span v-if="r.sizeBytes">· {{ formatBytes(r.sizeBytes) }}</span>
+        </div>
+        <div class="row" style="gap: 6px">
+          <span v-if="r.status === 'missing'" class="badge badge-danger">Falta el archivo</span>
+          <span v-else-if="r.status === 'unplayable'" class="badge badge-danger">No se puede reproducir</span>
+          <span v-else-if="r.kind === 'link'" class="badge badge-warn">Necesita Internet</span>
+          <span v-else class="badge badge-ok">Sin conexión ✓</span>
+          <span class="badge">{{ r.usageCount ? `En ${r.usageCount} clases` : 'Sin usar' }}</span>
+        </div>
+        <div class="row" style="gap: 4px">
+          <span class="subtle small spacer">{{ formatDate(r.importedAt) }}</span>
+          <button v-if="r.kind === 'link'" class="btn btn-ghost btn-icon btn-sm" aria-label="Abrir enlace" @click="open(r)"><ExternalLink :size="16" /></button>
+          <button class="btn btn-ghost btn-icon btn-sm" aria-label="Renombrar" @click="rename(r)"><Pencil :size="16" /></button>
+          <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="remove(r)"><Trash2 :size="16" /></button>
+        </div>
+      </div>
+    </div>
+
+    <Modal v-if="linkDialog" title="Agregar enlace en línea" @close="linkDialog = null">
+      <p class="small muted">
+        Para videos de YouTube, Facebook u otras páginas. Necesitan Internet durante la clase y se abren en el navegador. Si tiene permiso
+        para guardar el video, es mejor descargarlo y agregarlo como archivo MP4.
+      </p>
+      <label class="field"><span>Dirección (https://…)</span><input v-model="linkDialog.url" class="input" placeholder="https://" /></label>
+      <label class="field"><span>Nombre</span><input v-model="linkDialog.title" class="input" placeholder="Ej.: Video sobre glorietas" /></label>
+      <template #footer>
+        <button class="btn" @click="linkDialog = null">Cancelar</button>
+        <button class="btn btn-primary" @click="addLink">Agregar</button>
+      </template>
+    </Modal>
+
+    <Modal v-if="preview" :title="preview.r.title" wide @close="preview = null">
+      <div style="aspect-ratio: 16/9; border-radius: 10px; overflow: hidden">
+        <AudienceStage v-if="preview.r.kind !== 'video'" :view="previewView(preview)" />
+        <video v-else :src="platform.resourceUrl(preview.r.id)" controls style="width: 100%; height: 100%; background: #000" />
+      </div>
+      <div v-if="preview.r.kind === 'pdf'" class="row">
+        <button class="btn" :disabled="preview.page <= 1" @click="preview.page--">Anterior</button>
+        <span class="spacer" style="text-align: center">Página {{ preview.page }} de {{ preview.r.pageCount ?? '?' }}</span>
+        <button class="btn" :disabled="preview.page >= (preview.r.pageCount ?? 1)" @click="preview.page++">Siguiente</button>
+      </div>
+    </Modal>
+  </div>
+</template>

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas:
+    name: Pruebas (núcleo, interfaz y extremo a extremo)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev ffmpeg
+      - run: npm ci
+      - name: Pruebas del núcleo (Rust)
+        run: cargo test -p aula-core
+      - name: Tipos (vue-tsc)
+        run: npm run typecheck
+      - name: Pruebas unitarias (Vitest)
+        run: npm test
+      - name: Compilar y comprobar que la pantalla de alumnos no incluye código privado
+        run: |
+          npx vite build
+          node scripts/check-audience-bundle.mjs dist
+      - name: Compilar la app de escritorio (Linux, comprobación)
+        run: cargo build -p aula-digital
+      - name: Puente de pruebas
+        run: |
+          npm run build:bridge
+          cargo build -p aula-bridge
+      - name: Navegador para Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Pruebas de extremo a extremo (Playwright)
+        run: npx playwright test
+      - name: Capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: docs/capturas/
+
+  windows:
+    name: Instalador para Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Pruebas del núcleo en Windows
+        run: cargo test -p aula-core
+      - name: Pruebas unitarias
+        run: npm test
+      - name: Compilar el instalador (NSIS)
+        run: npx tauri build
+      - name: Publicar el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aula-Digital-instalador-Windows
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error

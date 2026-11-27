@@ -27,7 +27,8 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
 
 - **Estado:** Aceptada
 - **Contexto:** El diagrama de la v1 mostraba un Pinia compartido entre ventanas, pero en Tauri cada ventana tiene su propio JavaScript y su propio Pinia.
-- **Decisión:** El estado de la clase y de la proyección vive en Rust. Mi pantalla envía comandos; Rust emite eventos tipados: `private-state` solo a la ventana `main` y `audience-view` solo a la ventana `audience`, usando la emisión dirigida a una ventana. Pinia es una copia de solo lectura para mostrar.
+- **Decisión:** El estado de la clase y de la proyección vive en Rust. Mi pantalla envía comandos. Rust envía el estado por un **canal propio de cada ventana** (`tauri::ipc::Channel`, creado con el comando `subscribe`): `PrivateView` solo a `main` y `AudienceView` solo a `audience`. Pinia es una copia de solo lectura para mostrar.
+- **Por qué canales y no eventos** (hallazgo al implementar): en Tauri 2.12, un `listen()` global de JavaScript (destino `Any`) recibe también los eventos enviados con `emit_to` a **otra** ventana (`match_any_or_filter` en `tauri/src/event/listener.rs`). Con eventos, la ventana de alumnos podría escuchar el estado privado. Con canales no hay forma de recibirlo.
 - **Consecuencias:** Si una ventana se cierra o recarga, pide el estado actual al abrirse y continúa sin pérdidas.
 
 ## ADR-04 — Pantalla de alumnos aislada: entrada separada, permisos propios y `AudienceView`
@@ -36,8 +37,9 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
 - **Contexto:** Es el requisito más crítico. Ocultar elementos con CSS o con `v-if` es frágil.
 - **Decisión:**
   1. Una **entrada de Vite separada** (`audience/index.html`) con un paquete mínimo que no importa nada del panel del profesor.
-  2. Una **capability de Tauri propia** (`capabilities/audience.json`, con `"windows": ["audience"]`) que solo permite escuchar eventos. No hay acceso a la base de datos, al sistema de archivos ni a comandos administrativos. Los archivos se leen mediante el protocolo de recursos, limitado a la carpeta de la biblioteca.
-  3. Solo recibe `AudienceView`, una estructura sin campos privados, construida por una única función en Rust con tests.
+  2. Una **capability de Tauri propia** (`capabilities/audience.json`, con `"windows": ["audience"]`) que solo permite `subscribe` y `audience` (instantánea, avance del video y teclas del presentador). No permite escuchar eventos ni acceder a la base de datos, a archivos o a comandos administrativos. Además, cada comando comprueba la etiqueta de la ventana. Los materiales se sirven por el protocolo propio `aula://<id>` (por identificador, nunca por ruta).
+  3. Solo recibe `AudienceView`, una estructura sin campos privados, construida por una única función en Rust (`build_audience_stage`) con tests.
+  4. Una comprobación automática (`scripts/check-audience-bundle.mjs`) verifica que el paquete compilado de la ventana de alumnos no incluye código de Mi pantalla.
 - **Consecuencias:** Un error en la interfaz del profesor no puede filtrar notas al proyector, porque el código y los datos ni siquiera están en esa ventana.
 
 ## ADR-05 — Biblioteca de archivos administrada
@@ -48,11 +50,12 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - La base de datos guarda rutas **relativas** a la biblioteca.
   - Antes de copiar se validan la extensión, el tipo real (firma del archivo) y el tamaño. Nunca se ejecutan los archivos importados. Se previene el path traversal.
   - Los archivos se muestran con el protocolo de recursos de Tauri (`convertFileSrc`), con el `scope` limitado a la biblioteca.
-- **A verificar (Hito 4):** que los saltos dentro de videos grandes funcionen bien con el protocolo de recursos en Windows. Si no, servir los videos desde un servidor local en `127.0.0.1`.
+- **Implementado:** protocolo propio asíncrono `aula://<id>` (`http://aula.localhost/<id>` en Windows) con soporte de `Range`. Las respuestas parciales son de 4 MB como máximo, así que un video nunca se carga entero en memoria. La ruta interna nunca llega a la interfaz.
+- **A verificar en Windows:** que adelantar y retroceder en videos grandes funcione bien en WebView2.
 
 ## ADR-06 — Preguntas con celular: servidor `axum` embebido, bajo demanda
 
-- **Estado:** Propuesta (se confirma en el Hito 6)
+- **Estado:** Aceptada e implementada (`crates/aula-core/src/live.rs`)
 - **Contexto:** Los alumnos deben responder desde el navegador del celular, sin instalar nada y sin Internet.
 - **Decisión:**
   - Un servidor HTTP + WebSocket con `axum` dentro del propio proceso de la aplicación (sobre el runtime `tokio` que ya usa Tauri). Se inicia **solo** al activar la actividad y se detiene al terminarla.
@@ -69,7 +72,7 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
 
 ## ADR-07 — Tipos compartidos generados desde Rust (`ts-rs`)
 
-- **Estado:** Propuesta (se confirma en el Hito 2)
+- **Estado:** Aceptada (`ts-rs` 12; `npm run types`)
 - **Decisión:** Los DTO de los comandos y eventos se definen en Rust y se generan como tipos de TypeScript en `src/types/generated/`. Así el frontend nunca usa un campo que Rust no envía.
 - **Alternativa:** `tauri-specta`, si su versión estable para Tauri 2 está madura al momento de implementarlo.
 
@@ -84,7 +87,7 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
 
 ## ADR-09 — Secretos de la IA en el almacén seguro de Windows
 
-- **Estado:** Propuesta (Hito 8)
+- **Estado:** Aceptada (crate `keyring` 4, modo `v1`)
 - **Decisión:** La clave de Gemini se guarda con el crate `keyring` (Administrador de credenciales de Windows). Nunca va en SQLite, ni en archivos de configuración, ni en logs, ni en el frontend.
 
 ## ADR-10 — Interfaz sin kit de componentes pesado
@@ -97,3 +100,24 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
 
 - **Estado:** Aceptada
 - **Decisión:** Identificadores, tablas y archivos en inglés. Todos los textos visibles en `src/texts/es.ts` (y equivalentes en `audience/` y `student-web/`), con el vocabulario del Plan maestro (sección 3). No se agrega `vue-i18n` mientras haya un solo idioma.
+
+## ADR-12 — Núcleo independiente de Tauri y puente de pruebas
+
+- **Estado:** Aceptada
+- **Contexto:** El desarrollo se hace en la nube, sin Windows ni proyector, y hay que probar la aplicación completa de forma automática.
+- **Decisión:**
+  - Toda la lógica vive en `crates/aula-core`, sin dependencias de Tauri. Expone `api::dispatch(comando, argumentos)` y tres interfaces: `EventSink`, `WindowHost` y `SecretStore`.
+  - `src-tauri` implementa esas interfaces para Windows.
+  - `crates/aula-bridge` las implementa por HTTP/WebSocket para ejecutar la **misma interfaz** (compilada con `--mode bridge`) en Chromium con Playwright. También permite simular la conexión y desconexión de monitores.
+- **Consecuencias:** Las pruebas de extremo a extremo ejecutan el código real del núcleo. El puente no forma parte del instalador.
+
+## ADR-13 — TypeScript 6.0 en lugar de 7.0
+
+- **Estado:** Aceptada
+- **Contexto:** TypeScript 7.0 (la versión nativa) ya no ofrece la API de JavaScript (`ts.createProgram`) que necesita `vue-tsc` 3.3. Era un riesgo previsto en el plan.
+- **Decisión:** Se fija `typescript@6.0.3`. Se revisará cuando `vue-tsc` admita TypeScript 7.
+
+## ADR-14 — Papelera mediante `deleted_at` y notas en cada parte
+
+- **Estado:** Aceptada
+- **Decisión:** En lugar de una tabla `trash` con copias, cada entidad tiene una columna `deleted_at`: restaurar es quitar la marca, y lo que lleva más de 30 días se purga al abrir la aplicación. Las notas privadas se guardan en `classes.notes` y en `class_blocks.notes`, en lugar de una tabla `private_notes`.

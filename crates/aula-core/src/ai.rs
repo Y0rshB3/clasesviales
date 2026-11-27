@@ -1,0 +1,629 @@
+//! Asistente de IA opcional.
+//!
+//! - Proveedores intercambiables: Ollama (local) y Gemini (en línea, opcional).
+//! - La aplicación funciona igual sin proveedor.
+//! - Las salidas se validan; las preguntas quedan como BORRADOR para revisión humana.
+//! - Nunca se registran prompts ni claves. El historial guarda solo acción, proveedor y cantidad.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use ts_rs::TS;
+
+use crate::core::Core;
+use crate::error::{AppError, AppResult};
+use crate::models::{LegalArticle, Settings};
+
+pub const GEMINI_SECRET: &str = "gemini_api_key";
+const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiStatus {
+    /// none, ollama o gemini
+    pub provider: String,
+    pub available: bool,
+    /// Explicación para el profesor.
+    pub message: String,
+    pub models: Vec<String>,
+    pub model: String,
+    /// Los datos salen del equipo (Gemini).
+    pub remote: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiRequest {
+    /// questions, class_plan, explain_article, improve_text, examples, objectives
+    pub action: String,
+    #[serde(default)]
+    pub topic: String,
+    #[serde(default)]
+    pub count: Option<u32>,
+    #[serde(default)]
+    pub difficulty: String,
+    #[serde(default)]
+    pub option_count: Option<u32>,
+    #[serde(default)]
+    pub minutes: Option<u32>,
+    /// Artículos de la biblioteca que se envían como referencia.
+    #[serde(default)]
+    pub article_ids: Vec<String>,
+    /// Texto elegido por el profesor (p. ej., extraído de un PDF).
+    #[serde(default)]
+    pub text: String,
+    /// Identificador para poder cancelar.
+    pub job_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftQuestion {
+    pub question: String,
+    pub options: Vec<String>,
+    pub correct_option_index: u32,
+    pub explanation: String,
+    /// Solo ids de artículos que el profesor envió (los inventados se descartan).
+    pub article_ids: Vec<String>,
+    pub needs_legal_review: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlanBlock {
+    pub title: String,
+    pub kind: crate::models::BlockKind,
+    pub minutes: u32,
+    pub ideas: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiResult {
+    pub action: String,
+    pub provider: String,
+    pub model: String,
+    pub questions: Vec<DraftQuestion>,
+    pub plan: Vec<PlanBlock>,
+    pub items: Vec<String>,
+    pub text: String,
+    /// Avisos para el profesor (p. ej., "se descartaron 2 preguntas mal formadas").
+    pub warnings: Vec<String>,
+}
+
+const SYSTEM: &str = "Eres un asistente para un profesor de clases teóricas de conducción. \
+Respondes siempre en español claro y SOLO con JSON válido en el formato pedido. \
+No inventes leyes, normas, artículos ni números de artículo. Si no se te entrega el texto de un artículo, \
+no cites ninguno. Tus propuestas son borradores que el profesor revisará.";
+
+// ---------------------------------------------------------------------------
+// Estado del proveedor
+// ---------------------------------------------------------------------------
+
+fn client(timeout: Duration) -> AppResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| AppError::user("No se pudo preparar la conexión con la IA."))
+}
+
+pub async fn status(core: &Core) -> AiStatus {
+    let s = match core.settings() {
+        Ok(s) => s,
+        Err(_) => Settings::default(),
+    };
+    let mut st = AiStatus {
+        provider: s.ai_provider.clone(),
+        available: false,
+        message: String::new(),
+        models: vec![],
+        model: String::new(),
+        remote: s.ai_provider == "gemini",
+    };
+    match s.ai_provider.as_str() {
+        "ollama" => {
+            st.model = s.ollama_model.clone();
+            match ollama_models(&s.ollama_url).await {
+                Ok(models) if models.is_empty() => {
+                    st.message = "Ollama está funcionando, pero no tiene modelos instalados. Instale uno desde Ollama (Aula Digital no descarga modelos por su cuenta).".into();
+                }
+                Ok(models) => {
+                    st.available = !s.ollama_model.is_empty() && models.contains(&s.ollama_model);
+                    st.message = if st.available {
+                        format!("IA local lista (modelo {}). Los datos no salen de este equipo.", s.ollama_model)
+                    } else {
+                        "Elija uno de los modelos instalados.".into()
+                    };
+                    st.models = models;
+                }
+                Err(_) => {
+                    st.message = "No se encontró Ollama en este equipo. Instálelo desde ollama.com o elija «Sin IA». El resto de la aplicación funciona igual.".into();
+                }
+            }
+        }
+        "gemini" => {
+            st.model = s.gemini_model.clone();
+            let Some(key) = core.secrets.get(GEMINI_SECRET) else {
+                st.message = "Falta la clave de Gemini. Puede crearla en Google AI Studio y pegarla en Ajustes.".into();
+                return st;
+            };
+            match gemini_models(&key).await {
+                Ok(models) => {
+                    st.available = !s.gemini_model.is_empty() && models.contains(&s.gemini_model) && s.remote_ai_consent;
+                    st.message = if !s.remote_ai_consent {
+                        "Lea y acepte el aviso de privacidad para usar la IA en línea.".into()
+                    } else if st.available {
+                        format!("IA en línea lista (modelo {}). Los textos que envíe salen de este equipo.", s.gemini_model)
+                    } else {
+                        "Elija un modelo de la lista.".into()
+                    };
+                    st.models = models;
+                }
+                Err(e) => st.message = e.to_string(),
+            }
+        }
+        _ => {
+            st.message = "Sin IA. Toda la aplicación funciona igual; solo el asistente está desactivado.".into();
+        }
+    }
+    st
+}
+
+pub async fn ollama_models(base: &str) -> AppResult<Vec<String>> {
+    let url = format!("{}/api/tags", base.trim_end_matches('/'));
+    let v: Value = client(Duration::from_secs(5))?
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| AppError::user("No se pudo conectar con Ollama."))?
+        .json()
+        .await
+        .map_err(|_| AppError::user("Ollama respondió algo inesperado."))?;
+    Ok(v["models"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect())
+        .unwrap_or_default())
+}
+
+async fn gemini_models(key: &str) -> AppResult<Vec<String>> {
+    let resp = client(Duration::from_secs(10))?
+        .get(format!("{GEMINI_BASE}/models?pageSize=200"))
+        .header("x-goog-api-key", key)
+        .send()
+        .await
+        .map_err(|_| AppError::user("No hay conexión con Gemini. Compruebe Internet; el resto de la aplicación funciona sin conexión."))?;
+    let status = resp.status();
+    if status.as_u16() == 400 || status.as_u16() == 401 || status.as_u16() == 403 {
+        return Err(AppError::user("Gemini rechazó la clave. Revise que esté bien copiada."));
+    }
+    if !status.is_success() {
+        return Err(AppError::user("Gemini no está disponible ahora mismo. Inténtelo más tarde."));
+    }
+    let v: Value = resp.json().await.map_err(|_| AppError::user("Gemini respondió algo inesperado."))?;
+    Ok(v["models"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|m| {
+                    m["supportedGenerationMethods"]
+                        .as_array()
+                        .map(|g| g.iter().any(|x| x == "generateContent"))
+                        .unwrap_or(false)
+                })
+                .filter_map(|m| m["name"].as_str().map(|n| n.trim_start_matches("models/").to_string()))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+// ---------------------------------------------------------------------------
+// Generación
+// ---------------------------------------------------------------------------
+
+async fn complete_json(core: &Core, s: &Settings, user: &str, schema: &Value) -> AppResult<(Value, String)> {
+    match s.ai_provider.as_str() {
+        "ollama" => {
+            if s.ollama_model.is_empty() {
+                return Err(AppError::user("Elija un modelo de Ollama en Ajustes → Asistente IA."));
+            }
+            let body = json!({
+                "model": s.ollama_model,
+                "stream": false,
+                "format": schema,
+                "options": { "temperature": 0.4 },
+                "messages": [
+                    { "role": "system", "content": SYSTEM },
+                    { "role": "user", "content": user }
+                ]
+            });
+            let resp = client(Duration::from_secs(300))?
+                .post(format!("{}/api/chat", s.ollama_url.trim_end_matches('/')))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| {
+                    if e.is_timeout() {
+                        AppError::user("La IA local tardó demasiado. Pruebe con menos preguntas o con un modelo más pequeño.")
+                    } else {
+                        AppError::user("No se pudo conectar con Ollama. Compruebe que está abierto.")
+                    }
+                })?;
+            if !resp.status().is_success() {
+                return Err(AppError::user("Ollama no pudo responder. Compruebe que el modelo elegido está instalado."));
+            }
+            let v: Value = resp.json().await.map_err(|_| AppError::user("Ollama respondió algo inesperado."))?;
+            let content = v["message"]["content"].as_str().unwrap_or_default();
+            Ok((parse_json_loose(content)?, s.ollama_model.clone()))
+        }
+        "gemini" => {
+            if !s.remote_ai_consent {
+                return Err(AppError::user("Para usar la IA en línea, acepte primero el aviso de privacidad en Ajustes."));
+            }
+            if s.gemini_model.is_empty() {
+                return Err(AppError::user("Elija un modelo de Gemini en Ajustes → Asistente IA."));
+            }
+            let key = core
+                .secrets
+                .get(GEMINI_SECRET)
+                .ok_or_else(|| AppError::user("Falta la clave de Gemini en Ajustes."))?;
+            let body = json!({
+                "systemInstruction": { "parts": [{ "text": SYSTEM }] },
+                "contents": [{ "role": "user", "parts": [{ "text": user }] }],
+                "generationConfig": { "responseMimeType": "application/json", "temperature": 0.4 }
+            });
+            let resp = client(Duration::from_secs(90))?
+                .post(format!("{GEMINI_BASE}/models/{}:generateContent", s.gemini_model))
+                .header("x-goog-api-key", key)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|_| AppError::user("No hay conexión con Gemini. El resto de la aplicación funciona sin conexión."))?;
+            match resp.status().as_u16() {
+                200 => {}
+                429 => return Err(AppError::user("Se agotó la cuota de Gemini por ahora. Inténtelo más tarde o use la IA local.")),
+                400 | 401 | 403 => return Err(AppError::user("Gemini rechazó la solicitud. Revise la clave y el modelo.")),
+                _ => return Err(AppError::user("Gemini no está disponible ahora mismo.")),
+            }
+            let v: Value = resp.json().await.map_err(|_| AppError::user("Gemini respondió algo inesperado."))?;
+            let text = v["candidates"][0]["content"]["parts"][0]["text"].as_str().unwrap_or_default();
+            Ok((parse_json_loose(text)?, s.gemini_model.clone()))
+        }
+        _ => Err(AppError::user("El asistente de IA está desactivado. Puede activarlo en Ajustes.")),
+    }
+}
+
+/// Acepta JSON rodeado de texto o de ```json ... ```.
+pub fn parse_json_loose(s: &str) -> AppResult<Value> {
+    let t = s.trim();
+    if let Ok(v) = serde_json::from_str(t) {
+        return Ok(v);
+    }
+    let start = t.find('{');
+    let end = t.rfind('}');
+    if let (Some(a), Some(b)) = (start, end) {
+        if let Ok(v) = serde_json::from_str(&t[a..=b]) {
+            return Ok(v);
+        }
+    }
+    Err(AppError::user("La IA no devolvió un resultado válido."))
+}
+
+fn articles_context(articles: &[LegalArticle]) -> String {
+    if articles.is_empty() {
+        return "No se entregan artículos de referencia: no cites ningún artículo ni ley (sourceReferences vacío).".into();
+    }
+    let mut out = String::from("Artículos de referencia (usa SOLO estos y cita su id exacto en sourceReferences):\n");
+    for a in articles {
+        out.push_str(&format!(
+            "- id: {} | {} {} | {}\n  Texto: {}\n",
+            a.id,
+            a.source_name,
+            if a.number.is_empty() { String::new() } else { format!("Art. {}", a.number) },
+            a.title,
+            a.text.chars().take(3000).collect::<String>()
+        ));
+    }
+    out
+}
+
+/// Valida las preguntas devueltas. Descarta las mal formadas.
+pub fn validate_questions(v: &Value, allowed_articles: &[String], option_count: usize) -> (Vec<DraftQuestion>, usize) {
+    let mut out = vec![];
+    let mut discarded = 0;
+    for q in v["questions"].as_array().cloned().unwrap_or_default() {
+        let text = q["question"].as_str().unwrap_or("").trim().to_string();
+        let options: Vec<String> = q["options"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|o| o.as_str()).map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).collect())
+            .unwrap_or_default();
+        let idx = q["correctOptionIndex"].as_u64().map(|i| i as usize);
+        let distinct = {
+            let mut d = options.iter().map(|o| o.to_lowercase()).collect::<Vec<_>>();
+            d.sort();
+            d.dedup();
+            d.len() == options.len()
+        };
+        let ok = !text.is_empty()
+            && (2..=6).contains(&options.len())
+            && (option_count == 0 || options.len() == option_count)
+            && distinct
+            && idx.map(|i| i < options.len()).unwrap_or(false);
+        if !ok {
+            discarded += 1;
+            continue;
+        }
+        let article_ids: Vec<String> = q["sourceReferences"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|r| r["sourceId"].as_str())
+                    .filter(|id| allowed_articles.iter().any(|x| x == id))
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(DraftQuestion {
+            question: text.chars().take(1000).collect(),
+            options: options.into_iter().map(|o| o.chars().take(400).collect()).collect(),
+            correct_option_index: idx.unwrap() as u32,
+            explanation: q["explanation"].as_str().unwrap_or("").trim().chars().take(4000).collect(),
+            article_ids,
+            // Toda pregunta generada requiere revisión del profesor.
+            needs_legal_review: true,
+        });
+    }
+    (out, discarded)
+}
+
+fn questions_schema(option_count: usize) -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "questions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "question": { "type": "string" },
+                        "options": { "type": "array", "items": { "type": "string" }, "minItems": option_count, "maxItems": option_count },
+                        "correctOptionIndex": { "type": "integer" },
+                        "explanation": { "type": "string" },
+                        "sourceReferences": { "type": "array", "items": { "type": "object", "properties": { "sourceId": { "type": "string" }, "article": { "type": "string" } } } },
+                        "needsLegalReview": { "type": "boolean" }
+                    },
+                    "required": ["question", "options", "correctOptionIndex", "explanation"]
+                }
+            }
+        },
+        "required": ["questions"]
+    })
+}
+
+fn kind_from_str(s: &str) -> crate::models::BlockKind {
+    use crate::models::BlockKind::*;
+    match s {
+        "intro" | "repaso" | "bienvenida" => Intro,
+        "video" => Video,
+        "break" | "pausa" => Break,
+        "quiz" | "preguntas" => Quiz,
+        "closing" | "cierre" => Closing,
+        "content" | "tema" => Content,
+        _ => Free,
+    }
+}
+
+/// Ejecuta una acción del asistente. Reintenta una vez si la respuesta no es válida.
+pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
+    let s = core.settings()?;
+    let topic = crate::util::clean_text(&req.topic, 300);
+    let text = crate::util::clean_text(&req.text, 12_000);
+    let articles: Vec<LegalArticle> = {
+        let db = core.db();
+        req.article_ids.iter().take(10).filter_map(|id| crate::repo::legal::get_article(&db, id).ok()).collect()
+    };
+    let allowed: Vec<String> = articles.iter().map(|a| a.id.clone()).collect();
+    let mut result = AiResult {
+        action: req.action.clone(),
+        provider: s.ai_provider.clone(),
+        model: String::new(),
+        questions: vec![],
+        plan: vec![],
+        items: vec![],
+        text: String::new(),
+        warnings: vec![],
+    };
+    let list_schema = json!({ "type": "object", "properties": { "items": { "type": "array", "items": { "type": "string" } } }, "required": ["items"] });
+    let (prompt, schema) = match req.action.as_str() {
+        "questions" => {
+            if topic.is_empty() && articles.is_empty() && text.is_empty() {
+                return Err(AppError::user("Escriba un tema o elija artículos de referencia."));
+            }
+            let count = req.count.unwrap_or(5).clamp(1, 15);
+            let opts = req.option_count.unwrap_or(4).clamp(2, 6) as usize;
+            let diff = if req.difficulty.is_empty() { "media".to_string() } else { crate::util::clean_text(&req.difficulty, 20) };
+            (
+                format!(
+                    "Genera {count} preguntas de selección única sobre: «{topic}». Dificultad: {diff}. \
+                     Cada pregunta con exactamente {opts} opciones, una sola correcta (correctOptionIndex empieza en 0) \
+                     y una explicación breve.\n{}\n{}\
+                     Formato: {{\"questions\":[{{\"question\":\"…\",\"options\":[…],\"correctOptionIndex\":0,\"explanation\":\"…\",\"sourceReferences\":[{{\"sourceId\":\"…\",\"article\":\"…\"}}],\"needsLegalReview\":true}}]}}",
+                    articles_context(&articles),
+                    if text.is_empty() { String::new() } else { format!("Material del profesor:\n{text}\n") }
+                ),
+                questions_schema(opts),
+            )
+        }
+        "class_plan" => {
+            let minutes = req.minutes.unwrap_or(90).clamp(30, 240);
+            (
+                format!(
+                    "Propón un plan de clase de {minutes} minutos sobre «{topic}». Divide la clase en partes; \
+                     la suma de minutos debe ser {minutes}. Tipos posibles (kind): intro, content, video, break, quiz, closing. \
+                     Incluye una pausa si dura más de 60 minutos y un bloque de preguntas. En ideas, 1-2 frases concretas.\n\
+                     Formato: {{\"blocks\":[{{\"title\":\"…\",\"kind\":\"content\",\"minutes\":20,\"ideas\":\"…\"}}]}}"
+                ),
+                json!({ "type": "object", "properties": { "blocks": { "type": "array", "items": { "type": "object", "properties": {
+                    "title": { "type": "string" }, "kind": { "type": "string" }, "minutes": { "type": "integer" }, "ideas": { "type": "string" } },
+                    "required": ["title", "kind", "minutes"] } } }, "required": ["blocks"] }),
+            )
+        }
+        "explain_article" => {
+            if articles.is_empty() {
+                return Err(AppError::user("Elija el artículo que quiere explicar."));
+            }
+            (
+                format!(
+                    "Explica con palabras sencillas, para alumnos de un curso de conducción, el siguiente artículo. \
+                     Básate SOLO en su texto. Da la explicación y 2 ejemplos prácticos.\n{}\nFormato: {{\"text\":\"…\",\"items\":[\"ejemplo 1\",\"ejemplo 2\"]}}",
+                    articles_context(&articles)
+                ),
+                json!({ "type": "object", "properties": { "text": { "type": "string" }, "items": { "type": "array", "items": { "type": "string" } } }, "required": ["text"] }),
+            )
+        }
+        "improve_text" => {
+            if text.is_empty() {
+                return Err(AppError::user("Pegue o elija el texto de la presentación que quiere mejorar."));
+            }
+            (
+                format!(
+                    "Revisa este texto de una presentación de clase y propone mejoras concretas de claridad, estructura, \
+                     ortografía y ejemplos. Señala temas a los que les falte explicación. No reescribas todo: lista sugerencias.\n\
+                     Texto:\n{text}\nFormato: {{\"items\":[\"sugerencia 1\", …]}}"
+                ),
+                list_schema.clone(),
+            )
+        }
+        "examples" => (
+            format!("Propón 5 ejemplos prácticos y cotidianos para explicar en clase: «{topic}». {}\nFormato: {{\"items\":[…]}}", articles_context(&articles)),
+            list_schema.clone(),
+        ),
+        "objectives" => (
+            format!("Escribe entre 3 y 5 objetivos de aprendizaje medibles para una clase sobre «{topic}».\nFormato: {{\"items\":[…]}}"),
+            list_schema.clone(),
+        ),
+        _ => return Err(AppError::user("Acción del asistente no válida.")),
+    };
+
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    core.ai_jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(req.job_id.clone(), cancel.clone());
+    let outcome = async {
+        let mut last_err = None;
+        for attempt in 0..2 {
+            let p = if attempt == 0 {
+                prompt.clone()
+            } else {
+                format!("{prompt}\n\nIMPORTANTE: tu respuesta anterior no tenía el formato correcto. Devuelve SOLO el JSON pedido.")
+            };
+            let (v, model) = match complete_json(core, &s, &p, &schema).await {
+                Ok(x) => x,
+                Err(e @ AppError::User(_)) if attempt == 0 && e.to_string().contains("válido") => {
+                    last_err = Some(e);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            result.model = model;
+            let valid = match req.action.as_str() {
+                "questions" => {
+                    let opts = req.option_count.unwrap_or(4).clamp(2, 6) as usize;
+                    let (qs, discarded) = validate_questions(&v, &allowed, opts);
+                    if discarded > 0 {
+                        result.warnings.push(format!("Se descartaron {discarded} preguntas mal formadas."));
+                    }
+                    result.questions = qs;
+                    !result.questions.is_empty()
+                }
+                "class_plan" => {
+                    result.plan = v["blocks"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|b| {
+                            let title = b["title"].as_str()?.trim().chars().take(120).collect::<String>();
+                            let minutes = b["minutes"].as_u64()? as u32;
+                            (!title.is_empty() && (1..=240).contains(&minutes)).then(|| PlanBlock {
+                                title,
+                                kind: kind_from_str(b["kind"].as_str().unwrap_or("")),
+                                minutes,
+                                ideas: b["ideas"].as_str().unwrap_or("").chars().take(500).collect(),
+                            })
+                        })
+                        .collect();
+                    !result.plan.is_empty()
+                }
+                _ => {
+                    result.text = v["text"].as_str().unwrap_or("").trim().to_string();
+                    result.items = v["items"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                        .unwrap_or_default();
+                    !result.text.is_empty() || !result.items.is_empty()
+                }
+            };
+            if valid {
+                return Ok(());
+            }
+            last_err = Some(AppError::user("La IA no devolvió un resultado válido. Inténtelo de nuevo o reformule el pedido."));
+        }
+        Err(last_err.unwrap_or_else(|| AppError::user("La IA no devolvió un resultado válido.")))
+    };
+    let res = tokio::select! {
+        r = outcome => r,
+        _ = cancel.notified() => Err(AppError::user("Solicitud cancelada.")),
+    };
+    core.ai_jobs.lock().unwrap_or_else(|e| e.into_inner()).remove(&req.job_id);
+    res?;
+    let count = result.questions.len() + result.plan.len() + result.items.len() + (!result.text.is_empty()) as usize;
+    let _ = core.db().execute(
+        "INSERT INTO ai_history (id, action, provider, model, item_count, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![crate::util::new_id(), result.action, result.provider, result.model, count as i32, crate::util::now_ms()],
+    );
+    Ok(result)
+}
+
+pub fn cancel(core: &Core, job_id: &str) {
+    if let Some(n) = core.ai_jobs.lock().unwrap_or_else(|e| e.into_inner()).get(job_id) {
+        n.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invented_articles_are_dropped_and_bad_questions_discarded() {
+        let v = json!({"questions": [
+            {"question": "¿Qué indica X?", "options": ["A", "B", "C", "D"], "correctOptionIndex": 1, "explanation": "Porque",
+             "sourceReferences": [{"sourceId": "real"}, {"sourceId": "inventado"}]},
+            {"question": "Sin correcta", "options": ["A", "B", "C", "D"], "correctOptionIndex": 7},
+            {"question": "Repetidas", "options": ["A", "a", "C", "D"], "correctOptionIndex": 0},
+            {"question": "", "options": ["A", "B", "C", "D"], "correctOptionIndex": 0}
+        ]});
+        let (qs, discarded) = validate_questions(&v, &["real".to_string()], 4);
+        assert_eq!(qs.len(), 1);
+        assert_eq!(discarded, 3);
+        assert_eq!(qs[0].article_ids, vec!["real".to_string()]);
+        assert!(qs[0].needs_legal_review);
+    }
+
+    #[test]
+    fn loose_json_parsing() {
+        assert!(parse_json_loose("```json\n{\"items\":[\"a\"]}\n```").is_ok());
+        assert!(parse_json_loose("no es json").is_err());
+    }
+
+    #[test]
+    fn http_client_can_be_built() {
+        assert!(client(Duration::from_secs(1)).is_ok());
+    }
+}

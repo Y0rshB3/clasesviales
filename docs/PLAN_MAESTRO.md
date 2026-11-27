@@ -8,6 +8,20 @@
 
 ---
 
+## Estado de implementación (27/11/2026)
+
+**Hitos 1 a 8 implementados**, con pruebas automáticas en verde (ver [`PRUEBAS.md`](PRUEBAS.md)). Queda pendiente la verificación en el PC del profesor con un proyector y celulares reales (ver la lista de verificación en `PRUEBAS.md`).
+
+Diferencias respecto a este plan, decididas durante la implementación:
+
+- El estado se envía a cada ventana por un **canal propio** (no por eventos de Tauri): ADR-03 y ADR-04.
+- Se usa **TypeScript 6.0**, porque `vue-tsc` todavía no funciona con TypeScript 7 (ADR-13).
+- Hay una **papelera** con `deleted_at` y las notas se guardan en las clases y sus partes (ADR-14).
+- Hay un **puente de pruebas** para ejecutar la interfaz real con el núcleo real en Chromium (ADR-12).
+- Los textos más usados están en `src/texts/es.ts`. Los textos propios de cada pantalla están en su vista, siempre en español.
+
+---
+
 ## 0. Qué cambia respecto a la v1
 
 | # | Cambio | Por qué |
@@ -569,14 +583,14 @@ Cada hito termina con: compilación correcta, tests en verde, instalador de Wind
 | Hito | Contenido | Resultado visible para el profesor |
 |---|---|---|
 | **0 — Inspección y plan** ✅ | Revisión del repositorio, versiones, este documento, decisiones técnicas | — |
-| **1 — Esqueleto** | Tauri 2 + Vue 3 + TS + Vite + Pinia + Router; layout con navegación lateral en español; Inicio; tema claro y oscuro; **CI de GitHub Actions que compila el instalador de Windows**; guía de instalación para desarrollo | Se instala y abre en Windows |
-| **2 — Proyección privada** | Detectar monitores, elegir proyector, ventana de alumnos con paquete y permisos propios, `AudienceView`, pantalla de espera, tecla B, desconexión del proyector, aviso de "Duplicar" | Proyecta una imagen de prueba en el monitor elegido |
-| **3 — Datos y materiales** | SQLite y migraciones, módulos y clases, bloques con tiempo, plantillas, agregar archivos (arrastrar y soltar), biblioteca, papelera | Arma clases que quedan guardadas |
-| **4 — Modo clase** | Visor PDF (pdf.js), video MP4, imágenes, reloj y avisos de tiempo, notas privadas, atajos y clicker, Ensayar, clases dictadas | Dicta una clase completa proyectando |
-| **5 — Preguntas y normativa** | Banco de preguntas, pegar desde Word, CSV, normativa, relación pregunta-artículo, mostrar y revelar en el proyector | Muestra preguntas y revela la respuesta |
-| **6 — Preguntas con celular** | Servidor LAN, QR, página del alumno, tiempo real, resultados, "Probar con mi celular", guía de red y firewall | Los alumnos responden desde el celular |
-| **7 — Robustez y entrega (MVP 1.0)** | Copias de seguridad y restauración, prueba sin Internet, instalador final, prueba en un Windows limpio, guía de uso con imágenes | **MVP listo para usar en clase** |
-| **8 — Asistente IA** (posterior) | Proveedores, Ollama, Gemini opcional, generación estructurada, revisión humana | Genera borradores de preguntas y planes |
+| **1 — Esqueleto** ✅ | Tauri 2 + Vue 3 + TS + Vite + Pinia + Router; layout con navegación lateral en español; Inicio; tema claro y oscuro; **CI de GitHub Actions que compila el instalador de Windows**; guía de instalación para desarrollo | Se instala y abre en Windows |
+| **2 — Proyección privada** ✅ | Detectar monitores, elegir proyector, ventana de alumnos con paquete y permisos propios, `AudienceView`, pantalla de espera, tecla B, desconexión del proyector, aviso de "Duplicar" | Proyecta una imagen de prueba en el monitor elegido |
+| **3 — Datos y materiales** ✅ | SQLite y migraciones, módulos y clases, bloques con tiempo, plantillas, agregar archivos (arrastrar y soltar), biblioteca, papelera | Arma clases que quedan guardadas |
+| **4 — Modo clase** ✅ | Visor PDF (pdf.js), video MP4, imágenes, reloj y avisos de tiempo, notas privadas, atajos y clicker, Ensayar, clases dictadas | Dicta una clase completa proyectando |
+| **5 — Preguntas y normativa** ✅ | Banco de preguntas, pegar desde Word, CSV, normativa, relación pregunta-artículo, mostrar y revelar en el proyector | Muestra preguntas y revela la respuesta |
+| **6 — Preguntas con celular** ✅ | Servidor LAN, QR, página del alumno, tiempo real, resultados, "Probar con mi celular", guía de red y firewall | Los alumnos responden desde el celular |
+| **7 — Robustez y entrega (MVP 1.0)** ✅ (falta la prueba en un Windows limpio) | Copias de seguridad y restauración, prueba sin Internet, instalador final, prueba en un Windows limpio, guía de uso con imágenes | **MVP listo para usar en clase** |
+| **8 — Asistente IA** ✅ | Proveedores, Ollama, Gemini opcional, generación estructurada, revisión humana | Genera borradores de preguntas y planes |
 
 **Por qué este orden:** la proyección privada es lo más crítico y lo más difícil de probar (requiere un monitor real), así que se valida primero, cuando todavía hay poco código. Las preguntas con celular van antes que la IA porque aportan más valor en el aula y no dependen de servicios externos.
 

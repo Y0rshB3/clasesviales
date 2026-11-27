@@ -1,0 +1,407 @@
+//! Pruebas de extremo a extremo del núcleo: comandos, clase en curso, red local
+//! con celulares simulados (WebSocket real) e IA con un Ollama simulado.
+
+use std::sync::{Arc, Mutex};
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::api::dispatch;
+use crate::classroom::AudienceView;
+use crate::platform::*;
+use crate::{Core, PrivateView};
+
+/// Anfitrión de prueba: guarda todo lo que se envía a cada ventana.
+#[derive(Default)]
+struct Recorder {
+    audience: Mutex<Vec<String>>,
+    private: Mutex<Vec<String>>,
+    monitors: Mutex<Vec<MonitorInfo>>,
+    open: Mutex<Option<String>>,
+}
+
+impl EventSink for Recorder {
+    fn private_state(&self, v: &PrivateView) {
+        self.private.lock().unwrap().push(serde_json::to_string(v).unwrap());
+    }
+    fn audience_view(&self, v: &AudienceView) {
+        self.audience.lock().unwrap().push(serde_json::to_string(v).unwrap());
+    }
+}
+
+impl WindowHost for Recorder {
+    fn monitors(&self) -> Vec<MonitorInfo> {
+        self.monitors.lock().unwrap().clone()
+    }
+    fn open_audience(&self, m: &MonitorInfo) -> Result<(), String> {
+        *self.open.lock().unwrap() = Some(m.id.clone());
+        Ok(())
+    }
+    fn close_audience(&self) {
+        *self.open.lock().unwrap() = None;
+    }
+    fn is_audience_open(&self) -> bool {
+        self.open.lock().unwrap().is_some()
+    }
+}
+
+fn monitor(id: &str, main: bool) -> MonitorInfo {
+    MonitorInfo {
+        id: id.into(),
+        name: id.into(),
+        width: 1920,
+        height: 1080,
+        x: if main { 0 } else { 1920 },
+        y: 0,
+        scale: 1.0,
+        primary: main,
+        is_main_window: main,
+    }
+}
+
+fn setup() -> (tempfile::TempDir, Core, Arc<Recorder>) {
+    let dir = tempfile::tempdir().unwrap();
+    let rec = Arc::new(Recorder::default());
+    *rec.monitors.lock().unwrap() = vec![monitor("Pantalla del portátil", true), monitor("Proyector", false)];
+    let core = Core::open(dir.path(), rec.clone(), rec.clone(), Arc::new(MemorySecrets::default())).unwrap();
+    (dir, core, rec)
+}
+
+async fn call(core: &Core, cmd: &str, a: Value) -> Value {
+    match dispatch(core, cmd, a).await {
+        Ok(v) => v,
+        Err(e) => panic!("{cmd} falló: {}", e.message),
+    }
+}
+
+/// Crea una clase con: PDF (falso pero válido), pregunta con nota privada, pausa.
+async fn build_class(core: &Core, dir: &std::path::Path) -> (String, String) {
+    let module = call(core, "modules.create", json!({"name": "Normas de tránsito"})).await;
+    let class = call(
+        core,
+        "classes.create",
+        json!({"moduleId": module["id"], "title": "Señalización vial", "templateId": "builtin:60"}),
+    )
+    .await;
+    let blocks = class["blocks"].as_array().unwrap().clone();
+    assert_eq!(blocks.len(), 5);
+    let total: i64 = blocks.iter().map(|b| b["plannedMinutes"].as_i64().unwrap()).sum();
+    assert_eq!(total, 60, "la plantilla de 60 suma 60 minutos");
+    let pdf = dir.join("Presentación señales.pdf");
+    std::fs::write(&pdf, b"%PDF-1.4\n% prueba").unwrap();
+    let imported = call(core, "resources.import", json!({"paths": [pdf.to_string_lossy()]})).await;
+    let rid = imported[0]["resource"]["id"].as_str().unwrap().to_string();
+    call(core, "resources.setMeta", json!({"id": rid, "meta": {"pageCount": 3}})).await;
+    let q = call(
+        core,
+        "questions.create",
+        json!({"input": {"kind": "single", "text": "¿Pregunta de prueba?", "explanation": "EXPLICACION_PRIVADA_HASTA_REVELAR",
+            "options": [{"text": "Uno", "isCorrect": false}, {"text": "Dos", "isCorrect": true}, {"text": "Tres", "isCorrect": false}]}}),
+    )
+    .await;
+    let qid = q["id"].as_str().unwrap().to_string();
+    let content_block = blocks[1]["id"].clone();
+    call(core, "items.add", json!({"blockId": content_block, "itemType": "resource", "refId": rid})).await;
+    call(core, "items.add", json!({"blockId": blocks[3]["id"], "itemType": "question", "refId": qid})).await;
+    call(core, "blocks.update", json!({"id": content_block, "patch": {"notes": "NOTA_PRIVADA_DEL_PROFESOR"}})).await;
+    (class["id"].as_str().unwrap().to_string(), qid)
+}
+
+fn assert_audience_clean(rec: &Recorder, allow_reveal: bool) {
+    for s in rec.audience.lock().unwrap().iter() {
+        assert!(!s.contains("NOTA_PRIVADA"), "nota privada en el proyector: {s}");
+        assert!(!s.contains(".pdf"), "nombre de archivo en el proyector: {s}");
+        if !allow_reveal {
+            assert!(!s.contains("EXPLICACION_PRIVADA"), "explicación antes de revelar: {s}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn full_class_flow_keeps_audience_private() {
+    let (dir, core, rec) = setup();
+    let (class_id, _) = build_class(&core, dir.path()).await;
+
+    call(&core, "projection.open", json!({})).await;
+    assert_eq!(rec.open.lock().unwrap().as_deref(), Some("Proyector"), "elige el monitor que no es el principal");
+
+    let v = call(&core, "classroom.start", json!({"classId": class_id, "groupLabel": "Grupo mañana"})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "standby", "empieza en espera");
+    call(&core, "classroom.next", json!({})).await; // muestra el primer punto (sin avanzar)
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["session"]["stopIndex"], 0);
+
+    // Recorrer toda la clase.
+    let mut seen = vec![];
+    for _ in 0..12 {
+        let v = call(&core, "classroom.state", json!({})).await;
+        seen.push(v["audience"]["stage"]["type"].as_str().unwrap().to_string());
+        if v["audience"]["stage"]["type"] == "question" {
+            assert!(v["audience"]["stage"]["correctIndex"].is_null());
+            // Mi pantalla sí ve la respuesta correcta.
+            let item = &v["session"]["class"]["blocks"][3]["items"][0]["question"]["options"][1];
+            assert_eq!(item["isCorrect"], true);
+            assert_audience_clean(&rec, false);
+            call(&core, "classroom.question", json!({"action": "reveal"})).await;
+            let v = call(&core, "classroom.state", json!({})).await;
+            assert_eq!(v["audience"]["stage"]["correctIndex"], 1);
+        }
+        call(&core, "classroom.next", json!({})).await;
+    }
+    assert!(seen.contains(&"pdf".to_string()));
+    assert!(seen.contains(&"question".to_string()));
+    assert!(seen.contains(&"countdown".to_string()) || seen.contains(&"standby".to_string()));
+
+    // Botón de emergencia.
+    assert_eq!(call(&core, "classroom.blank", json!({"blank": true})).await, true);
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "standby", "title": null, "subtitle": null}));
+
+    call(&core, "classroom.end", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert!(v["session"].is_null());
+    let sessions = call(&core, "sessions.list", json!({})).await;
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    assert!(sessions[0]["endedAt"].is_number());
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn projector_disconnect_keeps_session() {
+    let (dir, core, rec) = setup();
+    let (class_id, _) = build_class(&core, dir.path()).await;
+    call(&core, "classroom.start", json!({"classId": class_id})).await;
+    call(&core, "projection.open", json!({})).await;
+    *rec.monitors.lock().unwrap() = vec![monitor("Pantalla del portátil", true)];
+    core.on_monitors_changed(&rec.monitors());
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["projector"]["open"], false);
+    assert_eq!(v["projector"]["disconnected"], true);
+    assert!(v["session"].is_object(), "la clase sigue en curso");
+    assert!(rec.open.lock().unwrap().is_none(), "se cerró la ventana para que no tape Mi pantalla");
+    // Sin segunda pantalla: mensaje claro.
+    let err = dispatch(&core, "projection.open", json!({})).await.unwrap_err();
+    assert!(err.message.contains("Extender"));
+}
+
+#[tokio::test]
+async fn unknown_and_forbidden_commands() {
+    let (_dir, core, _) = setup();
+    assert_eq!(dispatch(&core, "rm -rf", json!({})).await.unwrap_err().code, "unknown_command");
+    let e = crate::api::dispatch_audience(&core, "settings.get", json!({})).unwrap_err();
+    assert_eq!(e.code, "forbidden", "la pantalla de alumnos no puede pedir datos");
+    assert!(crate::api::dispatch_audience(&core, "audience.snapshot", json!({})).is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Celulares simulados
+// ---------------------------------------------------------------------------
+
+type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn phone(port: u16) -> Ws {
+    let (ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws")).await.unwrap();
+    ws
+}
+
+async fn send(ws: &mut Ws, v: Value) {
+    ws.send(Message::Text(v.to_string().into())).await.unwrap();
+}
+
+/// Lee mensajes hasta que uno cumpla la condición. Devuelve todos los leídos.
+async fn until(ws: &mut Ws, pred: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let mut all = vec![];
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next()).await.expect("tiempo agotado esperando mensaje");
+        let Some(Ok(Message::Text(t))) = msg else { panic!("conexión cerrada: {all:?}") };
+        let v: Value = serde_json::from_str(&t).unwrap();
+        let done = pred(&v);
+        all.push(v);
+        if done {
+            return all;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn phones_answer_over_local_network() {
+    let (dir, core, rec) = setup();
+    // Un puerto no válido se rechaza con un mensaje claro.
+    assert!(dispatch(&core, "settings.update", json!({"patch": {"livePort": 80}})).await.is_err());
+    let s = call(&core, "settings.get", json!({})).await;
+    assert_eq!(s["livePort"], 47800);
+    call(&core, "settings.update", json!({"patch": {"livePort": 48100, "saveStudentAnswers": true}})).await;
+
+    let (class_id, qid) = build_class(&core, dir.path()).await;
+    call(&core, "classroom.start", json!({"classId": class_id})).await;
+    let v = call(&core, "live.start", json!({})).await;
+    let port = v["live"]["port"].as_u64().unwrap() as u16;
+    let pin = v["live"]["pin"].as_str().unwrap().to_string();
+    assert_eq!(v["audience"]["stage"]["type"], "join", "el proyector muestra el QR");
+    assert!(v["audience"]["stage"]["qrSvg"].as_str().unwrap().contains("<svg"));
+
+    // La página del alumno se sirve con CSP.
+    let page = reqwest::get(format!("http://127.0.0.1:{port}/")).await.unwrap();
+    assert!(page.headers().get("content-security-policy").is_some());
+    assert!(page.text().await.unwrap().contains("Únete a la clase"));
+
+    let mut a = phone(port).await;
+    let mut b = phone(port).await;
+    let mut c = phone(port).await;
+    send(&mut c, json!({"t": "join", "pin": "0000", "name": "Intruso"})).await;
+    until(&mut c, |m| m["t"] == "error" && m["code"] == "bad_pin").await;
+    send(&mut a, json!({"t": "join", "pin": pin, "name": "Ana"})).await;
+    let token_a = until(&mut a, |m| m["t"] == "joined").await.last().unwrap()["token"].as_str().unwrap().to_string();
+    until(&mut a, |m| m["t"] == "waiting").await;
+    send(&mut b, json!({"t": "join", "pin": pin, "name": "Beto"})).await;
+    until(&mut b, |m| m["t"] == "waiting").await;
+
+    // Ir a la pregunta y lanzarla.
+    let state = call(&core, "classroom.state", json!({})).await;
+    let qstop = state["session"]["stops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|s| s["block"] == 3 && s["item"] == 0)
+        .unwrap();
+    call(&core, "classroom.goto", json!({"index": qstop})).await;
+    call(&core, "live.launch", json!({})).await;
+    let qa = until(&mut a, |m| m["t"] == "question").await;
+    let q = qa.last().unwrap().clone();
+    assert_eq!(q["options"].as_array().unwrap().len(), 3);
+    let activity = q["activity"].as_str().unwrap().to_string();
+
+    send(&mut a, json!({"t": "answer", "activity": activity, "option": 1})).await; // correcta
+    until(&mut a, |m| m["t"] == "question" && m["answered"] == 1).await;
+    send(&mut a, json!({"t": "answer", "activity": activity, "option": 0})).await; // segundo intento: ignorado
+    send(&mut b, json!({"t": "answer", "activity": activity, "option": 2})).await;
+    until(&mut b, |m| m["t"] == "question" && m["answered"] == 2).await;
+
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["live"]["activity"]["counts"], json!([0, 1, 1]));
+    assert_eq!(v["audience"]["stage"]["answered"], 2);
+    assert!(v["audience"]["stage"]["counts"].is_null(), "sin barras mientras responden");
+    // Mi pantalla ve quién respondió qué; el proyector no.
+    let names: Vec<&str> = v["live"]["participants"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"Ana") && names.contains(&"Beto"));
+    for s in rec.audience.lock().unwrap().iter() {
+        assert!(!s.contains("Ana") && !s.contains("Beto"), "nombres en el proyector: {s}");
+    }
+
+    call(&core, "classroom.question", json!({"action": "close"})).await;
+    call(&core, "classroom.question", json!({"action": "results"})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["counts"], json!([0, 1, 1]));
+    assert!(v["audience"]["stage"]["correctIndex"].is_null());
+    call(&core, "classroom.question", json!({"action": "reveal"})).await;
+    let ra = until(&mut a, |m| m["t"] == "result").await;
+    let rb = until(&mut b, |m| m["t"] == "result").await;
+    assert_eq!(ra.last().unwrap()["correct"], true);
+    assert_eq!(rb.last().unwrap()["correct"], false);
+    assert_eq!(rb.last().unwrap()["correctLabel"], "B");
+
+    // Antes de revelar, ningún mensaje a celulares tenía la respuesta ni la explicación.
+    for m in qa.iter().chain(ra.iter().take(ra.len() - 1)) {
+        let s = m.to_string();
+        assert!(!s.contains("EXPLICACION_PRIVADA") && !s.contains("isCorrect"), "{s}");
+    }
+
+    // Reconexión con la ficha (p. ej., se bloqueó la pantalla del celular).
+    drop(a);
+    let mut a2 = phone(port).await;
+    send(&mut a2, json!({"t": "join", "pin": "", "name": "", "token": token_a})).await;
+    until(&mut a2, |m| m["t"] == "result" && m["correct"] == true).await;
+
+    // Terminar: los celulares reciben "bye" y se guardan los resultados.
+    call(&core, "classroom.end", json!({})).await;
+    until(&mut b, |m| m["t"] == "bye").await;
+    let sessions = call(&core, "sessions.list", json!({})).await;
+    let detail = call(&core, "sessions.get", json!({"id": sessions[0]["id"]})).await;
+    assert_eq!(detail["activities"][0]["counts"], json!([0, 1, 1]));
+    assert_eq!(detail["activities"][0]["correctPct"], 50.0);
+    assert_eq!(detail["activities"][0]["questionId"], json!(qid));
+    assert_eq!(detail["studentAnswers"].as_array().unwrap().len(), 2, "guardadas porque se activó la opción");
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() || {
+        // El servidor puede tardar unos milisegundos en cerrar.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err()
+    });
+}
+
+// ---------------------------------------------------------------------------
+// IA con Ollama simulado
+// ---------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ai_generates_draft_questions_with_mock_ollama() {
+    use axum::routing::{get, post};
+    let calls = Arc::new(Mutex::new(0));
+    let calls2 = calls.clone();
+    let app = axum::Router::new()
+        .route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) }))
+        .route(
+            "/api/chat",
+            post(move |axum::Json(body): axum::Json<Value>| {
+                let calls = calls2.clone();
+                async move {
+                    let n = {
+                        let mut c = calls.lock().unwrap();
+                        *c += 1;
+                        *c
+                    };
+                    assert_eq!(body["model"], "llama-prueba");
+                    assert!(body["format"].is_object(), "se pide salida estructurada");
+                    // Primera respuesta inválida: debe reintentar una vez.
+                    let content = if n == 1 {
+                        "esto no es json".to_string()
+                    } else {
+                        json!({"questions": [
+                            {"question": "¿Qué hacer ante luz roja?", "options": ["Detenerse", "Acelerar", "Girar", "Pitar"],
+                             "correctOptionIndex": 0, "explanation": "Se debe detener.", "sourceReferences": [{"sourceId": "inventado"}]}
+                        ]})
+                        .to_string()
+                    };
+                    axum::Json(json!({"message": {"role": "assistant", "content": content}}))
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let (_dir, core, _) = setup();
+    let st = call(&core, "ai.status", json!({})).await;
+    assert_eq!(st["available"], false, "sin proveedor, la IA está desactivada");
+    let err = dispatch(&core, "ai.run", json!({"request": {"action": "questions", "topic": "Semáforos", "jobId": "j0"}})).await;
+    assert!(err.is_err());
+
+    call(
+        &core,
+        "settings.update",
+        json!({"patch": {"aiProvider": "ollama", "ollamaUrl": format!("http://127.0.0.1:{}", addr.port()), "ollamaModel": "llama-prueba"}}),
+    )
+    .await;
+    let st = call(&core, "ai.status", json!({})).await;
+    assert_eq!(st["available"], true, "{st}");
+    let r = call(&core, "ai.run", json!({"request": {"action": "questions", "topic": "Semáforos", "count": 1, "jobId": "j1"}})).await;
+    assert_eq!(*calls.lock().unwrap(), 2, "reintentó una vez");
+    assert_eq!(r["questions"].as_array().unwrap().len(), 1);
+    assert_eq!(r["questions"][0]["articleIds"], json!([]), "referencias inventadas descartadas");
+    let saved = call(&core, "ai.saveDrafts", json!({"drafts": r["questions"], "category": "Semáforos"})).await;
+    assert_eq!(saved[0]["status"], "draft", "lo generado por IA entra como borrador");
+    assert_eq!(saved[0]["origin"], "ai");
+}
+
+#[tokio::test]
+async fn gemini_requires_consent_and_key_never_exposed() {
+    let (_dir, core, _) = setup();
+    call(&core, "settings.update", json!({"patch": {"aiProvider": "gemini", "geminiModel": "modelo"}})).await;
+    let err = dispatch(&core, "ai.run", json!({"request": {"action": "objectives", "topic": "x", "jobId": "j"}})).await.unwrap_err();
+    assert!(err.message.contains("privacidad"), "{}", err.message);
+    let s = call(&core, "settings.setGeminiKey", json!({"key": "AIzaSy-clave-de-prueba-123456"})).await;
+    assert_eq!(s["geminiKeySet"], true);
+    let all = call(&core, "settings.get", json!({})).await.to_string();
+    assert!(!all.contains("clave-de-prueba"), "la clave no sale del almacén seguro");
+}

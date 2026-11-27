@@ -1,0 +1,27 @@
+[package]
+name = "aula-core"
+description = "Núcleo de Aula Digital: datos, clase, proyección, preguntas con celular, respaldo e IA"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = "0.3.34"
+hex = "0.4.3"
+local-ip-address = "0.6.13"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.2"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "net", "time"] }
+ts-rs = "12.0.1"
+uuid = { version = "1.29.3", features = ["v4"] }
+zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio-tungstenite = "0.30.0"
