@@ -11,13 +11,18 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 | | |
 |---|---|
 | **Clases por módulos** con plantillas de 60 y 90 minutos, partes con minutos y una barra de tiempo | **Mi pantalla y Pantalla de alumnos**: el proyector solo muestra lo que el profesor decide |
-| **Presentaciones PDF** (por rangos de páginas), **videos** e **imágenes** arrastrados desde el Explorador | **Botón de emergencia** (tecla **B**) y pantalla de espera |
+| **PowerPoint** (.pptx) convertido solo a PDF, además de **PDF** por rangos de páginas, **videos** e **imágenes** arrastrados desde el Explorador | **Botón de emergencia** (tecla **B**) y pantalla de espera |
+| **Diapositivas propias**: 5 diseños simples, estilo azul, claro u oscuro, notas privadas por diapositiva y borrador con IA | Vista previa idéntica a lo que verán los alumnos |
 | **Banco de preguntas**: pegar desde Word (correcta con `*`) o importar desde Excel | **Preguntas con celular** por el WiFi del aula: QR, código de 4 dígitos, resultados en vivo |
 | **Normativa**: fuentes y artículos cargados por el profesor, con estado «Pendiente de validación» | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
 | **Clases dictadas**: porcentaje de aciertos, exportar a Excel y repasar las falladas | **Copias de seguridad** (.zip), copia automática al cerrar y papelera de 30 días |
 | **Asistente IA opcional** (Ollama local o Gemini): genera borradores que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
 
 ## Capturas
+
+| Diapositivas propias | Lo que ven los alumnos | PowerPoint convertido |
+|---|---|---|
+| ![Editor de diapositivas](docs/capturas/32-editor-diapositivas.jpg) | ![Diapositiva en el proyector](docs/capturas/35-alumnos-diapositiva.jpg) | ![PowerPoint en Materiales](docs/capturas/31-powerpoint-convertido.jpg) |
 
 | Preparar | Dictar | Celular |
 |---|---|---|
@@ -28,15 +33,15 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 ## Estado
 
-**MVP completo (Hitos 1 a 8 del [plan](docs/PLAN_MAESTRO.md)), con pruebas automáticas en verde.** Falta probarlo en un Windows real con un proyector físico (ver la [lista de verificación](docs/PRUEBAS.md#lista-de-verificación-en-windows)).
+**MVP completo (Hitos 1 a 8 del [plan](docs/PLAN_MAESTRO.md)) más PowerPoint y diapositivas propias, con pruebas automáticas en verde.** Falta probarlo en un Windows real con un proyector físico (ver la [lista de verificación](docs/PRUEBAS.md#lista-de-verificación-en-windows)).
 
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 109 de 109 |
-| Interfaz, unitarias (`npm test`) | 15 de 15 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 126 de 126 |
+| Interfaz, unitarias (`npm test`) | 17 de 17 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados (`npx playwright test`) | 13 de 13 |
+| Extremo a extremo con celulares simulados, PowerPoint y diapositivas (`npx playwright test`) | 17 de 17 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
@@ -73,7 +78,7 @@ npm run build:bridge && cargo build -p aula-bridge
 npx playwright test       # extremo a extremo + capturas en docs/capturas
 ```
 
-En Linux también hacen falta `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev` y, para los archivos de prueba, `ffmpeg`.
+En Linux también hacen falta `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev` y, para los archivos de prueba, `ffmpeg` y `libreoffice-impress` (conversión real de PowerPoint).
 
 ### Estructura
 

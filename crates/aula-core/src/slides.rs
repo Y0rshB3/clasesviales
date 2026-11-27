@@ -1,0 +1,266 @@
+//! Diapositivas creadas dentro de Aula Digital (no es un editor de PowerPoint:
+//! cinco diseños simples, pensados para escribir rápido y proyectar bien).
+//!
+//! Privacidad: las notas de cada diapositiva son del profesor. La versión que
+//! va al proyector ([`PublicSlide`]) no tiene campo de notas.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::error::{AppError, AppResult};
+use crate::models::Resource;
+use crate::repo::resources::get_resource;
+use crate::util::{clean_text, new_id, now_ms};
+
+pub const MAX_SLIDES: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SlideLayout {
+    /// Portada: título grande y subtítulo.
+    Title,
+    /// Título y viñetas (una por línea).
+    Bullets,
+    /// Imagen de la biblioteca con título y viñetas.
+    ImageText,
+    /// Una frase grande (idea clave) y un texto pequeño.
+    BigText,
+    /// Dos columnas para comparar.
+    Compare,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SlideTheme {
+    Blue,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Slide {
+    pub id: String,
+    pub layout: SlideLayout,
+    #[serde(default)]
+    pub title: String,
+    /// Texto o viñetas (una por línea).
+    #[serde(default)]
+    pub body: String,
+    /// Imagen de la biblioteca (solo en `image_text`).
+    #[serde(default)]
+    pub image_id: Option<String>,
+    #[serde(default)]
+    pub left_title: String,
+    #[serde(default)]
+    pub left: String,
+    #[serde(default)]
+    pub right_title: String,
+    #[serde(default)]
+    pub right: String,
+    /// Notas privadas del profesor (nunca se proyectan).
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SlideDeck {
+    pub theme: SlideTheme,
+    pub slides: Vec<Slide>,
+}
+
+impl Default for SlideDeck {
+    fn default() -> Self {
+        SlideDeck { theme: SlideTheme::Blue, slides: vec![] }
+    }
+}
+
+/// Lo que se proyecta de una diapositiva (sin notas).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PublicSlide {
+    pub layout: SlideLayout,
+    pub theme: SlideTheme,
+    pub title: String,
+    pub body: String,
+    pub image_id: Option<String>,
+    pub left_title: String,
+    pub left: String,
+    pub right_title: String,
+    pub right: String,
+}
+
+impl PublicSlide {
+    pub fn from(slide: &Slide, theme: SlideTheme) -> PublicSlide {
+        PublicSlide {
+            layout: slide.layout,
+            theme,
+            title: slide.title.clone(),
+            body: slide.body.clone(),
+            image_id: if slide.layout == SlideLayout::ImageText { slide.image_id.clone() } else { None },
+            left_title: slide.left_title.clone(),
+            left: slide.left.clone(),
+            right_title: slide.right_title.clone(),
+            right: slide.right.clone(),
+        }
+    }
+}
+
+pub fn new_slide(layout: SlideLayout, title: &str) -> Slide {
+    Slide {
+        id: new_id(),
+        layout,
+        title: title.to_string(),
+        body: String::new(),
+        image_id: None,
+        left_title: String::new(),
+        left: String::new(),
+        right_title: String::new(),
+        right: String::new(),
+        notes: String::new(),
+    }
+}
+
+/// Normaliza y valida (longitudes, cantidad, ids, imágenes existentes).
+pub fn validate(conn: &Connection, deck: &SlideDeck) -> AppResult<SlideDeck> {
+    if deck.slides.len() > MAX_SLIDES {
+        return Err(AppError::user(format!("Una presentación puede tener como máximo {MAX_SLIDES} diapositivas.")));
+    }
+    let mut out = SlideDeck { theme: deck.theme, slides: Vec::with_capacity(deck.slides.len()) };
+    for s in &deck.slides {
+        let image_id = match (&s.image_id, s.layout) {
+            (Some(id), SlideLayout::ImageText) if !id.is_empty() => {
+                let r = get_resource(conn, id).map_err(|_| AppError::user("Una de las imágenes ya no está en la biblioteca."))?;
+                if r.kind != crate::models::ResourceKind::Image {
+                    return Err(AppError::user("Solo se pueden usar imágenes en las diapositivas."));
+                }
+                Some(id.clone())
+            }
+            _ => None,
+        };
+        out.slides.push(Slide {
+            id: if s.id.is_empty() || s.id.len() > 64 { new_id() } else { s.id.clone() },
+            layout: s.layout,
+            title: clean_text(&s.title, 200),
+            body: clean_text(&s.body, 2000),
+            image_id,
+            left_title: clean_text(&s.left_title, 120),
+            left: clean_text(&s.left, 1500),
+            right_title: clean_text(&s.right_title, 120),
+            right: clean_text(&s.right, 1500),
+            notes: clean_text(&s.notes, 4000),
+        });
+    }
+    Ok(out)
+}
+
+/// Crea una presentación nueva con una portada.
+pub fn create(conn: &Connection, title: &str, module_id: Option<&str>) -> AppResult<Resource> {
+    let title = clean_text(title, 200);
+    let title = if title.is_empty() { "Nueva presentación".to_string() } else { title };
+    let deck = SlideDeck { theme: SlideTheme::Blue, slides: vec![new_slide(SlideLayout::Title, &title)] };
+    insert(conn, &title, module_id, &deck)
+}
+
+pub fn insert(conn: &Connection, title: &str, module_id: Option<&str>, deck: &SlideDeck) -> AppResult<Resource> {
+    let deck = validate(conn, deck)?;
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO resources (id, kind, title, page_count, module_id, imported_at, content_json)
+         VALUES (?1, 'slides', ?2, ?3, ?4, ?5, ?6)",
+        params![id, clean_text(title, 200), deck.slides.len() as i32, module_id, now_ms(), serde_json::to_string(&deck)?],
+    )?;
+    get_resource(conn, &id)
+}
+
+pub fn get(conn: &Connection, id: &str) -> AppResult<SlideDeck> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT content_json FROM resources WHERE id = ?1 AND kind = 'slides' AND deleted_at IS NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(AppError::NotFound("la presentación"))?;
+    Ok(json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+}
+
+pub fn save(conn: &Connection, id: &str, title: Option<&str>, deck: &SlideDeck) -> AppResult<Resource> {
+    get(conn, id)?;
+    let deck = validate(conn, deck)?;
+    conn.execute(
+        "UPDATE resources SET content_json = ?2, page_count = ?3 WHERE id = ?1",
+        params![id, serde_json::to_string(&deck)?, deck.slides.len() as i32],
+    )?;
+    if let Some(t) = title {
+        let t = clean_text(t, 200);
+        if !t.is_empty() {
+            conn.execute("UPDATE resources SET title = ?2 WHERE id = ?1", params![id, t])?;
+        }
+    }
+    get_resource(conn, id)
+}
+
+/// Copia una presentación (por ejemplo, para adaptarla a otra clase).
+pub fn duplicate(conn: &Connection, id: &str) -> AppResult<Resource> {
+    let src = get_resource(conn, id)?;
+    let mut deck = get(conn, id)?;
+    for s in deck.slides.iter_mut() {
+        s.id = new_id();
+    }
+    insert(conn, &format!("{} (copia)", src.title), src.module_id.as_deref(), &deck)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_save_and_validate() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let r = create(&conn, "Señales", None).unwrap();
+        assert_eq!(r.kind, crate::models::ResourceKind::Slides);
+        assert_eq!(r.page_count, Some(1));
+        let mut deck = get(&conn, &r.id).unwrap();
+        assert_eq!(deck.slides[0].title, "Señales");
+        let mut s = new_slide(SlideLayout::Bullets, "Tipos");
+        s.body = "Reglamentarias\nPreventivas".into();
+        s.notes = "Recordar ejemplo".into();
+        deck.slides.push(s);
+        let r = save(&conn, &r.id, Some("Señales viales"), &deck).unwrap();
+        assert_eq!(r.page_count, Some(2));
+        assert_eq!(r.title, "Señales viales");
+        assert_eq!(get(&conn, &r.id).unwrap().slides[1].notes, "Recordar ejemplo");
+        // Una imagen inexistente se rechaza con un mensaje claro.
+        let mut bad = deck.clone();
+        bad.slides[1].layout = SlideLayout::ImageText;
+        bad.slides[1].image_id = Some("no-existe".into());
+        assert!(save(&conn, &r.id, None, &bad).is_err());
+        // Demasiadas diapositivas.
+        let many = SlideDeck { theme: SlideTheme::Dark, slides: (0..201).map(|_| new_slide(SlideLayout::Title, "x")).collect() };
+        assert!(save(&conn, &r.id, None, &many).is_err());
+        // Duplicar.
+        let copy = duplicate(&conn, &r.id).unwrap();
+        assert_eq!(copy.title, "Señales viales (copia)");
+        assert_ne!(get(&conn, &copy.id).unwrap().slides[0].id, deck.slides[0].id);
+    }
+
+    #[test]
+    fn public_slide_has_no_notes() {
+        let mut s = new_slide(SlideLayout::Compare, "A vs B");
+        s.notes = "NOTA_SECRETA".into();
+        s.image_id = Some("img".into());
+        let p = PublicSlide::from(&s, SlideTheme::Blue);
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(!json.contains("NOTA_SECRETA"));
+        assert!(!json.contains("notes"));
+        assert_eq!(p.image_id, None, "solo el diseño imagen+texto lleva imagen");
+    }
+}

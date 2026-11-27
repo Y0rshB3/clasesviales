@@ -121,3 +121,25 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
 
 - **Estado:** Aceptada
 - **Decisión:** En lugar de una tabla `trash` con copias, cada entidad tiene una columna `deleted_at`: restaurar es quitar la marca, y lo que lleva más de 30 días se purga al abrir la aplicación. Las notas privadas se guardan en `classes.notes` y en `class_blocks.notes`, en lugar de una tabla `private_notes`.
+
+## ADR-15 — PowerPoint: conversión con los programas instalados
+
+- **Estado:** Aceptada
+- **Contexto:** Los profesores ya tienen sus clases en PowerPoint. Pedirles que exporten a PDF es un paso más que pueden olvidar.
+- **Decisión:** Al agregar un `.pptx`, `.ppt`, `.ppsx`, `.pps` u `.odp`, Aula Digital lo convierte a PDF con, en este orden:
+  1. **Microsoft PowerPoint**, automatizado por COM desde PowerShell, en Windows. Las rutas se pasan por variables de entorno, sin ventana visible. Si el profesor tiene otras presentaciones abiertas, PowerPoint no se cierra.
+  2. **LibreOffice**, sin interfaz y con un perfil temporal propio.
+  - Se trabaja sobre una copia temporal, con un límite de 3 minutos.
+  - El material se identifica por el hash del archivo **original**, así no se convierte dos veces.
+- **Descartado:** un convertidor propio o una librería de renderizado de PPTX (fidelidad baja, tamaño grande) y servicios en línea (requieren Internet y sacan el archivo del equipo).
+- **Consecuencias:** se pierden animaciones, transiciones y videos incrustados; se avisa al profesor. Si no hay ningún programa, el mensaje explica cómo exportar a PDF.
+
+## ADR-16 — Diapositivas propias con diseños fijos
+
+- **Estado:** Aceptada
+- **Contexto:** El profesor quiere crear presentaciones sin salir de la aplicación. Un editor tipo PowerPoint sería lento de usar y de construir, y el plan original lo excluía.
+- **Decisión:**
+  - Nuevo tipo de material `slides`, con su contenido en JSON (`resources.content_json`, migración v2) y **5 diseños fijos**: portada, título y viñetas, imagen y texto, idea clave y comparar. Hay 3 estilos.
+  - La proyección usa la variante `AudienceStage::Slide` con `PublicSlide`, **sin campo de notas**. Las notas viajan solo en `SessionView.slideNotes`.
+  - El editor muestra la vista previa con el mismo componente del proyector.
+- **Migración v2:** SQLite no permite cambiar un `CHECK`, así que se reconstruye la tabla con el procedimiento oficial: claves foráneas desactivadas durante la migración, `foreign_key_check` al final y copia previa automática.

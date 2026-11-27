@@ -405,3 +405,96 @@ async fn gemini_requires_consent_and_key_never_exposed() {
     let all = call(&core, "settings.get", json!({})).await.to_string();
     assert!(!all.contains("clave-de-prueba"), "la clave no sale del almacén seguro");
 }
+
+// ---------------------------------------------------------------------------
+// PowerPoint y diapositivas propias
+// ---------------------------------------------------------------------------
+
+struct CountingConverter(Arc<Mutex<u32>>);
+
+impl crate::convert::Converter for CountingConverter {
+    fn name(&self) -> &'static str {
+        "Convertidor de prueba"
+    }
+    fn convert(&self, input: &std::path::Path, out_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        *self.0.lock().unwrap() += 1;
+        assert!(input.starts_with(out_dir), "se trabaja sobre una copia temporal");
+        let out = out_dir.join("salida.pdf");
+        std::fs::write(&out, b"%PDF-1.4\n% convertido").map_err(|e| e.to_string())?;
+        Ok(out)
+    }
+}
+
+#[tokio::test]
+async fn powerpoint_is_converted_once_and_original_untouched() {
+    let (dir, core, _) = setup();
+    let count = Arc::new(Mutex::new(0));
+    core.set_converters(vec![Box::new(CountingConverter(count.clone()))]);
+    let pptx = dir.path().join("Prioridad_de-paso.pptx");
+    let original = b"PK\x03\x04 presentacion de prueba".to_vec();
+    std::fs::write(&pptx, &original).unwrap();
+
+    let r = call(&core, "resources.import", json!({"paths": [pptx.to_string_lossy()]})).await;
+    assert_eq!(r[0]["resource"]["kind"], "pdf");
+    assert_eq!(r[0]["resource"]["title"], "Prioridad de paso");
+    assert_eq!(r[0]["resource"]["originalName"], "Prioridad_de-paso.pptx");
+    assert_eq!(r[0]["convertedWith"], "Convertidor de prueba");
+    assert_eq!(std::fs::read(&pptx).unwrap(), original, "el original no se modifica");
+
+    // La misma presentación no se vuelve a convertir.
+    let again = call(&core, "resources.import", json!({"paths": [pptx.to_string_lossy()]})).await;
+    assert_eq!(again[0]["alreadyExisted"], true);
+    assert_eq!(*count.lock().unwrap(), 1);
+    // No quedan archivos temporales.
+    let leftovers = std::fs::read_dir(core.paths.data_dir.join("convirtiendo")).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(leftovers, 0);
+
+    // Un ejecutable renombrado se rechaza antes de convertir.
+    let fake = dir.path().join("virus.pptx");
+    std::fs::write(&fake, b"MZ ejecutable").unwrap();
+    let r = call(&core, "resources.import", json!({"paths": [fake.to_string_lossy()]})).await;
+    assert!(r[0]["error"].as_str().unwrap().contains("no coincide"));
+    assert_eq!(*count.lock().unwrap(), 1);
+
+    // Sin PowerPoint ni LibreOffice: mensaje claro con la alternativa.
+    core.set_converters(vec![]);
+    let other = dir.path().join("Otra.pptx");
+    std::fs::write(&other, b"PK\x03\x04 otra").unwrap();
+    let r = call(&core, "resources.import", json!({"paths": [other.to_string_lossy()]})).await;
+    let err = r[0]["error"].as_str().unwrap();
+    assert!(err.contains("LibreOffice") && err.contains("Exportar"), "{err}");
+    let st = call(&core, "converters.status", json!({})).await;
+    assert_eq!(st["available"], json!([]));
+}
+
+#[tokio::test]
+async fn own_slides_in_a_class_keep_notes_private() {
+    let (_dir, core, rec) = setup();
+    let module = call(&core, "modules.create", json!({"name": "Normas"})).await;
+    let class = call(&core, "classes.create", json!({"moduleId": module["id"], "title": "Glorietas", "templateId": "builtin:empty"})).await;
+    let deck_res = call(&core, "slides.create", json!({"title": "Glorietas"})).await;
+    let id = deck_res["id"].as_str().unwrap().to_string();
+    let mut doc = call(&core, "slides.get", json!({"id": id})).await;
+    let slide = json!({"id": "", "layout": "bullets", "title": "Cómo entrar", "body": "Ceda el paso\nUse la direccional",
+                       "notes": "NOTA_DIAPOSITIVA_PRIVADA"});
+    doc["deck"]["slides"].as_array_mut().unwrap().push(slide);
+    let saved = call(&core, "slides.save", json!({"id": id, "title": "Glorietas", "deck": doc["deck"]})).await;
+    assert_eq!(saved["pageCount"], 2);
+    let block = class["blocks"][0]["id"].clone();
+    call(&core, "items.add", json!({"blockId": block, "itemType": "resource", "refId": id})).await;
+
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "slide");
+    assert_eq!(v["audience"]["stage"]["slide"]["layout"], "title");
+    call(&core, "classroom.next", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["index"], 2);
+    assert_eq!(v["audience"]["stage"]["slide"]["title"], "Cómo entrar");
+    assert_eq!(v["session"]["slideNotes"], "NOTA_DIAPOSITIVA_PRIVADA", "Mi pantalla sí ve las notas");
+    for s in rec.audience.lock().unwrap().iter() {
+        assert!(!s.contains("NOTA_DIAPOSITIVA_PRIVADA"), "nota de diapositiva en el proyector: {s}");
+    }
+    call(&core, "classroom.end", json!({})).await;
+}

@@ -21,6 +21,8 @@ pub struct FileType {
     pub ext: &'static str,
     pub mime: &'static str,
     pub max_bytes: u64,
+    /// Presentación de PowerPoint/Impress: se convierte a PDF antes de guardarla.
+    pub convert: bool,
 }
 
 /// Clasifica por extensión. Devuelve un mensaje útil para formatos no admitidos.
@@ -30,7 +32,8 @@ pub fn classify(path: &Path) -> AppResult<FileType> {
         .and_then(|e| e.to_str())
         .map(|e| e.to_lowercase())
         .unwrap_or_default();
-    let t = |kind, ext, mime, max_mb: u64| Ok(FileType { kind, ext, mime, max_bytes: max_mb * MB });
+    let t = |kind, ext, mime, max_mb: u64| Ok(FileType { kind, ext, mime, max_bytes: max_mb * MB, convert: false });
+    let pres = |ext| Ok(FileType { kind: ResourceKind::Pdf, ext, mime: "application/pdf", max_bytes: 500 * MB, convert: true });
     match ext.as_str() {
         "pdf" => t(ResourceKind::Pdf, "pdf", "application/pdf", 1024),
         "mp4" | "m4v" => t(ResourceKind::Video, "mp4", "video/mp4", 8 * 1024),
@@ -40,8 +43,13 @@ pub fn classify(path: &Path) -> AppResult<FileType> {
         "png" => t(ResourceKind::Image, "png", "image/png", 100),
         "gif" => t(ResourceKind::Image, "gif", "image/gif", 100),
         "webp" => t(ResourceKind::Image, "webp", "image/webp", 100),
-        "ppt" | "pptx" | "key" | "odp" => Err(AppError::user(
-            "Las presentaciones de PowerPoint se agregan como PDF: en PowerPoint use Archivo → Exportar → PDF y agregue ese archivo.",
+        "pptx" => pres("pptx"),
+        "ppsx" => pres("ppsx"),
+        "ppt" => pres("ppt"),
+        "pps" => pres("pps"),
+        "odp" => pres("odp"),
+        "key" => Err(AppError::user(
+            "Las presentaciones de Keynote se agregan como PDF: en Keynote use Archivo → Exportar a → PDF.",
         )),
         "doc" | "docx" | "odt" => Err(AppError::user(
             "Los documentos de Word se agregan como PDF: use Archivo → Guardar como → PDF. Si son preguntas, use «Pegar preguntas».",
@@ -59,6 +67,9 @@ pub fn classify(path: &Path) -> AppResult<FileType> {
 /// Comprueba la firma del archivo (los primeros bytes) para no confiar solo en la extensión.
 pub fn sniff_matches(kind: ResourceKind, ext: &str, head: &[u8]) -> bool {
     match (kind, ext) {
+        // PowerPoint moderno y OpenDocument son ZIP; PowerPoint 97-2003 es OLE.
+        (_, "pptx" | "ppsx" | "odp") => head.starts_with(b"PK\x03\x04"),
+        (_, "ppt" | "pps") => head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]),
         (ResourceKind::Pdf, _) => head.windows(5).take(1024).any(|w| w == b"%PDF-"),
         (ResourceKind::Video, "webm") => head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
         (ResourceKind::Video, _) => head.len() >= 12 && &head[4..8] == b"ftyp",
@@ -98,6 +109,44 @@ pub struct CopiedFile {
     pub rel_path: String,
     pub sha256: String,
     pub size: u64,
+}
+
+/// Verifica tamaño y firma del archivo (sin copiarlo).
+pub fn check_source(src: &Path, ft: &FileType) -> AppResult<u64> {
+    let meta = std::fs::metadata(src)?;
+    if !meta.is_file() {
+        return Err(AppError::user("Solo se pueden agregar archivos, no carpetas."));
+    }
+    if meta.len() == 0 {
+        return Err(AppError::user("El archivo está vacío."));
+    }
+    if meta.len() > ft.max_bytes {
+        return Err(AppError::user(format!("El archivo es demasiado grande (máximo {} MB para este tipo).", ft.max_bytes / MB)));
+    }
+    let mut head = vec![0u8; 2048];
+    let n = read_up_to(&mut File::open(src)?, &mut head)?;
+    head.truncate(n);
+    if !sniff_matches(ft.kind, ft.ext, &head) {
+        return Err(AppError::user(
+            "El contenido del archivo no coincide con su tipo (puede estar dañado o tener la extensión equivocada).",
+        ));
+    }
+    Ok(meta.len())
+}
+
+/// SHA-256 de un archivo (lectura por partes).
+pub fn sha256_file(path: &Path) -> AppResult<String> {
+    let mut f = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; MB as usize];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// Copia `src` a la biblioteca calculando el SHA-256 en la misma pasada.
@@ -310,8 +359,12 @@ mod tests {
     fn classify_and_friendly_errors() {
         assert_eq!(classify(Path::new("a.PDF")).unwrap().kind, ResourceKind::Pdf);
         assert_eq!(classify(Path::new("b.mp4")).unwrap().kind, ResourceKind::Video);
-        let err = classify(Path::new("c.pptx")).unwrap_err().to_string();
+        let err = classify(Path::new("c.key")).unwrap_err().to_string();
         assert!(err.contains("PDF"));
+        let ppt = classify(Path::new("c.PPTX")).unwrap();
+        assert!(ppt.convert && ppt.kind == ResourceKind::Pdf);
+        assert!(sniff_matches(ResourceKind::Pdf, "pptx", b"PK\x03\x04resto"));
+        assert!(!sniff_matches(ResourceKind::Pdf, "pptx", b"MZ ejecutable"));
         assert!(classify(Path::new("d.exe")).is_err());
     }
 

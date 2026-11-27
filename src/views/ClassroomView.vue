@@ -296,7 +296,7 @@ const seekBar = computed(() => {
             <button class="btn btn-primary" @click="run(() => api.classroom.countdownStop())">Volver al contenido</button>
           </template>
 
-          <template v-else-if="item?.resource?.kind === 'pdf'">
+          <template v-else-if="item?.resource?.kind === 'pdf' || item?.resource?.kind === 'slides'">
             <button class="btn btn-lg" aria-label="Página anterior" :disabled="s.page <= (s.pageFrom ?? 1)" @click="run(() => api.classroom.setPage(s!.page - 1))">
               <ChevronLeft :size="22" />
             </button>
@@ -394,9 +394,13 @@ const seekBar = computed(() => {
       <aside class="cr-side">
         <div class="card col">
           <h3>Mis notas</h3>
+          <div v-if="s.slideNotes" class="small" style="background: var(--info-bg); border-radius: 8px; padding: 10px 12px" data-testid="slide-notes-private">
+            <strong>En esta diapositiva</strong>
+            <p style="white-space: pre-wrap; margin-top: 4px">{{ s.slideNotes }}</p>
+          </div>
           <p v-if="block?.notes" class="small" style="white-space: pre-wrap" data-testid="private-notes">{{ block.notes }}</p>
           <p v-if="s.class.notes" class="small muted" style="white-space: pre-wrap">{{ s.class.notes }}</p>
-          <p v-if="!block?.notes && !s.class.notes" class="subtle">Sin notas para esta parte.</p>
+          <p v-if="!block?.notes && !s.class.notes && !s.slideNotes" class="subtle">Sin notas para esta parte.</p>
         </div>
 
         <div class="card col" data-testid="live-panel">

@@ -9,4 +9,8 @@ export type SessionView = { sessionId: string | null, class: ClassDetail, groupL
 /**
  * Minutos planificados vigentes (con ajustes en vivo).
  */
-plannedMinutes: Array<number>, mode: StageMode, };
+plannedMinutes: Array<number>, mode: StageMode, 
+/**
+ * Notas privadas de la diapositiva actual (solo Mi pantalla).
+ */
+slideNotes: string | null, };

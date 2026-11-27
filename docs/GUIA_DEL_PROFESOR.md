@@ -33,9 +33,42 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 **Consejos**
 
-- ¿Tiene un PowerPoint? Ábralo y use **Archivo → Exportar → PDF**. Luego agregue ese PDF.
+- ¿Tiene un PowerPoint? Arrástrelo tal cual: se convierte solo (ver la sección siguiente).
 - Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).
 - **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
+
+---
+
+## 2 bis. PowerPoint y diapositivas propias
+
+### Agregar un PowerPoint
+
+Arrastre el archivo `.pptx` a la clase o a **Materiales**. Aula Digital lo convierte en PDF usando **Microsoft PowerPoint** o **LibreOffice** (gratuito), si alguno está instalado en el computador. Para comprobarlo, vaya a **Ajustes → Presentaciones de PowerPoint**.
+
+![PowerPoint convertido](capturas/31-powerpoint-convertido.jpg)
+
+- Su archivo original no se modifica.
+- Las animaciones, las transiciones y los videos incrustados no se conservan: agregue los videos aparte.
+- Si no tiene ninguno de los dos programas: en PowerPoint use **Archivo → Exportar → PDF** y agregue ese PDF.
+
+### Crear diapositivas aquí mismo
+
+Pulse **Diapositivas** en cualquier parte de la clase (o **Materiales → Crear diapositivas**):
+
+1. Elija un diseño: **Portada**, **Título y viñetas**, **Imagen y texto**, **Idea clave** o **Comparar**.
+2. Escriba una idea por línea. La vista previa es exactamente lo que verán los alumnos.
+3. Escriba **notas privadas** para cada diapositiva: durante la clase aparecen solo en Mi pantalla.
+4. Elija el estilo (Azul, Claro u Oscuro). Todo se guarda solo.
+
+![Editor de diapositivas](capturas/32-editor-diapositivas.jpg)
+
+En clase se avanzan igual que una presentación, con las flechas o el presentador inalámbrico:
+
+| Mi pantalla (con la nota) | Pantalla de alumnos |
+|---|---|
+| ![Modo clase](capturas/34-modo-clase-diapositivas.jpg) | ![Proyector](capturas/35-alumnos-diapositiva.jpg) |
+
+Con el **Asistente IA → Diapositivas** puede pedir un borrador sobre un tema y luego corregirlo en el editor.
 
 ---
 

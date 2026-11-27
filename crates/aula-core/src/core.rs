@@ -64,6 +64,8 @@ pub struct Inner {
     pub windows: Arc<dyn WindowHost>,
     pub secrets: Arc<dyn SecretStore>,
     pub ai_jobs: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
+    /// Programas para convertir PowerPoint (se detectan la primera vez que se usan).
+    pub converters: Mutex<Option<Arc<Vec<Box<dyn crate::convert::Converter>>>>>,
 }
 
 #[derive(Clone)]
@@ -111,7 +113,22 @@ impl Core {
             windows,
             secrets,
             ai_jobs: Mutex::new(HashMap::new()),
+            converters: Mutex::new(None),
         })))
+    }
+
+    /// Convertidores disponibles. `refresh` vuelve a buscarlos (p. ej. tras instalar LibreOffice).
+    pub fn converters(&self, refresh: bool) -> Arc<Vec<Box<dyn crate::convert::Converter>>> {
+        let mut g = lock(&self.converters);
+        if refresh || g.is_none() {
+            *g = Some(Arc::new(crate::convert::detect()));
+        }
+        g.as_ref().cloned().unwrap_or_default()
+    }
+
+    /// Reemplaza los convertidores (pruebas).
+    pub fn set_converters(&self, list: Vec<Box<dyn crate::convert::Converter>>) {
+        *lock(&self.converters) = Some(Arc::new(list));
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
@@ -189,7 +206,7 @@ impl Core {
         if lock(&self.classroom).session.is_some() {
             return Err(AppError::user("Ya hay una clase en curso. Termínela antes de empezar otra."));
         }
-        let (class, articles, session_id) = {
+        let (class, articles, decks, session_id) = {
             let db = self.db();
             let class = repo::classes::get_class(&db, class_id)?;
             if class.blocks.is_empty() {
@@ -205,18 +222,27 @@ impl Core {
             ids.sort();
             ids.dedup();
             let articles = ids.iter().filter_map(|id| repo::legal::get_article(&db, id).ok()).collect::<Vec<_>>();
+            let decks: HashMap<String, crate::slides::SlideDeck> = class
+                .blocks
+                .iter()
+                .flat_map(|b| b.items.iter())
+                .filter_map(|i| i.resource.as_ref())
+                .filter(|r| r.kind == ResourceKind::Slides)
+                .filter_map(|r| crate::slides::get(&db, &r.id).ok().map(|d| (r.id.clone(), d)))
+                .collect();
             repo::classes::touch_class_opened(&db, class_id)?;
             let session_id = if rehearsal {
                 None
             } else {
                 Some(repo::sessions::create_session(&db, class_id, &class.title, group_label)?)
             };
-            (class, articles, session_id)
+            (class, articles, decks, session_id)
         };
         {
             let mut cs = lock(&self.classroom);
             let mut s = ActiveSession::new(session_id, class, crate::util::clean_text(group_label, 80), rehearsal);
             s.articles = articles;
+            s.decks = decks;
             cs.session = Some(s);
             cs.mode = StageMode::Item;
             cs.countdown = None;

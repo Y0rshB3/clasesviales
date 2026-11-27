@@ -6,11 +6,11 @@
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA) | `cargo test -p aula-core` | 109 | ✅ 109 de 109 |
-| Lógica de la interfaz | Vitest | 15 | ✅ 15 de 15 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas) | `cargo test -p aula-core` | 126 | ✅ 126 de 126 |
+| Lógica de la interfaz | Vitest | 17 | ✅ 17 de 17 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
-| Recorrido completo con celulares simulados | Playwright + `aula-bridge` | 13 | ✅ 13 de 13 |
+| Recorrido completo con celulares simulados, PowerPoint y diapositivas | Playwright + `aula-bridge` | 17 | ✅ 17 de 17 |
 | Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
 
 Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `.github/workflows/ci.yml`). Ese mismo workflow ejecuta las pruebas del núcleo **en Windows** y compila el **instalador NSIS**.
@@ -69,7 +69,20 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Se descartan las preguntas mal formadas: sin respuesta correcta, con opciones repetidas o sin texto.
 - Gemini exige aceptar el aviso de privacidad, y la clave nunca aparece en los ajustes.
 
-## 2. Interfaz: Vitest (15 pruebas)
+**PowerPoint** (`convert.rs`, integración)
+- **Conversión real con LibreOffice** de una presentación `.pptx` de 4 diapositivas (en CI se instala LibreOffice).
+- Si el primer programa falla, se prueba el siguiente; sin programas, el mensaje explica la alternativa «Archivo → Exportar → PDF».
+- El original no se modifica, la misma presentación no se convierte dos veces (se identifica por el hash del archivo original), no quedan archivos temporales y un ejecutable renombrado a `.pptx` se rechaza antes de convertir.
+- Las rutas con espacios y eñes se codifican bien para LibreOffice.
+
+**Diapositivas propias** (`slides.rs`, `classroom.rs`, integración)
+- **Migración v1 → v2** con datos reales: la tabla de materiales se reconstruye sin perder datos ni referencias, se guarda una copia antes y las claves foráneas siguen activas.
+- Crear, guardar, duplicar y validar: máximo 200 diapositivas, imágenes existentes y solo de tipo imagen.
+- **Las notas de las diapositivas nunca llegan al proyector**; Mi pantalla sí las recibe.
+- Se navega por las diapositivas como por las páginas de un PDF y, al terminar, se pasa a la parte siguiente.
+- Las diapositivas propuestas por la IA se limpian: se descartan las vacías y el diseño «imagen» se convierte en «viñetas» porque la IA no elige imágenes.
+
+## 2. Interfaz: Vitest (17 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -83,7 +96,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
 
-## 3. Extremo a extremo: Playwright (13 pruebas, 35 capturas)
+## 3. Extremo a extremo: Playwright (17 pruebas, 42 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -102,6 +115,10 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 11 | Terminar | Resultados con 67 %, celulares con «Gracias por participar», exportación CSV |
 | 12 | Respaldo | Se crea el `.zip` (más de 10 KB) y se prueba el tema oscuro |
 | 13 | IA | Ollama simulado, conexión probada, borradores generados y guardados como «Generada por IA · Revisar» |
+| 14 | PowerPoint | Se arrastra un `.pptx` real: LibreOffice lo convierte, aparece como «Desde PowerPoint · 4 págs.» |
+| 15 | Diapositivas | Se crean en una parte de la clase: portada, viñetas con nota privada, comparar e idea clave; se cambia el estilo; «Guardado ✓» |
+| 16 | Dictar con diapositivas | Se navegan con las flechas; la nota se ve en Mi pantalla y **no** en el proyector |
+| 17 | IA de diapositivas | Ollama simulado propone 4 diapositivas, se crea la presentación y se abre el editor con las notas |
 
 Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
 
@@ -137,7 +154,9 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Compartir por Teams o Zoom solo la ventana «Pantalla de alumnos».
 - [ ] Crear una copia de seguridad, desinstalar, reinstalar y restaurarla.
 - [ ] Cerrar y volver a abrir: todo sigue ahí.
-- [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas.
+- [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
+- [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
+- [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
 
 ## Cómo repetir las pruebas
 

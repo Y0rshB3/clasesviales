@@ -8,4 +8,8 @@ export type ImportResult = { pathName: string, resource: Resource | null,
 /**
  * El mismo archivo ya estaba en la biblioteca (no se copió de nuevo).
  */
-alreadyExisted: boolean, error: string | null, };
+alreadyExisted: boolean, error: string | null, 
+/**
+ * Programa con el que se convirtió una presentación de PowerPoint.
+ */
+convertedWith: string | null, };

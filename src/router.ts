@@ -9,6 +9,7 @@ export const router = createRouter({
     { path: '/clases', name: 'classes', component: () => import('./views/ClassesView.vue') },
     { path: '/clases/:id', name: 'class-editor', component: () => import('./views/ClassEditorView.vue'), props: true },
     { path: '/materiales', name: 'library', component: () => import('./views/LibraryView.vue') },
+    { path: '/diapositivas/:id', name: 'slides', component: () => import('./views/SlidesEditorView.vue'), props: true, meta: { bare: true } },
     { path: '/preguntas', name: 'questions', component: () => import('./views/QuestionsView.vue') },
     { path: '/normativa', name: 'legislation', component: () => import('./views/LegislationView.vue') },
     { path: '/dictadas', name: 'sessions', component: () => import('./views/SessionsView.vue') },

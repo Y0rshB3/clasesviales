@@ -160,6 +160,8 @@ pub enum ResourceKind {
     Video,
     Image,
     Link,
+    /// Diapositivas creadas dentro de Aula Digital.
+    Slides,
 }
 
 impl ResourceKind {
@@ -169,6 +171,7 @@ impl ResourceKind {
             ResourceKind::Video => "video",
             ResourceKind::Image => "image",
             ResourceKind::Link => "link",
+            ResourceKind::Slides => "slides",
         }
     }
     pub fn parse(s: &str) -> ResourceKind {
@@ -176,6 +179,7 @@ impl ResourceKind {
             "pdf" => ResourceKind::Pdf,
             "video" => ResourceKind::Video,
             "image" => ResourceKind::Image,
+            "slides" => ResourceKind::Slides,
             _ => ResourceKind::Link,
         }
     }
@@ -237,6 +241,8 @@ pub struct ImportResult {
     /// El mismo archivo ya estaba en la biblioteca (no se copió de nuevo).
     pub already_existed: bool,
     pub error: Option<String>,
+    /// Programa con el que se convirtió una presentación de PowerPoint.
+    pub converted_with: Option<String>,
 }
 
 // ---------- Preguntas ----------

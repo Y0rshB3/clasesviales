@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { Archive, CircleCheck, Monitor, Moon, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
-import type { AiStatus, AppInfo, BackupManifest, MonitorInfo, TrashItem } from '@shared/types'
+import { Archive, CircleCheck, FileInput, Monitor, Moon, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
+import type { AiStatus, AppInfo, BackupManifest, ConverterStatus, MonitorInfo, TrashItem } from '@shared/types'
 import { formatDateTime } from '@shared/format'
 import { platform } from '@shared/platform'
 import { api } from '@/services/api'
@@ -19,6 +19,7 @@ const monitors = ref<MonitorInfo[]>([])
 const info = ref<AppInfo | null>(null)
 const trash = ref<TrashItem[]>([])
 const aiStatus = ref<AiStatus | null>(null)
+const converter = ref<ConverterStatus | null>(null)
 const geminiKey = ref('')
 const testing = ref(false)
 const restoreCandidate = ref<{ path: string; manifest: BackupManifest } | null>(null)
@@ -38,6 +39,7 @@ async function load() {
   monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
   info.value = (await ui.attempt(() => api.appInfo())) ?? null
   trash.value = (await ui.attempt(() => api.trash.list())) ?? []
+  converter.value = (await ui.attempt(() => api.converters.status())) ?? null
   if (s.value && s.value.aiProvider !== 'none') aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
 }
 onMounted(async () => {
@@ -53,6 +55,9 @@ const update = (patch: Parameters<typeof ui.updateSettings>[0]) => ui.attempt(()
 async function setProvider(p: string) {
   await update({ aiProvider: p })
   aiStatus.value = p === 'none' ? null : ((await ui.attempt(() => api.ai.status())) ?? null)
+}
+async function refreshConverter() {
+  converter.value = (await ui.attempt(() => api.converters.status(true))) ?? converter.value
 }
 async function refreshAi() {
   aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
@@ -163,6 +168,21 @@ async function clearAiHistory() {
         Use Windows en modo <strong>Extender</strong> (<span class="kbd">Windows</span> + <span class="kbd">P</span>). Si comparte por Teams o
         Zoom, comparta solo la ventana «Pantalla de alumnos». <RouterLink to="/ayuda/proyector">Ver guía</RouterLink>
       </p>
+    </section>
+
+    <section id="powerpoint" class="card col" data-testid="converter-section">
+      <div class="row"><FileInput :size="22" /><h2>Presentaciones de PowerPoint</h2></div>
+      <p class="small muted">
+        Al agregar un archivo de PowerPoint (.pptx), Aula Digital lo convierte en PDF usando un programa instalado en este equipo. Se pierden
+        las animaciones y los videos incrustados (agréguelos aparte).
+      </p>
+      <div class="row">
+        <span class="badge" :class="converter?.available.length ? 'badge-ok' : 'badge-warn'">
+          {{ converter?.available.length ? converter.available[0] : 'Sin convertidor' }}
+        </span>
+        <span class="small spacer">{{ converter?.message }}</span>
+        <button class="btn btn-sm" @click="refreshConverter"><RefreshCw :size="16" /> Volver a buscar</button>
+      </div>
     </section>
 
     <section id="celulares" class="card col">

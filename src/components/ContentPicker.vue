@@ -58,7 +58,7 @@ function onCreated(ids: string[]) {
   if (ids.length) emit('add', 'question', ids)
 }
 
-const icon = (r: Resource) => ({ pdf: Presentation, video: Video, image: Image, link: Link })[r.kind]
+const icon = (r: Resource) => ({ pdf: Presentation, video: Video, image: Image, link: Link, slides: Presentation })[r.kind]
 const count = computed(() => selected.value.length)
 </script>
 

@@ -8,6 +8,7 @@ import {
   Copy,
   FileText,
   Image,
+  LayoutPanelTop,
   LayoutTemplate,
   Link,
   ListChecks,
@@ -122,7 +123,7 @@ async function addBlock(kind: BlockKind) {
 function itemIcon(it: BlockItem) {
   if (it.question) return ListChecks
   if (it.article) return Scale
-  return { pdf: Presentation, video: Video, image: Image, link: Link }[it.resource!.kind]
+  return { pdf: Presentation, video: Video, image: Image, link: Link, slides: LayoutPanelTop }[it.resource!.kind]
 }
 
 function itemTitle(it: BlockItem): string {
@@ -134,6 +135,7 @@ function itemMeta(it: BlockItem): string {
   if (it.resource?.kind === 'video') return it.resource.durationS ? `Video · ${formatDuration(it.resource.durationS)}` : 'Video'
   if (it.resource?.kind === 'image') return 'Imagen'
   if (it.resource?.kind === 'link') return 'Enlace en línea · necesita Internet'
+  if (it.resource?.kind === 'slides') return `Diapositivas · ${it.resource.pageCount ?? 0}`
   if (it.question) {
     const c = it.question.options.findIndex((o) => o.isCorrect)
     return it.question.kind === 'poll' ? 'Encuesta' : `Pregunta · correcta: ${c >= 0 ? String.fromCharCode(65 + c) : '—'}`
@@ -150,6 +152,18 @@ function suggested(b: Block): number | null {
     if (it.question) s += 1.5
   }
   return s > 0 ? Math.ceil(s) : null
+}
+
+/** Crea una presentación propia en la parte y abre el editor. */
+async function createSlides(b: Block) {
+  const r = await ui.attempt(() => api.slides.create(b.kind === 'content' || b.kind === 'closing' ? `${detail.value?.title ?? ''} · ${b.title}` : b.title))
+  if (!r) return
+  await apply(() => api.items.add({ blockId: b.id, itemType: 'resource', refId: r.id, position: null }))
+  router.push(`/diapositivas/${r.id}?volver=/clases/${props.id}`)
+}
+
+function editSlides(it: BlockItem) {
+  if (it.resource) router.push(`/diapositivas/${it.resource.id}?volver=/clases/${props.id}`)
 }
 
 async function quickImport() {
@@ -326,6 +340,7 @@ async function duplicate(asTemplate: boolean) {
                   </template>
                 </div>
               </div>
+              <button v-if="it.resource?.kind === 'slides'" class="btn btn-sm" data-testid="edit-slides" @click.stop="editSlides(it)">Editar</button>
               <button class="btn btn-ghost btn-icon btn-sm" aria-label="Subir" :disabled="it.position === 0" @click.stop="moveItem(b, it, -1)"><ArrowUp :size="16" /></button>
               <button class="btn btn-ghost btn-icon btn-sm" aria-label="Bajar" :disabled="it.position === b.items.length - 1" @click.stop="moveItem(b, it, 1)">
                 <ArrowDown :size="16" />
@@ -340,6 +355,7 @@ async function duplicate(asTemplate: boolean) {
             <button class="btn btn-sm" data-testid="add-material" @click.stop="select(b); picker = { block: b, tab: 'resource' }"><Upload :size="16" /> Material</button>
             <button class="btn btn-sm" data-testid="add-question" @click.stop="select(b); picker = { block: b, tab: 'question' }"><ListChecks :size="16" /> Pregunta</button>
             <button class="btn btn-sm" @click.stop="select(b); picker = { block: b, tab: 'article' }"><Scale :size="16" /> Artículo</button>
+            <button class="btn btn-sm" data-testid="create-slides" @click.stop="createSlides(b)"><LayoutPanelTop :size="16" /> Diapositivas</button>
             <span v-if="!b.items.length && b.kind !== 'break'" class="subtle">o suelte aquí sus archivos</span>
             <span v-if="!b.items.length && b.kind === 'break'" class="subtle">Durante la pausa, el proyector muestra una cuenta regresiva.</span>
             <span class="spacer" />
@@ -374,7 +390,7 @@ async function duplicate(asTemplate: boolean) {
           <button class="btn btn-primary" data-testid="quick-import" @click="quickImport">
             <Upload :size="18" /> Agregar archivos
           </button>
-          <p class="hint">También puede arrastrar PDF, videos MP4 e imágenes desde el Explorador de Windows.</p>
+          <p class="hint">También puede arrastrar PowerPoint, PDF, videos MP4 e imágenes desde el Explorador de Windows.</p>
         </div>
         <div class="card col">
           <h3><NotebookPen :size="18" /> Notas de la clase</h3>
@@ -388,7 +404,8 @@ async function duplicate(asTemplate: boolean) {
         </div>
         <div class="card col small muted">
           <h3 style="color: var(--text)"><FileText :size="18" /> Consejo</h3>
-          <p>¿Tiene un PowerPoint? En PowerPoint use <strong>Archivo → Exportar → PDF</strong> y agregue ese PDF.</p>
+          <p>¿Tiene un PowerPoint? Agréguelo directamente: se convierte solo (con PowerPoint o LibreOffice instalados).</p>
+          <p>¿Quiere armar algo rápido? Use <strong>Diapositivas</strong> en cualquier parte de la clase.</p>
           <p>Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).</p>
         </div>
       </aside>

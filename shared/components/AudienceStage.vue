@@ -8,6 +8,7 @@ import { formatClock } from '../time'
 import { optionLabel } from '../format'
 import PdfCanvas from './PdfCanvas.vue'
 import VideoPlayer from './VideoPlayer.vue'
+import SlideView from './SlideView.vue'
 
 const props = defineProps<{
   view: AudienceView
@@ -77,6 +78,9 @@ function percent(i: number): number {
       :report="reportVideo"
       @status="emit('videoStatus', $event)"
     />
+
+    <!-- Diapositiva propia -->
+    <SlideView v-else-if="stage.type === 'slide'" :slide="stage.slide" />
 
     <!-- Enlace en línea -->
     <div v-else-if="stage.type === 'link'" class="standby">

@@ -18,6 +18,7 @@ Diferencias respecto a este plan, decididas durante la implementación:
 - Se usa **TypeScript 6.0**, porque `vue-tsc` todavía no funciona con TypeScript 7 (ADR-13).
 - Hay una **papelera** con `deleted_at` y las notas se guardan en las clases y sus partes (ADR-14).
 - Hay un **puente de pruebas** para ejecutar la interfaz real con el núcleo real en Chromium (ADR-12).
+- **Nuevo (a pedido):** los PowerPoint se convierten solos a PDF con los programas instalados, y hay **diapositivas propias** con 5 diseños y notas privadas (ADR-15 y ADR-16; migración de datos v2).
 - Los textos más usados están en `src/texts/es.ts`. Los textos propios de cada pantalla están en su vista, siempre en español.
 
 ---

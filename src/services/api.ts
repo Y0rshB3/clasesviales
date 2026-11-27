@@ -53,6 +53,18 @@ export const api = {
     remove: (id: string) => call<null>('resources.delete', { id }),
   },
 
+  converters: {
+    status: (refresh = false) => call<T.ConverterStatus>('converters.status', { refresh }),
+  },
+
+  slides: {
+    create: (title: string, moduleId?: string | null) => call<T.Resource>('slides.create', { title, moduleId: moduleId ?? null }),
+    get: (id: string) => call<T.SlidesDoc>('slides.get', { id }),
+    save: (id: string, title: string | null, deck: T.SlideDeck) => call<T.Resource>('slides.save', { id, title, deck }),
+    duplicate: (id: string) => call<T.Resource>('slides.duplicate', { id }),
+    createFromDraft: (title: string, deck: T.SlideDeck) => call<T.Resource>('slides.createFromDraft', { title, deck }),
+  },
+
   questions: {
     list: (f: Partial<T.QuestionFilter> = {}) => call<T.Question[]>('questions.list', f),
     categories: () => call<string[]>('questions.categories'),

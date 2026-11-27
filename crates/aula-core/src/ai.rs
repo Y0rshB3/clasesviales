@@ -94,6 +94,8 @@ pub struct AiResult {
     pub plan: Vec<PlanBlock>,
     pub items: Vec<String>,
     pub text: String,
+    /// Borrador de diapositivas (acción `slides`).
+    pub slides: Vec<crate::slides::Slide>,
     /// Avisos para el profesor (p. ej., "se descartaron 2 preguntas mal formadas").
     pub warnings: Vec<String>,
 }
@@ -383,6 +385,43 @@ pub fn validate_questions(v: &Value, allowed_articles: &[String], option_count: 
     (out, discarded)
 }
 
+/// Convierte la respuesta de la IA en diapositivas válidas (descarta las vacías).
+pub fn validate_slides(v: &Value) -> Vec<crate::slides::Slide> {
+    use crate::slides::{new_slide, SlideLayout};
+    let txt = |x: &Value, max: usize| -> String {
+        let s = match x {
+            Value::String(s) => s.clone(),
+            Value::Array(a) => a.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>().join("\n"),
+            _ => String::new(),
+        };
+        crate::util::clean_text(&s, max)
+    };
+    v["slides"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .take(crate::slides::MAX_SLIDES)
+        .filter_map(|s| {
+            let layout = match s["layout"].as_str().unwrap_or("bullets") {
+                "title" => SlideLayout::Title,
+                "big_text" => SlideLayout::BigText,
+                "compare" => SlideLayout::Compare,
+                // La IA no elige imágenes: imagen+texto se convierte en viñetas.
+                _ => SlideLayout::Bullets,
+            };
+            let mut slide = new_slide(layout, &txt(&s["title"], 200));
+            slide.body = txt(&s["body"], 2000);
+            slide.left_title = txt(&s["leftTitle"], 120);
+            slide.left = txt(&s["left"], 1500);
+            slide.right_title = txt(&s["rightTitle"], 120);
+            slide.right = txt(&s["right"], 1500);
+            slide.notes = txt(&s["notes"], 4000);
+            (!slide.title.is_empty() || !slide.body.is_empty()).then_some(slide)
+        })
+        .collect()
+}
+
 fn questions_schema(option_count: usize) -> Value {
     json!({
         "type": "object",
@@ -438,6 +477,7 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
         plan: vec![],
         items: vec![],
         text: String::new(),
+        slides: vec![],
         warnings: vec![],
     };
     let list_schema = json!({ "type": "object", "properties": { "items": { "type": "array", "items": { "type": "string" } } }, "required": ["items"] });
@@ -473,6 +513,29 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                 json!({ "type": "object", "properties": { "blocks": { "type": "array", "items": { "type": "object", "properties": {
                     "title": { "type": "string" }, "kind": { "type": "string" }, "minutes": { "type": "integer" }, "ideas": { "type": "string" } },
                     "required": ["title", "kind", "minutes"] } } }, "required": ["blocks"] }),
+            )
+        }
+        "slides" => {
+            if topic.is_empty() && text.is_empty() {
+                return Err(AppError::user("Escriba el tema de la presentación."));
+            }
+            let count = req.count.unwrap_or(6).clamp(3, 15);
+            (
+                format!(
+                    "Propón una presentación de {count} diapositivas para una clase teórica de conducción sobre «{topic}». \
+                     Diseños posibles (layout): title (portada: title y body como subtítulo), bullets (title y body con 3 a 5 \
+                     viñetas, una por línea, frases cortas), big_text (title: una idea clave muy breve; body: aclaración), \
+                     compare (title; leftTitle/left y rightTitle/right con viñetas). Empieza con una portada y termina con un \
+                     resumen. En notes escribe una sugerencia breve para el profesor. No cites leyes ni artículos.\n{}{}\
+                     Formato: {{\"slides\":[{{\"layout\":\"bullets\",\"title\":\"…\",\"body\":\"…\",\"leftTitle\":\"\",\"left\":\"\",\"rightTitle\":\"\",\"right\":\"\",\"notes\":\"…\"}}]}}",
+                    articles_context(&articles),
+                    if text.is_empty() { String::new() } else { format!("Material del profesor:\n{text}\n") }
+                ),
+                json!({ "type": "object", "properties": { "slides": { "type": "array", "items": { "type": "object", "properties": {
+                    "layout": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" },
+                    "leftTitle": { "type": "string" }, "left": { "type": "string" }, "rightTitle": { "type": "string" },
+                    "right": { "type": "string" }, "notes": { "type": "string" } }, "required": ["layout", "title"] } } },
+                    "required": ["slides"] }),
             )
         }
         "explain_article" => {
@@ -541,6 +604,10 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                     result.questions = qs;
                     !result.questions.is_empty()
                 }
+                "slides" => {
+                    result.slides = validate_slides(&v);
+                    !result.slides.is_empty()
+                }
                 "class_plan" => {
                     result.plan = v["blocks"]
                         .as_array()
@@ -582,7 +649,8 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
     };
     core.ai_jobs.lock().unwrap_or_else(|e| e.into_inner()).remove(&req.job_id);
     res?;
-    let count = result.questions.len() + result.plan.len() + result.items.len() + (!result.text.is_empty()) as usize;
+    let count =
+        result.questions.len() + result.plan.len() + result.items.len() + result.slides.len() + (!result.text.is_empty()) as usize;
     let _ = core.db().execute(
         "INSERT INTO ai_history (id, action, provider, model, item_count, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         rusqlite::params![crate::util::new_id(), result.action, result.provider, result.model, count as i32, crate::util::now_ms()],
@@ -614,6 +682,21 @@ mod tests {
         assert_eq!(discarded, 3);
         assert_eq!(qs[0].article_ids, vec!["real".to_string()]);
         assert!(qs[0].needs_legal_review);
+    }
+
+    #[test]
+    fn slides_from_ai_are_cleaned() {
+        let v = json!({"slides": [
+            {"layout": "title", "title": "Glorietas", "body": "Clase 4"},
+            {"layout": "image_text", "title": "Sin imagen", "body": ["Uno", "Dos"]},
+            {"layout": "bullets", "title": "", "body": ""},
+            {"layout": "compare", "title": "A y B", "leftTitle": "A", "left": "x", "rightTitle": "B", "right": "y", "notes": "Pregunte"}
+        ]});
+        let s = validate_slides(&v);
+        assert_eq!(s.len(), 3, "se descarta la vacía");
+        assert_eq!(s[1].layout, crate::slides::SlideLayout::Bullets);
+        assert_eq!(s[1].body, "Uno\nDos");
+        assert_eq!(s[2].notes, "Pregunte");
     }
 
     #[test]

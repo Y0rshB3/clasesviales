@@ -7,6 +7,7 @@ pub mod ai;
 pub mod api;
 pub mod backup;
 pub mod classroom;
+pub mod convert;
 pub mod core;
 pub mod db;
 pub mod error;
@@ -15,6 +16,7 @@ pub mod live;
 pub mod models;
 pub mod platform;
 pub mod repo;
+pub mod slides;
 pub mod util;
 
 pub use crate::core::{Core, Paths, PrivateView};

@@ -43,6 +43,14 @@ struct PathArg {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct SlidesDoc {
+    pub resource: Resource,
+    pub deck: crate::slides::SlideDeck,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct AppInfo {
     pub version: String,
     pub data_dir: String,
@@ -266,6 +274,58 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
         "resources.delete" => {
             let x: Id = args(a)?;
             ok(resources::delete_resource(&core.db(), &x.id)?)
+        }
+        "converters.status" => {
+            #[derive(Deserialize)]
+            struct A {
+                #[serde(default)]
+                refresh: bool,
+            }
+            let x: A = args(a)?;
+            let c = core.clone();
+            let list = tokio::task::spawn_blocking(move || c.converters(x.refresh)).await.map_err(|_| AppError::user("No se pudo comprobar."))?;
+            ok(crate::convert::status(&list))
+        }
+
+        // ---------- Diapositivas propias ----------
+        "slides.create" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(default)]
+                title: String,
+                module_id: Option<String>,
+            }
+            let x: A = args(a)?;
+            ok(crate::slides::create(&core.db(), &x.title, x.module_id.as_deref())?)
+        }
+        "slides.get" => {
+            let x: Id = args(a)?;
+            let db = core.db();
+            ok(SlidesDoc { resource: resources::get_resource(&db, &x.id)?, deck: crate::slides::get(&db, &x.id)? })
+        }
+        "slides.save" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                title: Option<String>,
+                deck: crate::slides::SlideDeck,
+            }
+            let x: A = args(a)?;
+            ok(crate::slides::save(&core.db(), &x.id, x.title.as_deref(), &x.deck)?)
+        }
+        "slides.duplicate" => {
+            let x: Id = args(a)?;
+            ok(crate::slides::duplicate(&core.db(), &x.id)?)
+        }
+        "slides.createFromDraft" => {
+            #[derive(Deserialize)]
+            struct A {
+                title: String,
+                deck: crate::slides::SlideDeck,
+            }
+            let x: A = args(a)?;
+            ok(crate::slides::insert(&core.db(), &x.title, None, &x.deck)?)
         }
         "resources.checkMissing" => ok(crate::library::check_missing(&core.db(), &core.paths.library_dir)?),
 
@@ -772,8 +832,14 @@ pub fn import_files(core: &Core, paths: &[String], module_id: Option<&str>) -> V
         .map(|p| {
             let path = PathBuf::from(p);
             let path_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+            let mut converted_with = None;
             let res = (|| -> AppResult<(Resource, bool)> {
                 let ft = crate::library::classify(&path)?;
+                if ft.convert {
+                    let (r, existed, used) = import_presentation(core, &path, &path_name, &ft, module_id)?;
+                    converted_with = used.map(String::from);
+                    return Ok((r, existed));
+                }
                 let copied = crate::library::copy_into_library(&path, &core.paths.library_dir, &ft)?;
                 let db = core.db();
                 if let Some(existing) = resources::find_by_sha(&db, &copied.sha256)? {
@@ -795,16 +861,61 @@ pub fn import_files(core: &Core, paths: &[String], module_id: Option<&str>) -> V
                 Ok((r, false))
             })();
             match res {
-                Ok((r, existed)) => ImportResult { path_name, resource: Some(r), already_existed: existed, error: None },
+                Ok((r, existed)) => {
+                    ImportResult { path_name, resource: Some(r), already_existed: existed, error: None, converted_with }
+                }
                 Err(e) => ImportResult {
                     path_name,
                     resource: None,
                     already_existed: false,
                     error: Some(ApiError::from(e).message),
+                    converted_with: None,
                 },
             }
         })
         .collect()
+}
+
+/// PowerPoint → PDF. El hash del archivo ORIGINAL identifica el material, así
+/// volver a agregar la misma presentación no la convierte otra vez.
+fn import_presentation(
+    core: &Core,
+    path: &std::path::Path,
+    path_name: &str,
+    ft: &crate::library::FileType,
+    module_id: Option<&str>,
+) -> AppResult<(Resource, bool, Option<&'static str>)> {
+    crate::library::check_source(path, ft)?;
+    let sha = crate::library::sha256_file(path)?;
+    if let Some(existing) = resources::find_by_sha(&core.db(), &sha)? {
+        return Ok((existing, true, None));
+    }
+    let work = core.paths.data_dir.join("convirtiendo").join(crate::util::new_id());
+    std::fs::create_dir_all(&work)?;
+    let result = (|| -> AppResult<(Resource, bool, Option<&'static str>)> {
+        // Se trabaja sobre una copia con nombre simple: el original nunca se toca.
+        let input = work.join(format!("presentacion.{}", ft.ext));
+        std::fs::copy(path, &input)?;
+        let converters = core.converters(false);
+        let (pdf, used) = crate::convert::convert_to_pdf(&converters, &input, &work)?;
+        let pdf_type = crate::library::classify(&pdf)?;
+        let copied = crate::library::copy_into_library(&pdf, &core.paths.library_dir, &pdf_type)?;
+        let r = resources::insert_file_resource(
+            &core.db(),
+            &resources::NewFileResource {
+                kind: crate::models::ResourceKind::Pdf,
+                title: &crate::library::title_from_path(path),
+                original_name: path_name,
+                rel_path: &copied.rel_path,
+                size_bytes: copied.size as i64,
+                sha256: &sha,
+                module_id,
+            },
+        )?;
+        Ok((r, false, Some(used)))
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    result
 }
 
 /// Sirve un material por su id (protocolo `aula://` en Tauri, `/resource/` en el puente).

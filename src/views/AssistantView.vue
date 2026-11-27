@@ -2,7 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Cloud, Copy, Download, Laptop, Sparkles, TriangleAlert } from 'lucide-vue-next'
-import type { AiRequest, AiResult, AiStatus, DraftQuestion, LegalArticle, Resource } from '@shared/types'
+import type { AiRequest, AiResult, AiStatus, AudienceView, DraftQuestion, LegalArticle, Resource, Slide } from '@shared/types'
+import AudienceStage from '@shared/components/AudienceStage.vue'
+import { toPublic } from '@shared/slides'
 import { optionLabel } from '@shared/format'
 import { formatMinutes } from '@shared/time'
 import { extractText } from '@shared/pdf'
@@ -12,9 +14,10 @@ import { useUi } from '@/stores/ui'
 import { blockKinds, fileFilters } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
 
-type Action = 'questions' | 'class_plan' | 'explain_article' | 'improve_text' | 'examples' | 'objectives'
+type Action = 'questions' | 'slides' | 'class_plan' | 'explain_article' | 'improve_text' | 'examples' | 'objectives'
 const actions: { id: Action; label: string }[] = [
   { id: 'questions', label: 'Generar preguntas' },
+  { id: 'slides', label: 'Diapositivas' },
   { id: 'class_plan', label: 'Plan de clase' },
   { id: 'explain_article', label: 'Explicar un artículo' },
   { id: 'improve_text', label: 'Mejorar una presentación' },
@@ -129,6 +132,20 @@ async function createClassFromPlan() {
   router.push(`/clases/${created.id}`)
 }
 
+function slidePreview(s: Slide, i: number, total: number): AudienceView {
+  return { revision: 1, stage: { type: 'slide', index: i + 1, total, slide: toPublic(s, 'blue') } }
+}
+
+async function createDeckFromDraft() {
+  const r = result.value
+  if (!r?.slides.length) return
+  const created = await ui.attempt(() => api.slides.createFromDraft(topic.value || 'Presentación propuesta', { theme: 'blue', slides: r.slides }))
+  if (created) {
+    ui.toast('Presentación creada como borrador: revísela y corríjala antes de usarla.', 'ok')
+    router.push(`/diapositivas/${created.id}`)
+  }
+}
+
 const textOut = computed(() => [result.value?.text, ...(result.value?.items ?? []).map((i) => `• ${i}`)].filter(Boolean).join('\n'))
 
 async function copyOut() {
@@ -170,6 +187,7 @@ async function exportOut() {
         <span>Tema</span>
         <input v-model="topic" class="input" placeholder="Ej.: Prioridad de paso en intersecciones" data-testid="ai-topic" />
       </label>
+      <p v-if="action === 'slides'" class="hint">La IA propone textos y diseños; usted los revisa y agrega las imágenes en el editor.</p>
       <div v-if="action === 'questions'" class="grid grid-3">
         <div class="field"><span>Cantidad</span>
           <div class="chips"><button v-for="n in [3, 5, 10]" :key="n" class="chip" :aria-pressed="count === n" @click="count = n">{{ n }}</button></div>
@@ -180,6 +198,9 @@ async function exportOut() {
         <div class="field"><span>Opciones por pregunta</span>
           <div class="chips"><button v-for="n in [3, 4]" :key="n" class="chip" :aria-pressed="optionCount === n" @click="optionCount = n">{{ n }}</button></div>
         </div>
+      </div>
+      <div v-if="action === 'slides'" class="field"><span>Cantidad de diapositivas</span>
+        <div class="chips"><button v-for="n in [5, 8, 12]" :key="n" class="chip" :aria-pressed="count === n" @click="count = n">{{ n }}</button></div>
       </div>
       <div v-if="action === 'class_plan'" class="field"><span>Duración</span>
         <div class="chips"><button v-for="m in [60, 75, 90]" :key="m" class="chip" :aria-pressed="minutes === m" @click="minutes = m">{{ formatMinutes(m) }}</button></div>
@@ -239,6 +260,21 @@ async function exportOut() {
         <p v-if="!d.articleIds.length" class="hint" style="color: var(--warn)">Sin referencia normativa verificada: revísela con la fuente oficial.</p>
       </div>
       <button class="btn btn-primary btn-lg" style="justify-self: start" data-testid="ai-save" @click="saveDrafts">Guardar como borrador</button>
+    </section>
+
+    <section v-if="result?.slides.length" class="card col" data-testid="ai-slides">
+      <div class="row">
+        <h2 class="spacer">Diapositivas propuestas ({{ result.slides.length }})</h2>
+        <span class="badge badge-warn">Borrador para revisar</span>
+      </div>
+      <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(220px, 1fr))">
+        <div v-for="(s, i) in result.slides" :key="s.id" style="aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; box-shadow: var(--shadow)">
+          <AudienceStage :view="slidePreview(s, i, result.slides.length)" />
+        </div>
+      </div>
+      <button class="btn btn-primary btn-lg" style="justify-self: start" data-testid="ai-create-deck" @click="createDeckFromDraft">
+        Crear la presentación y editarla
+      </button>
     </section>
 
     <section v-if="result?.plan.length" class="card col">

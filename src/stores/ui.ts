@@ -16,13 +16,14 @@ export const useUi = defineStore('ui', () => {
   const toasts = ref<Toast[]>([])
   const settings = ref<Settings | null>(null)
 
-  function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], ms = 5000) {
+  function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], ms = 5000): number {
     const id = nextId++
     toasts.value.push({ id, text, kind, action })
     // Como máximo 3 avisos a la vez: no deben tapar el contenido.
     if (toasts.value.length > 3) toasts.value = toasts.value.slice(-3)
     const duration = action ? Math.max(ms, 7000) : kind === 'ok' && ms === 5000 ? 3500 : ms
     window.setTimeout(() => dismiss(id), duration)
+    return id
   }
   function dismiss(id: number) {
     toasts.value = toasts.value.filter((t) => t.id !== id)

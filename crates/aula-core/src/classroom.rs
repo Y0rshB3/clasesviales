@@ -8,7 +8,10 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use std::collections::HashMap;
+
 use crate::models::*;
+use crate::slides::{PublicSlide, SlideDeck};
 use crate::util::now_ms;
 
 // ---------------------------------------------------------------------------
@@ -91,6 +94,12 @@ pub enum AudienceStage {
     },
     Link {
         title: String,
+    },
+    /// Diapositiva creada en Aula Digital (sin notas del profesor).
+    Slide {
+        index: i32,
+        total: i32,
+        slide: PublicSlide,
     },
     Question(AudienceQuestion),
     Article {
@@ -191,6 +200,8 @@ pub struct ActiveSession {
     pub minutes_override: Vec<Option<i32>>,
     /// Artículos de normativa citados por las preguntas de la clase.
     pub articles: Vec<LegalArticle>,
+    /// Presentaciones propias usadas en la clase (por id de material).
+    pub decks: HashMap<String, SlideDeck>,
 }
 
 #[derive(Debug, Clone)]
@@ -268,6 +279,7 @@ impl ActiveSession {
             block_started_at: vec![None; n],
             minutes_override: vec![None; n],
             articles: vec![],
+            decks: HashMap::new(),
         };
         s.enter_stop(0, false);
         s
@@ -294,14 +306,26 @@ impl ActiveSession {
         self.current_item().and_then(|i| i.question.as_ref())
     }
 
-    /// Rango de páginas del PDF actual (desde, hasta).
+    /// Rango de páginas del PDF o de las diapositivas actuales (desde, hasta).
     pub fn page_range(&self) -> Option<(i32, i32)> {
         let item = self.current_item()?;
-        let r = item.resource.as_ref().filter(|r| r.kind == ResourceKind::Pdf)?;
+        let r = item.resource.as_ref().filter(|r| matches!(r.kind, ResourceKind::Pdf | ResourceKind::Slides))?;
         let from = item.page_from.unwrap_or(1).max(1);
-        let last = r.page_count.unwrap_or(i32::MAX).max(1);
+        let total = match r.kind {
+            ResourceKind::Slides => self.decks.get(&r.id).map(|d| d.slides.len() as i32).or(r.page_count),
+            _ => r.page_count,
+        };
+        let last = total.unwrap_or(i32::MAX).max(1);
         let to = item.page_to.unwrap_or(last).min(last).max(from);
         Some((from, to))
+    }
+
+    /// Diapositiva propia que se está mostrando (si la hay).
+    pub fn current_slide(&self) -> Option<(&SlideDeck, usize)> {
+        let r = self.current_item()?.resource.as_ref().filter(|r| r.kind == ResourceKind::Slides)?;
+        let deck = self.decks.get(&r.id)?;
+        let i = (self.page.max(1) - 1) as usize;
+        deck.slides.get(i).map(|_| (deck, i))
     }
 
     /// Entra en un punto. `from_end`: al retroceder a un PDF se abre en su última página.
@@ -451,6 +475,14 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
                 volume: s.video.volume,
             },
             ResourceKind::Link => AudienceStage::Link { title: r.title.clone() },
+            ResourceKind::Slides => match s.current_slide() {
+                Some((deck, i)) => AudienceStage::Slide {
+                    index: i as i32 + 1,
+                    total: deck.slides.len() as i32,
+                    slide: PublicSlide::from(&deck.slides[i], deck.theme),
+                },
+                None => AudienceStage::Standby { title: Some(r.title.clone()), subtitle: None },
+            },
         };
     }
     if let Some(a) = &item.article {
@@ -536,6 +568,8 @@ pub struct SessionView {
     /// Minutos planificados vigentes (con ajustes en vivo).
     pub planned_minutes: Vec<i32>,
     pub mode: StageMode,
+    /// Notas privadas de la diapositiva actual (solo Mi pantalla).
+    pub slide_notes: Option<String>,
 }
 
 pub fn build_session_view(state: &ClassroomState) -> Option<SessionView> {
@@ -558,6 +592,7 @@ pub fn build_session_view(state: &ClassroomState) -> Option<SessionView> {
         block_started_at: s.block_started_at.clone(),
         planned_minutes: (0..s.class.blocks.len()).map(|b| s.planned_minutes(b)).collect(),
         mode: state.mode,
+        slide_notes: s.current_slide().map(|(d, i)| d.slides[i].notes.clone()).filter(|n| !n.is_empty()),
     })
 }
 
@@ -710,6 +745,40 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn slides_project_without_notes_and_navigate() {
+        use crate::slides::*;
+        let mut deck = SlideDeck { theme: SlideTheme::Blue, slides: vec![] };
+        for i in 0..3 {
+            let mut s = new_slide(SlideLayout::Bullets, &format!("Diapositiva {i}"));
+            s.notes = format!("NOTA_DIAPO_{i}");
+            deck.slides.push(s);
+        }
+        let mut item = pdf_item(0);
+        let r = item.resource.as_mut().unwrap();
+        r.kind = ResourceKind::Slides;
+        r.page_count = Some(3);
+        item.page_from = None;
+        let mut st = state_with(class_with(vec![item], "x"));
+        {
+            let s = st.session.as_mut().unwrap();
+            s.decks.insert("r1".into(), deck);
+            s.showing = true;
+        }
+        for expected in 1..=3 {
+            let stage = build_audience_stage(&st, None);
+            let AudienceStage::Slide { index, total, slide } = &stage else { panic!("{stage:?}") };
+            assert_eq!((*index, *total), (expected, 3));
+            assert_eq!(slide.title, format!("Diapositiva {}", expected - 1));
+            assert!(!json(&stage).contains("NOTA_DIAPO"), "las notas no van al proyector");
+            let view = build_session_view(&st).unwrap();
+            assert_eq!(view.slide_notes.as_deref(), Some(format!("NOTA_DIAPO_{}", expected - 1).as_str()));
+            st.session.as_mut().unwrap().next();
+        }
+        // Tras la última diapositiva pasa al bloque siguiente (pausa).
+        assert_eq!(st.session.as_ref().unwrap().current_stop(), Some(Stop { block: 1, item: None }));
     }
 
     #[test]

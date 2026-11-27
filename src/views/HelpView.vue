@@ -41,10 +41,23 @@ const guides = [
     id: 'powerpoint',
     title: 'Usar una presentación de PowerPoint',
     steps: [
-      'Abra la presentación en PowerPoint.',
-      'Vaya a Archivo → Exportar → Crear documento PDF.',
-      'Agregue ese PDF a la clase (arrastrándolo o con «Agregar archivos»).',
+      'Arrastre el archivo .pptx a la clase o a Materiales (o use «Agregar archivos»). Se convierte solo a PDF.',
+      'Para convertirla, Aula Digital usa Microsoft PowerPoint o LibreOffice (gratuito) si están instalados en el equipo. Puede comprobarlo en Ajustes → Presentaciones de PowerPoint.',
+      'Las animaciones, transiciones y videos incrustados no se conservan: agregue los videos aparte en la misma parte de la clase.',
+      'Si no tiene ninguno de los dos programas: en PowerPoint use Archivo → Exportar → Crear documento PDF y agregue ese PDF.',
       'Puede usar la misma presentación en varias partes indicando el rango de páginas.',
+    ],
+  },
+  {
+    id: 'diapositivas',
+    title: 'Crear diapositivas en Aula Digital',
+    steps: [
+      'En el editor de la clase, pulse «Diapositivas» en la parte donde las quiere usar (o en Materiales → «Crear diapositivas»).',
+      'Elija un diseño para cada diapositiva: Portada, Título y viñetas, Imagen y texto, Idea clave o Comparar.',
+      'Escriba una idea por línea para las viñetas. La vista previa muestra exactamente lo que verán los alumnos.',
+      'Las notas privadas de cada diapositiva solo aparecen en Mi pantalla durante la clase.',
+      'Elija el estilo (Azul, Claro u Oscuro). Todo se guarda solo.',
+      'Con el Asistente IA puede pedir un borrador de diapositivas sobre un tema y luego corregirlo.',
     ],
   },
   {

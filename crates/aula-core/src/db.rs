@@ -181,6 +181,32 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     );
     "#,
+    // v2 — diapositivas propias: tipo 'slides' y su contenido (JSON).
+    // SQLite no permite cambiar un CHECK: se reconstruye la tabla (procedimiento oficial).
+    r#"
+    CREATE TABLE resources_new (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('pdf','video','image','link','slides')),
+        title TEXT NOT NULL,
+        original_name TEXT,
+        rel_path TEXT,
+        size_bytes INTEGER,
+        sha256 TEXT,
+        page_count INTEGER,
+        duration_s REAL,
+        url TEXT,
+        status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','missing','unplayable')),
+        module_id TEXT REFERENCES modules(id),
+        imported_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        content_json TEXT
+    );
+    INSERT INTO resources_new (id, kind, title, original_name, rel_path, size_bytes, sha256, page_count, duration_s, url, status, module_id, imported_at, deleted_at)
+        SELECT id, kind, title, original_name, rel_path, size_bytes, sha256, page_count, duration_s, url, status, module_id, imported_at, deleted_at FROM resources;
+    DROP TABLE resources;
+    ALTER TABLE resources_new RENAME TO resources;
+    CREATE INDEX idx_resources_sha ON resources(sha256);
+    "#,
 ];
 
 pub fn schema_version() -> i32 {
@@ -227,16 +253,30 @@ fn configure(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+/// Aplica las migraciones pendientes. Las claves foráneas se desactivan durante
+/// la migración (necesario para reconstruir tablas) y se verifican al final.
 fn migrate(conn: &Connection, from: i32) -> AppResult<()> {
-    for (i, sql) in MIGRATIONS.iter().enumerate() {
-        let version = i as i32 + 1;
-        if from < version {
-            conn.execute_batch(&format!(
-                "BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
-            ))?;
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    let result = (|| -> AppResult<()> {
+        for (i, sql) in MIGRATIONS.iter().enumerate() {
+            let version = i as i32 + 1;
+            if from < version {
+                if let Err(e) = conn.execute_batch(&format!(
+                    "BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
+                )) {
+                    let _ = conn.execute_batch("ROLLBACK;");
+                    return Err(e.into());
+                }
+            }
         }
-    }
-    Ok(())
+        let broken: i32 = conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+        if broken > 0 {
+            return Err(AppError::user("Los datos tienen referencias inconsistentes. Restaure una copia de seguridad."));
+        }
+        Ok(())
+    })();
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    result
 }
 
 #[cfg(test)]
@@ -259,6 +299,42 @@ mod tests {
             .query_row("SELECT count(*) FROM sqlite_master WHERE type='table'", [], |r| r.get(0))
             .unwrap();
         assert!(n >= 15);
+    }
+
+    #[test]
+    fn v1_data_survives_migration_to_v2() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aula.sqlite3");
+        {
+            // Base de datos de la versión 1 con un material usado en una clase.
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+            conn.execute_batch(&format!("BEGIN;\n{}\nPRAGMA user_version = 1;\nCOMMIT;", MIGRATIONS[0])).unwrap();
+            conn.execute_batch(
+                "INSERT INTO classes (id, title, created_at, updated_at) VALUES ('c', 'Clase', 1, 1);
+                 INSERT INTO class_blocks (id, class_id, title, kind, position) VALUES ('b', 'c', 'Parte', 'content', 0);
+                 INSERT INTO resources (id, kind, title, rel_path, sha256, imported_at) VALUES ('r', 'pdf', 'Diapos', 'x.pdf', 'abc', 1);
+                 INSERT INTO block_items (id, block_id, item_type, resource_id, position) VALUES ('i', 'b', 'resource', 'r', 0);",
+            )
+            .unwrap();
+        }
+        let backups = dir.path().join("backups");
+        let conn = open(&path, &backups).unwrap();
+        let v: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(v, schema_version());
+        let title: String = conn.query_row("SELECT title FROM resources WHERE id = 'r'", [], |r| r.get(0)).unwrap();
+        assert_eq!(title, "Diapos");
+        // La referencia del contenido de la clase sigue funcionando.
+        let n: i32 = conn
+            .query_row("SELECT count(*) FROM block_items i JOIN resources r ON r.id = i.resource_id", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+        // Ahora se aceptan diapositivas y las claves foráneas siguen activas.
+        conn.execute("INSERT INTO resources (id, kind, title, imported_at, content_json) VALUES ('s', 'slides', 'Mis diapositivas', 1, '{}')", [])
+            .unwrap();
+        assert!(conn.execute("INSERT INTO block_items (id, block_id, item_type, resource_id, position) VALUES ('x', 'b', 'resource', 'nada', 1)", []).is_err());
+        // Se guardó una copia antes de actualizar.
+        assert!(std::fs::read_dir(&backups).unwrap().count() >= 1);
     }
 
     #[test]

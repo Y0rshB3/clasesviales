@@ -45,7 +45,12 @@ export function useImport() {
 
   async function importPaths(paths: string[], moduleId?: string | null, opts: { quiet?: boolean } = {}): Promise<Resource[]> {
     if (!paths.length) return []
+    const ppt = paths.filter((p) => /\.(pptx?|ppsx?|odp)$/i.test(p))
+    const converting = ppt.length
+      ? ui.toast(`Convirtiendo ${ppt.length === 1 ? 'la presentación de PowerPoint' : `${ppt.length} presentaciones`} a PDF… puede tardar unos segundos.`, 'info', undefined, 120_000)
+      : null
     const results = await ui.attempt(() => api.resources.import(paths, moduleId))
+    if (converting !== null) ui.dismiss(converting)
     if (!results) return []
     const ok: Resource[] = []
     for (const r of results) {
@@ -53,12 +58,21 @@ export function useImport() {
       else if (r.error) ui.toast(`${r.pathName}: ${r.error}`, 'error', undefined, 9000)
     }
     const unplayable = ok.filter((r) => r.status === 'unplayable')
-    if (ok.length && !opts.quiet) {
+    const plain = ok.length - results.filter((r) => r.convertedWith).length
+    if (plain > 0 && !opts.quiet) {
       const existed = results.filter((r) => r.alreadyExisted).length
       ui.toast(
-        `${ok.length === 1 ? 'Se agregó 1 material' : `Se agregaron ${ok.length} materiales`}` +
+        `${plain === 1 ? 'Se agregó 1 material' : `Se agregaron ${plain} materiales`}` +
           (existed ? ` (${existed} ya estaba${existed > 1 ? 'n' : ''} en la biblioteca)` : ''),
         'ok',
+      )
+    }
+    for (const r of results.filter((x) => x.convertedWith)) {
+      ui.toast(
+        `«${r.pathName}» se convirtió con ${r.convertedWith}. Las animaciones y los videos incrustados no se conservan: agregue los videos aparte.`,
+        'ok',
+        undefined,
+        8000,
       )
     }
     for (const u of unplayable) ui.toast(`«${u.title}» no se puede reproducir. Conviértalo a MP4 (H.264).`, 'error', undefined, 9000)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { ExternalLink, FolderOpen, Link, Pencil, Trash2, Upload } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { ExternalLink, FolderOpen, LayoutPanelTop, Link, Pencil, Trash2, Upload } from 'lucide-vue-next'
 import type { Resource, ResourceKind } from '@shared/types'
 import { formatBytes, formatDate, formatDuration } from '@shared/format'
 import { platform } from '@shared/platform'
@@ -14,6 +15,7 @@ import Modal from '@/components/Modal.vue'
 import ResourceThumb from '@/components/ResourceThumb.vue'
 
 const ui = useUi()
+const router = useRouter()
 const { importPaths, pickAndImport } = useImport()
 const items = ref<Resource[]>([])
 const kind = ref<ResourceKind | null>(null)
@@ -72,7 +74,13 @@ async function remove(r: Resource) {
   )
 }
 
+async function createSlides() {
+  const r = await ui.attempt(() => api.slides.create('Nueva presentación'))
+  if (r) router.push(`/diapositivas/${r.id}`)
+}
+
 function open(r: Resource) {
+  if (r.kind === 'slides') return void router.push(`/diapositivas/${r.id}`)
   if (r.kind === 'link' && r.url) platform.openExternal(r.url)
   else preview.value = { r, page: 1, count: r.pageCount ?? 1 }
 }
@@ -94,10 +102,11 @@ function previewView(p: { r: Resource; page: number }) {
     <div class="page-head">
       <div>
         <h1>Materiales</h1>
-        <p class="page-sub">Presentaciones (PDF), videos MP4, imágenes y enlaces. Se guardan en este equipo y funcionan sin Internet.</p>
+        <p class="page-sub">Presentaciones (PowerPoint o PDF), diapositivas propias, videos MP4, imágenes y enlaces. Se guardan en este equipo y funcionan sin Internet.</p>
       </div>
       <span class="spacer" />
       <button class="btn btn-lg" @click="linkDialog = { title: '', url: '' }"><Link :size="20" /> Agregar enlace</button>
+      <button class="btn btn-lg" data-testid="library-create-slides" @click="createSlides"><LayoutPanelTop :size="20" /> Crear diapositivas</button>
       <button class="btn btn-primary btn-lg" data-testid="library-add" @click="add"><Upload :size="20" /> Agregar archivos</button>
     </div>
     <div class="row">
@@ -112,8 +121,8 @@ function previewView(p: { r: Resource; page: number }) {
     <div v-if="!items.length" class="card empty">
       <FolderOpen :size="40" />
       <h3>Todavía no hay materiales</h3>
-      <p>Arrastre aquí sus PDF, videos MP4 o imágenes desde el Explorador de Windows, o use «Agregar archivos».</p>
-      <p class="small">¿Tiene un PowerPoint? Expórtelo a PDF: Archivo → Exportar → PDF.</p>
+      <p>Arrastre aquí sus PowerPoint, PDF, videos MP4 o imágenes desde el Explorador de Windows, o use «Agregar archivos».</p>
+      <p class="small">Los PowerPoint se convierten solos si el equipo tiene PowerPoint o LibreOffice. También puede «Crear diapositivas» aquí mismo.</p>
     </div>
 
     <div class="grid grid-auto">
@@ -124,7 +133,8 @@ function previewView(p: { r: Resource; page: number }) {
         <strong class="ellipsis" :title="r.title">{{ r.title }}</strong>
         <div class="row subtle" style="gap: 6px">
           <span>{{ resourceKinds[r.kind] }}</span>
-          <span v-if="r.pageCount">· {{ r.pageCount }} págs.</span>
+          <span v-if="r.pageCount">· {{ r.pageCount }} {{ r.kind === 'slides' ? 'diap.' : 'págs.' }}</span>
+          <span v-if="r.originalName && /\.(pptx?|ppsx?|odp)$/i.test(r.originalName)" class="badge">Desde PowerPoint</span>
           <span v-if="r.durationS">· {{ formatDuration(r.durationS) }}</span>
           <span v-if="r.sizeBytes">· {{ formatBytes(r.sizeBytes) }}</span>
         </div>
@@ -138,7 +148,8 @@ function previewView(p: { r: Resource; page: number }) {
         <div class="row" style="gap: 4px">
           <span class="subtle small spacer">{{ formatDate(r.importedAt) }}</span>
           <button v-if="r.kind === 'link'" class="btn btn-ghost btn-icon btn-sm" aria-label="Abrir enlace" @click="open(r)"><ExternalLink :size="16" /></button>
-          <button class="btn btn-ghost btn-icon btn-sm" aria-label="Renombrar" @click="rename(r)"><Pencil :size="16" /></button>
+          <button v-if="r.kind === 'slides'" class="btn btn-sm" @click="open(r)">Editar</button>
+          <button v-else class="btn btn-ghost btn-icon btn-sm" aria-label="Renombrar" @click="rename(r)"><Pencil :size="16" /></button>
           <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="remove(r)"><Trash2 :size="16" /></button>
         </div>
       </div>
