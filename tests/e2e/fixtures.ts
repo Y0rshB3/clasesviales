@@ -55,9 +55,13 @@ export async function makeFixtures() {
   await img.screenshot({ path: IMAGE })
   await browser.close()
   // Video WebM (VP9): Chromium de pruebas no incluye H.264; WebView2 en Windows sí reproduce MP4.
+  const font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+  const banner = "drawbox=x=0:y=560:w=1280:h=160:color=0x0b1f4d@0.85:t=fill"
+  const filter = existsSync(font)
+    ? `${banner},drawtext=fontfile=${font}:text='Video de ejemplo · Glorietas':fontcolor=white:fontsize=48:x=60:y=620`
+    : banner
   execFileSync('ffmpeg', [
     '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-t', '8',
-    '-vf', "drawbox=x=0:y=560:w=1280:h=160:color=0x0b1f4d@0.85:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Video de ejemplo · Glorietas':fontcolor=white:fontsize=48:x=60:y=620",
-    '-c:v', 'libvpx-vp9', '-b:v', '800k', '-pix_fmt', 'yuv420p', VIDEO,
+    '-vf', filter, '-c:v', 'libvpx-vp9', '-b:v', '800k', '-pix_fmt', 'yuv420p', VIDEO,
   ])
 }

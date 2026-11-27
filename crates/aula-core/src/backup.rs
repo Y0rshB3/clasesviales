@@ -197,7 +197,8 @@ pub fn restore(core: &Core, path: &Path) -> AppResult<BackupManifest> {
 /// Copia automática de la base de datos (al cerrar). Conserva las últimas 7.
 pub fn auto_backup(core: &Core) -> AppResult<PathBuf> {
     std::fs::create_dir_all(&core.paths.backups_dir)?;
-    let dest = core.paths.backups_dir.join(format!("auto-{}.sqlite3", now_ms()));
+    // Sufijo único: en Windows el reloj puede repetir el mismo milisegundo.
+    let dest = core.paths.backups_dir.join(format!("auto-{}-{}.sqlite3", now_ms(), &crate::util::new_id()[..8]));
     snapshot_db(&core.db(), &dest)?;
     let mut autos: Vec<PathBuf> = std::fs::read_dir(&core.paths.backups_dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
