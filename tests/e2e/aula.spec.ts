@@ -358,8 +358,11 @@ a) Sí
       const url = teacher.locator('#ia input.input').first()
       await url.fill('http://127.0.0.1:11999')
       await url.press('Enter')
-      await url.blur()
-      await teacher.getByRole('button', { name: 'Probar conexión' }).click()
+      // Espera a que se guarde la dirección y aparezcan los modelos de Ollama.
+      await expect(async () => {
+        await teacher.getByRole('button', { name: 'Probar conexión' }).click()
+        await expect(teacher.locator('#ia select')).toBeVisible({ timeout: 1500 })
+      }).toPass({ timeout: 20_000 })
       await teacher.locator('#ia select').selectOption('modelo-local')
       await expect(teacher.locator('#ia')).toContainText('IA local lista')
       await teacher.goto('/#/asistente')

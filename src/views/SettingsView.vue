@@ -201,7 +201,7 @@ async function clearAiHistory() {
         </p>
         <label class="field">
           <span>Dirección de Ollama</span>
-          <input class="input" :value="s.ollamaUrl" @change="update({ ollamaUrl: ($event.target as HTMLInputElement).value })" />
+          <input class="input" :value="s.ollamaUrl" @change="update({ ollamaUrl: ($event.target as HTMLInputElement).value }).then(refreshAi)" />
         </label>
         <label v-if="aiStatus?.models.length" class="field">
           <span>Modelo</span>
