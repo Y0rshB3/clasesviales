@@ -7,8 +7,12 @@ const call = <R>(cmd: string, args: object = {}) => platform.invoke<R>(cmd, args
 export const api = {
   appInfo: () => call<T.AppInfo>('app.info'),
   home: () => call<T.HomeSummary>('home.summary'),
-  /** Arma la clase de ejemplo (o devuelve la que ya existe). */
-  loadDemo: () => call<T.DemoResult>('demo.load'),
+  /** Demostración: base de datos aparte que se borra al salir. */
+  demo: {
+    status: () => call<T.DemoStatus>('demo.status'),
+    start: () => call<T.DemoStatus>('demo.start'),
+    stop: () => call<T.DemoStatus>('demo.stop'),
+  },
 
   modules: {
     list: () => call<T.Module[]>('modules.list'),

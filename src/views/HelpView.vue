@@ -2,9 +2,11 @@
 import { computed } from 'vue'
 import { GraduationCap } from 'lucide-vue-next'
 import { useDemo } from '@/composables/useDemo'
+import { useUi } from '@/stores/ui'
 
 const props = defineProps<{ topic?: string }>()
 const demo = useDemo()
+const ui = useUi()
 
 const guides = [
   {
@@ -99,10 +101,14 @@ const list = computed(() => (props.topic ? guides.filter((g) => g.id === props.t
     <section v-if="!topic" class="card row" style="align-items: center" data-testid="help-demo">
       <GraduationCap :size="32" color="var(--blue)" style="flex: 0 0 auto" />
       <div class="spacer col" style="gap: 2px">
-        <h2>Clase de ejemplo</h2>
-        <p class="muted">Una clase de 60 minutos ya armada para practicar: diapositivas con notas, PDF, video y preguntas con celular. Puede borrarla cuando quiera.</p>
+        <h2>Demostración</h2>
+        <p v-if="!ui.demoActive" class="muted">
+          Vea la aplicación funcionando con clases, preguntas y resultados de ejemplo. Sus clases no se tocan y, al salir, la demostración se borra.
+        </p>
+        <p v-else class="muted">Está viendo la demostración. Al salir, todo lo de la demostración se borra.</p>
       </div>
-      <button class="btn btn-primary" :disabled="demo.loading.value" @click="demo.openDemo()">Abrir la clase de ejemplo</button>
+      <button v-if="!ui.demoActive" class="btn btn-primary" :disabled="demo.busy.value" @click="demo.start()">Ver la demostración</button>
+      <button v-else class="btn" @click="ui.demoDialog = 'stop'">Salir de la demostración</button>
     </section>
     <section v-for="g in list" :key="g.id" class="card col">
       <h2>{{ g.title }}</h2>

@@ -446,7 +446,7 @@ async fn powerpoint_is_converted_once_and_original_untouched() {
     assert_eq!(again[0]["alreadyExisted"], true);
     assert_eq!(*count.lock().unwrap(), 1);
     // No quedan archivos temporales.
-    let leftovers = std::fs::read_dir(core.paths.data_dir.join("convirtiendo")).map(|d| d.count()).unwrap_or(0);
+    let leftovers = std::fs::read_dir(core.paths().data_dir.join("convirtiendo")).map(|d| d.count()).unwrap_or(0);
     assert_eq!(leftovers, 0);
 
     // Un ejecutable renombrado se rechaza antes de convertir.
@@ -500,59 +500,53 @@ async fn own_slides_in_a_class_keep_notes_private() {
 }
 
 #[tokio::test]
-async fn demo_class_is_complete_private_and_not_duplicated() {
-    let (_dir, core, rec) = setup();
-    let r = call(&core, "demo.load", json!({})).await;
-    assert_eq!(r["created"], true);
-    let class_id = r["classId"].as_str().unwrap().to_string();
-    let class = call(&core, "classes.get", json!({"id": class_id})).await;
-    assert_eq!(class["title"], crate::demo::CLASS_TITLE);
-    assert_eq!(class["moduleName"], crate::demo::MODULE_NAME);
-    assert_eq!(class["targetMinutes"], 60);
+async fn demo_mode_is_isolated_and_leaves_no_trace() {
+    let (dir, core, rec) = setup();
+    // Datos reales del profesor antes de la demostración.
+    let (real_class, _) = build_class(&core, dir.path()).await;
+    let real_resources = call(&core, "resources.list", json!({})).await;
+    assert_eq!(call(&core, "demo.status", json!({})).await["active"], false);
+
+    // ---- Abrir la demostración ----
+    assert_eq!(call(&core, "demo.start", json!({})).await["active"], true);
+    assert!(core.demo_active());
+    let demo_dir = core.paths().data_dir;
+    assert!(demo_dir.ends_with(crate::core::DEMO_DIR));
+    assert_eq!(call(&core, "settings.get", json!({})).await["firstRunDone"], true, "la demostración no pide la bienvenida");
+    let classes = call(&core, "classes.list", json!({})).await;
+    let titles: Vec<&str> = classes.as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    assert!(titles.contains(&crate::demo::MAIN_CLASS) && titles.contains(&crate::demo::REVIEW_CLASS));
+    assert!(!titles.contains(&"Señalización vial"), "la demostración no muestra las clases del profesor");
+    let home = call(&core, "home.summary", json!({})).await;
+    assert_eq!(home["nextClass"]["title"], crate::demo::MAIN_CLASS);
+    assert_eq!(call(&core, "questions.list", json!({})).await.as_array().unwrap().len(), 8);
+    let sessions = call(&core, "sessions.list", json!({})).await;
+    assert_eq!(sessions.as_array().unwrap().len(), 2, "dos clases dictadas con resultados");
+    assert!(sessions[0]["avgCorrectPct"].as_f64().unwrap() > 0.0);
+    assert_eq!(call(&core, "legal.sources", json!({})).await[0]["validationStatus"], "pending");
+    let res = call(&core, "resources.list", json!({})).await;
+    assert_eq!(res.as_array().unwrap().len(), 5, "4 archivos y las diapositivas");
+    for r in res.as_array().unwrap().iter().filter(|r| r["kind"] != "slides") {
+        let f = crate::api::serve_resource(&core, r["id"].as_str().unwrap(), None);
+        assert_eq!(f.status, 200, "{} se puede abrir sin Internet", r["title"]);
+    }
+    let main_id = classes.as_array().unwrap().iter().find(|c| c["title"] == crate::demo::MAIN_CLASS).unwrap()["id"].clone();
+    let class = call(&core, "classes.get", json!({"id": main_id})).await;
     let blocks = class["blocks"].as_array().unwrap();
     let counts: Vec<usize> = blocks.iter().map(|b| b["items"].as_array().unwrap().len()).collect();
     assert_eq!(counts, vec![1, 2, 1, 5, 1]);
-    let total: i64 = blocks.iter().map(|b| b["plannedMinutes"].as_i64().unwrap()).sum();
-    assert_eq!(total, 60);
-    let kinds: Vec<&str> = blocks[1]["items"].as_array().unwrap().iter().map(|i| i["resource"]["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, vec!["slides", "pdf"]);
     assert_eq!(blocks[1]["items"][0]["pageFrom"], 3);
     assert_eq!(blocks[1]["items"][0]["pageTo"], 7);
-    assert_eq!(blocks[2]["items"][0]["resource"]["kind"], "video");
     assert_eq!(blocks[2]["items"][0]["resource"]["title"], "Video: detenerse en el PARE");
-    assert_eq!(blocks[1]["items"][1]["resource"]["title"], "Lectura: señales y semáforo");
+    // Lo que es del profesor no se toca desde la demostración.
+    let err = dispatch(&core, "backup.create", json!({"path": dir.path().join("x.zip")})).await.unwrap_err();
+    assert!(err.message.contains("Salga de la demostración"), "{}", err.message);
 
-    // Los archivos vienen dentro del programa y se sirven sin Internet.
-    let res = call(&core, "resources.list", json!({})).await;
-    let res = res.as_array().unwrap();
-    assert!(res.len() >= 5, "imágenes, PDF, video y diapositivas: {res:?}");
-    for r in res.iter().filter(|r| r["kind"] != "slides") {
-        let f = crate::api::serve_resource(&core, r["id"].as_str().unwrap(), None);
-        assert_eq!(f.status, 200, "{} se puede abrir", r["title"]);
-    }
-    let sources = call(&core, "legal.sources", json!({})).await;
-    assert_eq!(sources[0]["validationStatus"], "pending", "el ejemplo de normativa queda pendiente");
-
-    // Una segunda vez no duplica nada.
-    let again = call(&core, "demo.load", json!({})).await;
-    assert_eq!(again["created"], false);
-    assert_eq!(again["classId"], class_id.as_str());
-    let qs = call(&core, "questions.list", json!({})).await;
-    assert_eq!(qs.as_array().unwrap().len(), 5);
-
-    // Si el profesor la borra y la vuelve a pedir, se arma de nuevo reutilizando materiales y preguntas.
-    call(&core, "classes.delete", json!({"id": class_id})).await;
-    let third = call(&core, "demo.load", json!({})).await;
-    assert_eq!(third["created"], true);
-    assert_eq!(call(&core, "questions.list", json!({})).await.as_array().unwrap().len(), 5);
-    assert_eq!(call(&core, "resources.list", json!({})).await.as_array().unwrap().len(), res.len());
-    assert_eq!(call(&core, "modules.list", json!({})).await.as_array().unwrap().len(), 1);
-
-    // Dictarla completa: las notas privadas nunca llegan al proyector.
-    call(&core, "classroom.start", json!({"classId": third["classId"]})).await;
+    // Dictarla: las notas privadas nunca llegan al proyector.
+    call(&core, "classroom.start", json!({"classId": main_id})).await;
     call(&core, "classroom.show", json!({})).await;
     let v = call(&core, "classroom.state", json!({})).await;
-    assert_eq!(v["audience"]["stage"]["type"], "slide");
     assert!(v["session"]["slideNotes"].as_str().unwrap().contains("nota privada"));
     let mut types = vec![];
     for _ in 0..40 {
@@ -561,11 +555,49 @@ async fn demo_class_is_complete_private_and_not_duplicated() {
         call(&core, "classroom.next", json!({})).await;
     }
     for t in ["slide", "pdf", "video", "question"] {
-        assert!(types.iter().any(|x| x == t), "la clase de ejemplo muestra {t}: {types:?}");
+        assert!(types.iter().any(|x| x == t), "la demostración muestra {t}: {types:?}");
     }
     for s in rec.audience.lock().unwrap().iter() {
-        assert!(!s.contains("nota privada"), "nota privada en el proyector: {s}");
-        assert!(!s.contains("Mi pantalla"), "notas del profesor en el proyector: {s}");
+        assert!(!s.contains("nota privada") && !s.contains("Mi pantalla"), "nota privada en el proyector: {s}");
     }
+
+    // ---- Salir (con la clase todavía en curso): todo se borra ----
+    assert_eq!(call(&core, "demo.stop", json!({})).await["active"], false);
+    assert!(!core.demo_active());
+    assert!(!demo_dir.exists(), "la carpeta de la demostración se borró");
+    assert!(call(&core, "classroom.state", json!({})).await["session"].is_null());
+    let classes = call(&core, "classes.list", json!({})).await;
+    assert_eq!(classes.as_array().unwrap().len(), 1);
+    assert_eq!(classes[0]["id"], real_class.as_str(), "la clase del profesor sigue intacta");
+    assert_eq!(call(&core, "resources.list", json!({})).await, real_resources);
+    let rid = real_resources[0]["id"].as_str().unwrap();
+    assert_eq!(crate::api::serve_resource(&core, rid, None).status, 200);
+    assert_eq!(call(&core, "questions.list", json!({})).await.as_array().unwrap().len(), 1);
+    assert_eq!(call(&core, "sessions.list", json!({})).await.as_array().unwrap().len(), 0);
+    assert!(call(&core, "legal.sources", json!({})).await.as_array().unwrap().is_empty());
+    assert_eq!(call(&core, "settings.get", json!({})).await["firstRunDone"], false);
+
+    // Se puede volver a abrir: empieza de cero (no acumula).
+    call(&core, "demo.start", json!({})).await;
+    assert_eq!(call(&core, "sessions.list", json!({})).await.as_array().unwrap().len(), 2);
+    call(&core, "demo.stop", json!({})).await;
+
+    // Con una clase real en curso no se abre la demostración.
+    call(&core, "classroom.start", json!({"classId": real_class})).await;
+    let err = dispatch(&core, "demo.start", json!({})).await.unwrap_err();
+    assert!(err.message.contains("Termine la clase"), "{}", err.message);
     call(&core, "classroom.end", json!({})).await;
+    assert_eq!(call(&core, "sessions.list", json!({})).await.as_array().unwrap().len(), 1, "la clase real sí se guarda");
+}
+
+#[test]
+fn leftover_demo_is_removed_when_the_app_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let leftover = dir.path().join(crate::core::DEMO_DIR).join("biblioteca");
+    std::fs::create_dir_all(&leftover).unwrap();
+    std::fs::write(leftover.join("x.pdf"), b"%PDF").unwrap();
+    let rec = Arc::new(Recorder::default());
+    let core = Core::open(dir.path(), rec.clone(), rec, Arc::new(MemorySecrets::default())).unwrap();
+    assert!(!dir.path().join(crate::core::DEMO_DIR).exists(), "si se cerró durante la demostración, se borra al abrir");
+    assert!(!core.demo_active());
 }

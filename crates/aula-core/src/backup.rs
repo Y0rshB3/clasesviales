@@ -50,7 +50,7 @@ fn snapshot_db(conn: &Connection, dest: &Path) -> AppResult<()> {
 
 /// Crea la copia completa en `dest` (.zip).
 pub fn create(core: &Core, dest: &Path) -> AppResult<BackupManifest> {
-    let tmp_db = core.paths.data_dir.join(format!("copia-{}.tmp", now_ms()));
+    let tmp_db = core.paths().data_dir.join(format!("copia-{}.tmp", now_ms()));
     let (manifest, files) = {
         let conn = core.db();
         snapshot_db(&conn, &tmp_db)?;
@@ -85,7 +85,7 @@ pub fn create(core: &Core, dest: &Path) -> AppResult<BackupManifest> {
         zip.start_file(DB_NAME, deflate).map_err(zip_err)?;
         std::io::copy(&mut File::open(&tmp_db)?, &mut zip)?;
         for rel in &files {
-            let Ok(path) = crate::library::resolve(&core.paths.library_dir, rel) else { continue };
+            let Ok(path) = crate::library::resolve(&core.paths().library_dir, rel) else { continue };
             let Ok(mut f) = File::open(&path) else { continue };
             let opts = if rel.ends_with(".pdf") { deflate } else { stored };
             zip.start_file(format!("{LIB_PREFIX}{rel}"), opts).map_err(zip_err)?;
@@ -133,7 +133,7 @@ pub fn restore(core: &Core, path: &Path) -> AppResult<BackupManifest> {
     }
     let manifest = inspect(path)?;
     let mut zip = ZipArchive::new(File::open(path)?).map_err(zip_err)?;
-    let tmp_db = core.paths.data_dir.join(format!("restaurar-{}.tmp", now_ms()));
+    let tmp_db = core.paths().data_dir.join(format!("restaurar-{}.tmp", now_ms()));
     let cleanup = |p: &PathBuf| {
         let _ = std::fs::remove_file(p);
     };
@@ -157,12 +157,12 @@ pub fn restore(core: &Core, path: &Path) -> AppResult<BackupManifest> {
         return Err(e);
     }
     // 2) Extraer materiales (solo nombres válidos: impide "zip slip").
-    std::fs::create_dir_all(&core.paths.library_dir)?;
+    std::fs::create_dir_all(&core.paths().library_dir)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_err)?;
         let name = entry.name().map_err(zip_err)?.to_string();
         let Some(rel) = name.strip_prefix(LIB_PREFIX) else { continue };
-        let Ok(target) = crate::library::resolve(&core.paths.library_dir, rel) else { continue };
+        let Ok(target) = crate::library::resolve(&core.paths().library_dir, rel) else { continue };
         if entry.is_dir() || target.exists() {
             continue;
         }
@@ -182,12 +182,12 @@ pub fn restore(core: &Core, path: &Path) -> AppResult<BackupManifest> {
     // 3) Guardar los datos actuales y reemplazar la base de datos.
     {
         let mut conn = core.db();
-        std::fs::create_dir_all(&core.paths.backups_dir)?;
-        let before = core.paths.backups_dir.join(format!("antes-de-restaurar-{}.sqlite3", now_ms()));
+        std::fs::create_dir_all(&core.paths().backups_dir)?;
+        let before = core.paths().backups_dir.join(format!("antes-de-restaurar-{}.sqlite3", now_ms()));
         snapshot_db(&conn, &before)?;
         // Cerrar la conexión actual antes de reemplazar el archivo.
         *conn = Connection::open_in_memory()?;
-        std::fs::copy(&tmp_db, &core.paths.db_path)?;
+        std::fs::copy(&tmp_db, &core.paths().db_path)?;
     }
     cleanup(&tmp_db);
     core.reopen_db()?;
@@ -196,11 +196,11 @@ pub fn restore(core: &Core, path: &Path) -> AppResult<BackupManifest> {
 
 /// Copia automática de la base de datos (al cerrar). Conserva las últimas 7.
 pub fn auto_backup(core: &Core) -> AppResult<PathBuf> {
-    std::fs::create_dir_all(&core.paths.backups_dir)?;
+    std::fs::create_dir_all(&core.paths().backups_dir)?;
     // Sufijo único: en Windows el reloj puede repetir el mismo milisegundo.
-    let dest = core.paths.backups_dir.join(format!("auto-{}-{}.sqlite3", now_ms(), &crate::util::new_id()[..8]));
+    let dest = core.paths().backups_dir.join(format!("auto-{}-{}.sqlite3", now_ms(), &crate::util::new_id()[..8]));
     snapshot_db(&core.db(), &dest)?;
-    let mut autos: Vec<PathBuf> = std::fs::read_dir(&core.paths.backups_dir)?
+    let mut autos: Vec<PathBuf> = std::fs::read_dir(&core.paths().backups_dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with("auto-")).unwrap_or(false))
         .collect();
@@ -229,7 +229,7 @@ mod tests {
         let pdf = dir.path().join("a.pdf");
         std::fs::write(&pdf, b"%PDF-1.4 contenido").unwrap();
         let ft = crate::library::classify(&pdf).unwrap();
-        let copied = crate::library::copy_into_library(&pdf, &c.paths.library_dir, &ft).unwrap();
+        let copied = crate::library::copy_into_library(&pdf, &c.paths().library_dir, &ft).unwrap();
         crate::repo::resources::insert_file_resource(
             &c.db(),
             &crate::repo::resources::NewFileResource {
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(crate::repo::classes::list_modules(&other.db()).unwrap().len(), 0);
         restore(&other, &zip_path).unwrap();
         assert_eq!(crate::repo::classes::list_modules(&other.db()).unwrap().len(), 1);
-        assert!(other.paths.library_dir.join(&copied.rel_path).is_file());
+        assert!(other.paths().library_dir.join(&copied.rel_path).is_file());
     }
 
     #[test]
@@ -301,7 +301,7 @@ mod tests {
             auto_backup(&c).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(3));
         }
-        let n = std::fs::read_dir(&c.paths.backups_dir)
+        let n = std::fs::read_dir(&c.paths().backups_dir)
             .unwrap()
             .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("auto-"))
             .count();

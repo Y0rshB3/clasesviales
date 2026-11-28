@@ -16,15 +16,16 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 > **Importante:** todo se guarda solo. No existe un botón «Guardar».
 
-### ¿Quiere verla funcionando primero? La clase de ejemplo
+### ¿Quiere verla funcionando primero? La demostración
 
-El botón **«Probar con una clase de ejemplo»** (en la bienvenida, en Inicio y en Ayuda) arma una clase de 1 hora lista para dictar: diapositivas con notas privadas, un PDF de lectura, un video corto y preguntas para responder con el celular. Pulse **Iniciar clase** y pruebe todo sin preparar nada.
+La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre Aula Digital con clases, materiales, preguntas y resultados de ejemplo. Puede iniciar una clase, proyectarla y responder con su celular, sin preparar nada.
 
-![Clase de ejemplo](capturas/38-clase-ejemplo.jpg)
+![Demostración](capturas/39-demostracion-inicio.jpg)
 
-- Puede editarla o borrarla como cualquier otra clase. Está en el módulo «Ejemplo».
-- Su contenido es genérico y está marcado como ejemplo: revíselo con la normativa vigente antes de usarlo con alumnos.
-- Hay un video de toda la clase en [`DEMO.md`](DEMO.md).
+- Mientras la ve, una franja azul arriba se lo recuerda. Sus clases no se ven ni se modifican.
+- Cuando termine, pulse **Salir de la demostración**: todo lo de la demostración se borra y la aplicación queda como estaba.
+- Su contenido es genérico y de ejemplo: no reproduce la normativa de ningún país.
+- Hay un video de toda la demostración en [`DEMO.md`](DEMO.md).
 
 ---
 

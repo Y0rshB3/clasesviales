@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, CircleHelp, FolderOpen, History, House, ListChecks, Scale, Settings, Sparkles, MonitorPlay } from 'lucide-vue-next'
+import { BookOpen, CircleHelp, FolderOpen, GraduationCap, History, House, ListChecks, Scale, Settings, Sparkles, MonitorPlay } from 'lucide-vue-next'
 import Toasts from './components/Toasts.vue'
+import DemoDialogs from './components/DemoDialogs.vue'
 import { platform } from '@shared/platform'
 import { useUi } from './stores/ui'
 import { useClassroom } from './stores/classroom'
@@ -24,6 +25,7 @@ const aiEnabled = computed(() => (ui.settings?.aiProvider ?? 'none') !== 'none')
 onMounted(async () => {
   try {
     const s = await ui.loadSettings()
+    await ui.loadDemo()
     await classroom.subscribe()
     if (!s.firstRunDone && route.name !== 'welcome') router.replace('/bienvenida')
   } catch (e) {
@@ -45,7 +47,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="ready && bare" style="height: 100%"><RouterView /></div>
+  <div v-if="ready && bare" style="height: 100%"><RouterView :key="ui.dataVersion" /></div>
   <div v-else-if="ready" class="shell">
     <aside class="sidebar" aria-label="Navegación">
       <div class="brand">
@@ -64,11 +66,27 @@ onMounted(async () => {
         <RouterLink v-if="classroom.inProgress" to="/en-clase" class="btn btn-primary btn-block" data-testid="back-to-class">
           <MonitorPlay :size="18" /> Volver a la clase
         </RouterLink>
+        <button
+          class="nav-link"
+          :class="{ 'router-link-active': ui.demoActive }"
+          data-testid="nav-demo"
+          @click="ui.demoDialog = ui.demoActive ? 'stop' : 'start'"
+        >
+          <GraduationCap :size="20" />{{ ui.demoActive ? t.nav.demoExit : t.nav.demo }}
+        </button>
         <RouterLink to="/ayuda" class="nav-link"><CircleHelp :size="20" />{{ t.nav.help }}</RouterLink>
       </div>
     </aside>
-    <main class="main"><RouterView /></main>
+    <main class="main">
+      <div v-if="ui.demoActive" class="demo-banner" data-testid="demo-banner">
+        <GraduationCap :size="22" style="flex: 0 0 auto" />
+        <span class="spacer"><strong>Está viendo la demostración.</strong> Pruebe todo con tranquilidad: sus clases no se tocan y, al salir, esto se borra.</span>
+        <button class="btn btn-sm" data-testid="demo-exit" @click="ui.demoDialog = 'stop'">{{ t.nav.demoExit }}</button>
+      </div>
+      <RouterView :key="ui.dataVersion" />
+    </main>
   </div>
   <div v-if="dragging" class="drop-overlay">{{ dropHint ?? t.dropHere }}</div>
+  <DemoDialogs />
   <Toasts />
 </template>

@@ -41,7 +41,7 @@ setTimeout(() => {
   1. Mi pantalla (profesor):  ${url}/
   2. Proyector (alumnos):     ${url}/audience.html
      Ábrala en otra ventana, al lado de la primera.
-  3. En Mi pantalla pulse «Probar con una clase de ejemplo» y después «Iniciar clase».
+  3. En Mi pantalla pulse «Ver la demostración» y después «Iniciar clase».
   4. Celulares: en la clase pulse «Activar» y escanee el QR con un celular
      conectado al mismo WiFi que este equipo.
 

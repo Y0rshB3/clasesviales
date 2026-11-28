@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::Connection;
@@ -55,8 +56,17 @@ pub struct PrivateView {
     pub now_ms: i64,
 }
 
+/// Carpeta de la demostración, dentro de la carpeta de datos. Se borra al salir
+/// de la demostración y, si quedó algo (por ejemplo, si se cerró la aplicación
+/// durante la demostración), al volver a abrir la aplicación.
+pub const DEMO_DIR: &str = "demostracion";
+
 pub struct Inner {
-    pub paths: Paths,
+    /// Rutas de los datos del profesor.
+    pub home: Paths,
+    /// Rutas en uso: las del profesor o, durante la demostración, las de la demostración.
+    paths: Mutex<Paths>,
+    demo: AtomicBool,
     pub db: Mutex<Connection>,
     pub classroom: Mutex<ClassroomState>,
     pub live: Mutex<LiveState>,
@@ -95,6 +105,8 @@ impl Core {
         // Rutas absolutas: los programas externos (LibreOffice) no dependen del directorio actual.
         let data_dir = std::path::absolute(data_dir)?;
         let paths = Paths::new(&data_dir);
+        // Restos de una demostración que no se cerró (la aplicación se cerró antes).
+        let _ = std::fs::remove_dir_all(data_dir.join(DEMO_DIR));
         std::fs::create_dir_all(&paths.library_dir)?;
         std::fs::create_dir_all(&paths.backups_dir)?;
         let mut conn = crate::db::open(&paths.db_path, &paths.backups_dir)?;
@@ -107,7 +119,9 @@ impl Core {
         settings.gemini_key_set = secrets.get(crate::ai::GEMINI_SECRET).is_some();
         repo::misc::save_settings(&conn, &settings)?;
         Ok(Core(Arc::new(Inner {
-            paths,
+            home: paths.clone(),
+            paths: Mutex::new(paths),
+            demo: AtomicBool::new(false),
             db: Mutex::new(conn),
             classroom: Mutex::new(ClassroomState::default()),
             live: Mutex::new(LiveState::default()),
@@ -137,15 +151,86 @@ impl Core {
         lock(&self.db)
     }
 
+    /// Rutas en uso (las de la demostración mientras está abierta).
+    pub fn paths(&self) -> Paths {
+        lock(&self.paths).clone()
+    }
+
+    // -----------------------------------------------------------------------
+    // Demostración: una base de datos y una biblioteca aparte, que se borran al salir.
+    // Los datos del profesor no se leen ni se modifican mientras dura.
+    // -----------------------------------------------------------------------
+
+    pub fn demo_active(&self) -> bool {
+        self.demo.load(Ordering::SeqCst)
+    }
+
+    /// Abre la demostración con contenido de ejemplo. Si ya está abierta, no hace nada.
+    pub fn demo_start(&self) -> AppResult<()> {
+        if self.demo_active() {
+            return Ok(());
+        }
+        if lock(&self.classroom).session.is_some() {
+            return Err(AppError::user("Termine la clase en curso antes de abrir la demostración."));
+        }
+        self.live_stop();
+        let demo = Paths::new(&self.home.data_dir.join(DEMO_DIR));
+        let _ = std::fs::remove_dir_all(&demo.data_dir);
+        std::fs::create_dir_all(&demo.library_dir)?;
+        std::fs::create_dir_all(&demo.backups_dir)?;
+        let conn = crate::db::open(&demo.db_path, &demo.backups_dir)?;
+        // Los ajustes del profesor (tema, WiFi, puerto…) se copian para que todo se vea igual.
+        let mut settings = repo::misc::load_settings(&self.db())?;
+        settings.first_run_done = true;
+        repo::misc::save_settings(&conn, &settings)?;
+        {
+            let mut db = self.db();
+            *db = conn;
+            *lock(&self.paths) = demo;
+            self.demo.store(true, Ordering::SeqCst);
+        }
+        if let Err(e) = crate::demo::populate(self) {
+            let _ = self.demo_stop();
+            return Err(e);
+        }
+        self.emit();
+        Ok(())
+    }
+
+    /// Sale de la demostración: vuelve a los datos del profesor y borra todo lo de la demostración.
+    pub fn demo_stop(&self) -> AppResult<()> {
+        if !self.demo_active() {
+            return Ok(());
+        }
+        if lock(&self.classroom).session.is_some() {
+            let _ = self.classroom_end();
+        }
+        self.live_stop();
+        let demo_dir = self.paths().data_dir;
+        let conn = crate::db::open(&self.home.db_path, &self.home.backups_dir)?;
+        {
+            let mut db = self.db();
+            *db = conn; // cierra la base de la demostración
+            *lock(&self.paths) = self.home.clone();
+            self.demo.store(false, Ordering::SeqCst);
+        }
+        crate::library::check_missing(&self.db(), &self.home.library_dir)?;
+        // Si Windows todavía tiene un archivo abierto, se termina de borrar al volver a abrir la aplicación.
+        let _ = std::fs::remove_dir_all(&demo_dir);
+        self.emit();
+        Ok(())
+    }
+
     pub fn settings(&self) -> AppResult<Settings> {
         repo::misc::load_settings(&self.db())
     }
 
     /// Reemplaza la conexión (tras restaurar una copia de seguridad).
     pub fn reopen_db(&self) -> AppResult<()> {
-        let conn = crate::db::open(&self.paths.db_path, &self.paths.backups_dir)?;
+        let paths = self.paths();
+        let conn = crate::db::open(&paths.db_path, &paths.backups_dir)?;
         *self.db() = conn;
-        crate::library::check_missing(&self.db(), &self.paths.library_dir)?;
+        crate::library::check_missing(&self.db(), &paths.library_dir)?;
         Ok(())
     }
 

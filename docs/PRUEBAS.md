@@ -6,11 +6,11 @@
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, clase de ejemplo) | `cargo test -p aula-core` | 131 | ✅ 131 de 131 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración) | `cargo test -p aula-core` | 132 | ✅ 132 de 132 |
 | Lógica de la interfaz | Vitest | 17 | ✅ 17 de 17 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas y clase de ejemplo | Playwright + `aula-bridge` | 19 | ✅ 19 de 19 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas y demostración | Playwright + `aula-bridge` | 20 | ✅ 20 de 20 |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
 | Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
 
@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (131 pruebas)
+## 1. Núcleo en Rust (132 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -83,13 +83,15 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Se navega por las diapositivas como por las páginas de un PDF y, al terminar, se pasa a la parte siguiente.
 - Las diapositivas propuestas por la IA se limpian: se descartan las vacías y el diseño «imagen» se convierte en «viñetas» porque la IA no elige imágenes.
 
-**Clase de ejemplo** (`demo.rs` y pruebas de integración)
-- Los archivos incluidos en el programa son válidos (PNG, PDF y WebM reales) y livianos (menos de 600 KB).
-- Las 5 preguntas de ejemplo pasan la misma validación que las del profesor.
-- La clase queda completa: 60 minutos en 5 partes con 1, 2, 1, 5 y 1 elementos, rangos de diapositivas (3 a 7) y de páginas, y títulos legibles.
-- Cada material se puede abrir (se sirve desde la biblioteca, sin Internet). La fuente de ejemplo queda «Pendiente de validación».
-- Pedirla dos veces no duplica nada. Si se borra y se vuelve a pedir, reutiliza los materiales, las preguntas y el módulo.
+**Demostración** (`demo.rs`, `core.rs` y pruebas de integración)
+- Los archivos incluidos en el programa son válidos (PNG, PDF y WebM reales) y livianos (menos de 600 KB). Las 8 preguntas pasan la misma validación que las del profesor.
+- Con datos reales del profesor ya cargados, se abre la demostración: muestra **solo** su contenido (2 clases, 8 preguntas, 5 materiales, 2 clases dictadas con aciertos, normativa «Pendiente de validación») y no pide la bienvenida.
+- La clase principal queda completa: 60 minutos en 5 partes con 1, 2, 1, 5 y 1 elementos y rangos de diapositivas. Cada material se puede abrir sin Internet.
+- Desde la demostración no se pueden usar las copias de seguridad («Salga de la demostración…»).
 - Al dictarla completa se muestran diapositivas, PDF, video y preguntas, y **ninguna nota privada llega al proyector**.
+- **Al salir** (incluso con la clase en curso): la carpeta de la demostración desaparece, y las clases, materiales, preguntas, clases dictadas, normativa y ajustes del profesor son **exactamente los de antes**. El material real se sigue abriendo.
+- Se puede volver a abrir y empieza de cero (no acumula). Con una clase real en curso no se abre.
+- Si la aplicación se cerró en plena demostración, los restos se borran al volver a abrirla.
 
 ## 2. Interfaz: Vitest (17 pruebas)
 
@@ -105,7 +107,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
 
-## 3. Extremo a extremo: Playwright (19 pruebas, 44 capturas)
+## 3. Extremo a extremo: Playwright (20 pruebas, 46 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -128,12 +130,13 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 15 | Diapositivas | Se crean en una parte de la clase: portada, viñetas con nota privada, comparar e idea clave; se cambia el estilo; «Guardado ✓» |
 | 16 | Dictar con diapositivas | Se navegan con las flechas; la nota se ve en Mi pantalla y **no** en el proyector |
 | 17 | IA de diapositivas | Ollama simulado propone 4 diapositivas, se crea la presentación y se abre el editor con las notas |
-| 18 | Clase de ejemplo | Desde Ayuda se arma la clase: 5 partes, 1 h justa, diapositivas y video; pedirla otra vez no la duplica |
-| 19 | Dictar la clase de ejemplo | Portada en el proyector, nota privada solo en Mi pantalla, imagen de la señal de PARE y el video WebM se reproduce |
+| 18 | Abrir la demostración | Desde el menú: diálogo, franja azul, Inicio con «Señales de tránsito», solo las 2 clases de la demostración y clases dictadas con resultados |
+| 19 | Dictar la demostración | Portada en el proyector, nota privada solo en Mi pantalla, imagen de la señal de PARE y el video WebM se reproduce |
+| 20 | Salir de la demostración | Confirmación, la franja desaparece, «Demostración borrada» y las clases y clases dictadas del profesor son las de antes |
 
 Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
 
-**Video de demostración.** `npm run demo:video` repite la clase de ejemplo completa grabando cuatro ventanas a la vez y las une en [`docs/demo/demo-aula-digital.mp4`](demo/demo-aula-digital.mp4). Funciona también como prueba: si un paso falla, no se genera el video.
+**Video de demostración.** `npm run demo:video` recorre la demostración completa, hasta salir de ella, grabando cuatro ventanas a la vez y las une en [`docs/demo/demo-aula-digital.mp4`](demo/demo-aula-digital.mp4). Funciona también como prueba: si un paso falla, no se genera el video.
 
 ## 4. Aplicación de escritorio real (Tauri)
 
@@ -169,7 +172,8 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Cerrar y volver a abrir: todo sigue ahí.
 - [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
 - [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
-- [ ] Seguir la [prueba en 10 minutos](DEMO.md#2-probar-en-10-minutos-en-windows) con la clase de ejemplo; su video (WebM) se reproduce en el proyector.
+- [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
+- [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
 
 ## Cómo repetir las pruebas

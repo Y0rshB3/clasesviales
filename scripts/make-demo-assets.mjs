@@ -1,4 +1,4 @@
-// Genera los archivos de la «clase de ejemplo» que viene dentro de la aplicación
+// Genera los archivos de la demostración que viene dentro de la aplicación
 // (crates/aula-core/demo/). Se ejecuta a mano solo si se quiere cambiar el ejemplo:
 //
 //   node scripts/make-demo-assets.mjs

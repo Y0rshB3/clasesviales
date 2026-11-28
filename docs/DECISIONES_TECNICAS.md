@@ -144,14 +144,16 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - El editor muestra la vista previa con el mismo componente del proyector.
 - **Migración v2:** SQLite no permite cambiar un `CHECK`, así que se reconstruye la tabla con el procedimiento oficial: claves foráneas desactivadas durante la migración, `foreign_key_check` al final y copia previa automática.
 
-## ADR-17 — Clase de ejemplo incluida en el programa
+## ADR-17 — Demostración en una base de datos aparte, que se borra al salir
 
 - **Estado:** Aceptada
-- **Contexto:** El profesor no conoce mucho de tecnología. Para entender la aplicación sirve más ver una clase funcionando que leer una guía, y debe poder hacerlo sin Internet y sin preparar nada.
+- **Contexto:** Hay que poder mostrarle la aplicación al profesor llena de contenido (clases, preguntas, resultados) y, después, dejarla limpia, sin rastros de la demostración y sin riesgo para sus clases. Marcar las filas de ejemplo y borrarlas una por una es frágil (clases dictadas, archivos, papelera, ajustes…).
 - **Decisión:**
-  - El comando `demo.load` (`crates/aula-core/src/demo.rs`) arma una clase de 60 minutos con las mismas funciones que usa el profesor: módulo, materiales (agregados como si se arrastraran), diapositivas, preguntas y partes. Si ya existe, la devuelve; si se borró, la rearma sin duplicar materiales ni preguntas.
-  - Los archivos (dos PNG, un PDF y un video **WebM**, unos 220 KB) se incluyen en el ejecutable con `include_bytes!` y se generan con `scripts/make-demo-assets.mjs`. WebM se reproduce tanto en WebView2 como en el Chromium de las pruebas.
-  - El contenido es genérico (formas universales de PARE, CEDA EL PASO y el semáforo), está marcado como ejemplo y no reproduce normativa de ningún país. El ejemplo de Normativa queda «Pendiente de validación» y su texto aclara que no es un artículo real.
-  - El video de demostración (`npm run demo:video`) se graba con Playwright y se compone con ffmpeg. Para grabarlo en un equipo sin WiFi, el puente de pruebas acepta `--wifi-simulado`; la aplicación de escritorio no tiene esa opción.
-- **Consecuencias:** el instalador crece unos 220 KB. Cambiar el ejemplo exige regenerar los archivos y, si se quiere, el video.
-
+  - `Core::demo_start` cambia la conexión y las rutas en uso a una **carpeta aparte** (`<datos>/demostracion`, con su base SQLite y su biblioteca). Copia los ajustes del profesor (tema, WiFi, puerto) para que todo se vea igual. `Core::demo_stop` vuelve a la base del profesor y **borra la carpeta entera**.
+  - Las rutas pasan a ser `Core::paths()` (antes un campo fijo); las del profesor quedan en `Core::home`.
+  - Si se cierra la aplicación durante la demostración, se sale de ella al cerrar (antes de la copia automática, que así es de los datos del profesor) y, por si acaso, `Core::open` borra los restos.
+  - Mientras dura, no se permiten las copias de seguridad ni cambiar la clave de Gemini (son del profesor). Con una clase real en curso no se puede abrir.
+  - El contenido (`crates/aula-core/src/demo.rs`) se arma con las mismas funciones que usa el profesor. Sus archivos (dos PNG, un PDF y un video **WebM**, unos 220 KB) van dentro del ejecutable con `include_bytes!` y se generan con `scripts/make-demo-assets.mjs`. Es genérico y no reproduce normativa de ningún país.
+  - La interfaz vuelve a cargar todas las pantallas al entrar o salir (`ui.dataVersion` como `key` del `RouterView`).
+  - El video (`npm run demo:video`) se graba con Playwright y se compone con ffmpeg. Para grabarlo en un equipo sin WiFi, el puente de pruebas acepta `--wifi-simulado`; la aplicación de escritorio no tiene esa opción.
+- **Consecuencias:** los datos del profesor nunca se leen ni se modifican durante la demostración, y salir es borrar una carpeta. El instalador crece unos 220 KB.

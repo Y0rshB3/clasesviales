@@ -21,11 +21,6 @@ onMounted(async () => {
   monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
 })
 
-async function tryDemo() {
-  await ui.attempt(() => ui.updateSettings({ firstRunDone: true }))
-  await demo.openDemo({ replace: true })
-}
-
 async function finish(createClass: boolean) {
   await ui.attempt(() => ui.updateSettings({ firstRunDone: true }))
   if (!createClass) return router.replace('/')
@@ -99,8 +94,8 @@ async function finish(createClass: boolean) {
 
       <div class="notice demo-offer">
         <GraduationCap :size="22" class="icon" />
-        <span class="spacer"><strong>¿Quiere verla funcionando primero?</strong> Abra una clase de ejemplo ya armada, con diapositivas, video y preguntas.</span>
-        <button class="btn" data-testid="welcome-demo" :disabled="demo.loading.value" @click="tryDemo">Probar con una clase de ejemplo</button>
+        <span class="spacer"><strong>¿Quiere verla funcionando primero?</strong> Abra la demostración: clases, preguntas y resultados de ejemplo. Al salir, se borra sola.</span>
+        <button class="btn" data-testid="welcome-demo" :disabled="demo.busy.value" @click="demo.start()">Ver la demostración</button>
       </div>
 
       <div class="row" style="margin-top: 24px">

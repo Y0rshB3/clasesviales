@@ -59,6 +59,15 @@ pub struct AppInfo {
     pub schema_version: i32,
 }
 
+/// Lo que pertenece al profesor (copias de seguridad, la clave de la IA) no se
+/// toca desde la demostración.
+fn not_in_demo(core: &Core, what: &str) -> AppResult<()> {
+    if core.demo_active() {
+        return Err(AppError::user(format!("Salga de la demostración para usar {what}.")));
+    }
+    Ok(())
+}
+
 pub async fn dispatch(core: &Core, cmd: &str, a: Value) -> Result<Value, ApiError> {
     run(core, cmd, a).await.map_err(ApiError::from)
 }
@@ -68,18 +77,28 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
         // ---------- General ----------
         "app.info" => ok(AppInfo {
             version: env!("CARGO_PKG_VERSION").into(),
-            data_dir: core.paths.data_dir.display().to_string(),
-            library_dir: core.paths.library_dir.display().to_string(),
-            backups_dir: core.paths.backups_dir.display().to_string(),
+            data_dir: core.paths().data_dir.display().to_string(),
+            library_dir: core.paths().library_dir.display().to_string(),
+            backups_dir: core.paths().backups_dir.display().to_string(),
             schema_version: crate::db::schema_version(),
         }),
         "home.summary" => ok(misc::home_summary(&core.db())?),
-        "demo.load" => {
+
+        // ---------- Demostración (base de datos aparte, se borra al salir) ----------
+        "demo.status" => ok(crate::demo::DemoStatus { active: core.demo_active() }),
+        "demo.start" => {
             let c = core.clone();
-            let r = tokio::task::spawn_blocking(move || crate::demo::load(&c))
+            tokio::task::spawn_blocking(move || c.demo_start())
                 .await
-                .map_err(|_| AppError::user("No se pudo preparar la clase de ejemplo."))??;
-            ok(r)
+                .map_err(|_| AppError::user("No se pudo abrir la demostración."))??;
+            ok(crate::demo::DemoStatus { active: true })
+        }
+        "demo.stop" => {
+            let c = core.clone();
+            tokio::task::spawn_blocking(move || c.demo_stop())
+                .await
+                .map_err(|_| AppError::user("No se pudo cerrar la demostración."))??;
+            ok(crate::demo::DemoStatus { active: false })
         }
 
         // ---------- Módulos ----------
@@ -334,7 +353,7 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let x: A = args(a)?;
             ok(crate::slides::insert(&core.db(), &x.title, None, &x.deck)?)
         }
-        "resources.checkMissing" => ok(crate::library::check_missing(&core.db(), &core.paths.library_dir)?),
+        "resources.checkMissing" => ok(crate::library::check_missing(&core.db(), &core.paths().library_dir)?),
 
         // ---------- Preguntas ----------
         "questions.list" => {
@@ -515,6 +534,7 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             ok(misc::update_settings(&core.db(), &x.patch)?)
         }
         "settings.setGeminiKey" => {
+            not_in_demo(core, "la clave de Gemini")?;
             #[derive(Deserialize)]
             struct A {
                 key: String,
@@ -534,6 +554,7 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             ok(s)
         }
         "settings.clearGeminiKey" => {
+            not_in_demo(core, "la clave de Gemini")?;
             core.secrets.delete(crate::ai::GEMINI_SECRET);
             let db = core.db();
             let mut s = misc::load_settings(&db)?;
@@ -556,13 +577,14 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
         "trash.empty" => {
             let files = misc::purge(&mut core.db(), -1)?;
             for rel in &files {
-                crate::library::remove_file(&core.paths.library_dir, rel);
+                crate::library::remove_file(&core.paths().library_dir, rel);
             }
             ok(files.len())
         }
 
         // ---------- Copias de seguridad ----------
         "backup.create" => {
+            not_in_demo(core, "las copias de seguridad")?;
             let x: PathArg = args(a)?;
             let path = PathBuf::from(&x.path);
             if path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()) != Some("zip".into()) {
@@ -575,10 +597,12 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             ok(m)
         }
         "backup.inspect" => {
+            not_in_demo(core, "las copias de seguridad")?;
             let x: PathArg = args(a)?;
             ok(crate::backup::inspect(&PathBuf::from(x.path))?)
         }
         "backup.restore" => {
+            not_in_demo(core, "las copias de seguridad")?;
             let x: PathArg = args(a)?;
             let c = core.clone();
             let m = tokio::task::spawn_blocking(move || crate::backup::restore(&c, &PathBuf::from(x.path)))
@@ -847,10 +871,10 @@ pub fn import_files(core: &Core, paths: &[String], module_id: Option<&str>) -> V
                     converted_with = used.map(String::from);
                     return Ok((r, existed));
                 }
-                let copied = crate::library::copy_into_library(&path, &core.paths.library_dir, &ft)?;
+                let copied = crate::library::copy_into_library(&path, &core.paths().library_dir, &ft)?;
                 let db = core.db();
                 if let Some(existing) = resources::find_by_sha(&db, &copied.sha256)? {
-                    crate::library::remove_file(&core.paths.library_dir, &copied.rel_path);
+                    crate::library::remove_file(&core.paths().library_dir, &copied.rel_path);
                     return Ok((existing, true));
                 }
                 let r = resources::insert_file_resource(
@@ -897,7 +921,7 @@ fn import_presentation(
     if let Some(existing) = resources::find_by_sha(&core.db(), &sha)? {
         return Ok((existing, true, None));
     }
-    let work = std::path::absolute(core.paths.data_dir.join("convirtiendo").join(crate::util::new_id()))?;
+    let work = std::path::absolute(core.paths().data_dir.join("convirtiendo").join(crate::util::new_id()))?;
     std::fs::create_dir_all(&work)?;
     let result = (|| -> AppResult<(Resource, bool, Option<&'static str>)> {
         // Se trabaja sobre una copia con nombre simple: el original nunca se toca.
@@ -906,7 +930,7 @@ fn import_presentation(
         let converters = core.converters(false);
         let (pdf, used) = crate::convert::convert_to_pdf(&converters, &input, &work)?;
         let pdf_type = crate::library::classify(&pdf)?;
-        let copied = crate::library::copy_into_library(&pdf, &core.paths.library_dir, &pdf_type)?;
+        let copied = crate::library::copy_into_library(&pdf, &core.paths().library_dir, &pdf_type)?;
         let r = resources::insert_file_resource(
             &core.db(),
             &resources::NewFileResource {
@@ -934,7 +958,7 @@ pub fn serve_resource(core: &Core, id: &str, range: Option<&str>) -> crate::libr
             _ => return crate::library::FileResponse::error(404),
         }
     };
-    match crate::library::resolve(&core.paths.library_dir, &rel) {
+    match crate::library::resolve(&core.paths().library_dir, &rel) {
         Ok(p) => crate::library::serve(&p, &rel, range),
         Err(_) => crate::library::FileResponse::error(403),
     }

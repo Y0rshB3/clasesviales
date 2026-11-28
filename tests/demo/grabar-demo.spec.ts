@@ -1,4 +1,4 @@
-// Graba la demostración completa de Aula Digital con la clase de ejemplo:
+// Graba la demostración completa de Aula Digital (modo demostración):
 // Mi pantalla (profesor), Pantalla de alumnos (proyector) y dos celulares.
 // Al final, scripts/compose-demo-video.mjs arma un solo video con subtítulos.
 //
@@ -52,7 +52,7 @@ const phoneIdle = (name: string) => `<!doctype html><html lang="es"><head><meta 
 
 type Caption = { t: number; title: string; sub: string }
 
-test('Demostración de Aula Digital con la clase de ejemplo', async ({ browser }) => {
+test('Demostración de Aula Digital', async ({ browser }) => {
   rmSync(OUT, { recursive: true, force: true })
   mkdirSync(OUT, { recursive: true })
   const captions: Caption[] = []
@@ -106,13 +106,16 @@ test('Demostración de Aula Digital con la clase de ejemplo', async ({ browser }
   await teacher.mouse.move(700, 450)
   await pause(1200)
 
-  // 1. Bienvenida → clase de ejemplo.
+  // 1. Bienvenida → demostración.
   say('Aula Digital del Profesor', 'Prepare y dicte sus clases teóricas desde un solo lugar, sin Internet.')
   await pause(3500)
-  say('Un botón abre una clase de ejemplo ya armada', 'Ideal para probar la aplicación antes de preparar las propias.')
+  say('La demostración trae todo listo para probar', 'Clases, preguntas y resultados de ejemplo. Al salir, se borra sola.')
   await click(teacher, teacher.getByTestId('welcome-demo'))
+  await expect(teacher.getByTestId('demo-banner')).toBeVisible()
+  await pause(3000)
+  await click(teacher, teacher.getByTestId('continue-card').getByRole('button', { name: 'Preparar' }))
   await expect(teacher.getByTestId('class-editor')).toBeVisible()
-  await pause(2200)
+  await pause(1200)
 
   // 2. Editor.
   say('La clase se divide en partes con sus minutos', 'Diapositivas, PDF, video y preguntas. La barra muestra si el tiempo cuadra.')
@@ -225,6 +228,15 @@ test('Demostración de Aula Digital con la clase de ejemplo', async ({ browser }
   await expect(teacher.getByTestId('sessions')).toBeVisible()
   await teacher.mouse.move(900, 500, { steps: 15 })
   await pause(4500)
+
+  // 13. Salir de la demostración: se borra todo.
+  say('Al salir de la demostración, todo se borra', 'La aplicación queda limpia, lista para las clases del profesor.')
+  await click(teacher, teacher.getByTestId('demo-exit'))
+  await pause(2200)
+  await click(teacher, teacher.getByTestId('demo-confirm-exit'))
+  await expect(teacher.getByTestId('welcome')).toBeVisible()
+  await teacher.mouse.move(700, 600, { steps: 15 })
+  await pause(3500)
   say('Aula Digital del Profesor', 'Todo en español · Funciona sin Internet · Para Windows')
   await pause(3500)
   const end = now()

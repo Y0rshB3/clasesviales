@@ -16,6 +16,8 @@ export const t = {
     assistant: 'Asistente IA',
     settings: 'Ajustes',
     help: 'Ayuda',
+    demo: 'Demostración',
+    demoExit: 'Salir de la demostración',
   },
   myScreen: 'Mi pantalla',
   studentScreen: 'Pantalla de alumnos',

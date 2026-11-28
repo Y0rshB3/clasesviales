@@ -254,6 +254,10 @@ pub fn run() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             if let Some(core) = app.try_state::<Core>() {
+                // Si se cierra durante la demostración, se borra y la copia automática es la de los datos del profesor.
+                if let Err(e) = core.demo_stop() {
+                    eprintln!("[aula] no se pudo cerrar la demostración: {e}");
+                }
                 core.live_stop();
                 if let Err(e) = aula_core::backup::auto_backup(&core) {
                     eprintln!("[aula] copia automática fallida: {e}");

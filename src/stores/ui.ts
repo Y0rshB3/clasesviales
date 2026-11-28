@@ -15,6 +15,12 @@ let nextId = 1
 export const useUi = defineStore('ui', () => {
   const toasts = ref<Toast[]>([])
   const settings = ref<Settings | null>(null)
+  /** La aplicación está mostrando la demostración (no los datos del profesor). */
+  const demoActive = ref(false)
+  /** Diálogo de la demostración abierto: para entrar o para salir. */
+  const demoDialog = ref<'start' | 'stop' | null>(null)
+  /** Cambia al entrar o salir de la demostración: las pantallas se vuelven a cargar. */
+  const dataVersion = ref(0)
 
   function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], ms = 5000): number {
     const id = nextId++
@@ -52,6 +58,10 @@ export const useUi = defineStore('ui', () => {
     applyTheme(settings.value.theme)
     return settings.value
   }
+  async function loadDemo() {
+    demoActive.value = (await api.demo.status()).active
+    return demoActive.value
+  }
   async function updateSettings(patch: Partial<Settings>) {
     const s = await api.settings.update(patch)
     settings.value = s
@@ -59,5 +69,5 @@ export const useUi = defineStore('ui', () => {
     return s
   }
 
-  return { toasts, settings, toast, dismiss, error, attempt, loadSettings, updateSettings, applyTheme }
+  return { toasts, settings, demoActive, demoDialog, dataVersion, toast, dismiss, error, attempt, loadSettings, loadDemo, updateSettings, applyTheme }
 })
