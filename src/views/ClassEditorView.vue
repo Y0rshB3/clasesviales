@@ -34,6 +34,7 @@ import SyncedInput from '@/components/SyncedInput.vue'
 import ContentPicker from '@/components/ContentPicker.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 import DurationPicker from '@/components/DurationPicker.vue'
+import { linkVideoLabel, linkVideoProvider } from '@/lib/onlineVideo'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -127,7 +128,10 @@ function itemMeta(it: BlockItem): string {
   if (it.resource?.kind === 'pdf') return it.resource.pageCount ? `${it.resource.pageCount} páginas` : 'Presentación'
   if (it.resource?.kind === 'video') return it.resource.durationS ? `Video · ${formatDuration(it.resource.durationS)}` : 'Video'
   if (it.resource?.kind === 'image') return 'Imagen'
-  if (it.resource?.kind === 'link') return 'Enlace en línea · necesita Internet'
+  if (it.resource?.kind === 'link') {
+    const v = linkVideoProvider(it.resource.url)
+    return v ? `${linkVideoLabel[v]} · se ve dentro de la app · necesita Internet` : 'Enlace en línea · necesita Internet'
+  }
   if (it.resource?.kind === 'slides') return `${it.resource.pageCount ?? 0} diapositivas`
   if (it.question) {
     const c = it.question.options.findIndex((o) => o.isCorrect)

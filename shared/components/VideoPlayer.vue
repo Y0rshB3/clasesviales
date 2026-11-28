@@ -4,7 +4,9 @@ import { platform } from '../platform'
 import type { VideoStatus } from '../types'
 
 const props = defineProps<{
-  resourceId: string
+  resourceId?: string
+  /** Dirección de un video en Internet (en lugar de uno de la biblioteca). */
+  src?: string
   playing: boolean
   positionS: number
   atMs: number
@@ -63,7 +65,7 @@ function report(force = false) {
   })
 }
 
-watch(() => [props.resourceId, props.playing, props.positionS, props.atMs, props.volume, props.muted], sync)
+watch(() => [props.resourceId, props.src, props.playing, props.positionS, props.atMs, props.volume, props.muted], sync)
 onMounted(sync)
 onBeforeUnmount(() => video.value?.pause())
 </script>
@@ -74,7 +76,7 @@ onBeforeUnmount(() => video.value?.pause())
       v-show="!error"
       ref="video"
       class="video-el"
-      :src="platform.resourceUrl(resourceId)"
+      :src="src ?? platform.resourceUrl(resourceId ?? '')"
       preload="auto"
       playsinline
       @loadedmetadata="sync(); report(true)"

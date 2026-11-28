@@ -7,6 +7,7 @@ import { formatBytes, formatDate, formatDuration } from '@shared/format'
 import { platform } from '@shared/platform'
 import AudienceStage from '@shared/components/AudienceStage.vue'
 import { api } from '@/services/api'
+import { linkVideoLabel, linkVideoProvider } from '@/lib/onlineVideo'
 import { useUi } from '@/stores/ui'
 import { useImport } from '@/composables/useImport'
 import { useDropTarget } from '@/composables/useDrop'
@@ -141,7 +142,8 @@ function previewView(p: { r: Resource; page: number }) {
         <div class="row" style="gap: 6px">
           <span v-if="r.status === 'missing'" class="badge badge-danger">Falta el archivo</span>
           <span v-else-if="r.status === 'unplayable'" class="badge badge-danger">No se puede reproducir</span>
-          <span v-else-if="r.kind === 'link'" class="badge badge-warn">Necesita Internet</span>
+          <span v-else-if="r.kind === 'link' && linkVideoProvider(r.url)" class="badge badge-blue">{{ linkVideoLabel[linkVideoProvider(r.url)!] }} · se ve en la app</span>
+          <span v-if="r.kind === 'link'" class="badge badge-warn">Necesita Internet</span>
           <span v-else class="badge badge-ok">Sin conexión ✓</span>
           <span class="badge">{{ r.usageCount ? `En ${r.usageCount} clases` : 'Sin usar' }}</span>
         </div>
@@ -157,10 +159,14 @@ function previewView(p: { r: Resource; page: number }) {
 
     <Modal v-if="linkDialog" title="Agregar enlace en línea" @close="linkDialog = null">
       <p class="small muted">
-        Para videos de YouTube, Facebook u otras páginas. Necesitan Internet durante la clase y se abren en el navegador. Si tiene permiso
-        para guardar el video, es mejor descargarlo y agregarlo como archivo MP4.
+        Los videos de <strong>YouTube</strong> y <strong>Vimeo</strong> (y los enlaces a archivos .mp4 o .webm) se ven dentro de Aula Digital, en el
+        proyector, y se controlan desde Mi pantalla. Otras páginas se abren en el navegador. Todos necesitan Internet durante la clase; si
+        tiene permiso para guardar el video, es más seguro descargarlo y agregarlo como archivo MP4.
       </p>
-      <label class="field"><span>Dirección (https://…)</span><input v-model="linkDialog.url" class="input" placeholder="https://" /></label>
+      <label class="field"><span>Dirección (https://…)</span><input v-model="linkDialog.url" class="input" placeholder="https://www.youtube.com/watch?v=…" data-testid="link-url" /></label>
+      <p v-if="linkVideoProvider(linkDialog.url)" class="notice notice-ok small" data-testid="link-is-video">
+        {{ linkVideoLabel[linkVideoProvider(linkDialog.url)!] }}: se verá dentro de la aplicación.
+      </p>
       <label class="field"><span>Nombre</span><input v-model="linkDialog.title" class="input" placeholder="Ej.: Video sobre glorietas" /></label>
       <template #footer>
         <button class="btn" @click="linkDialog = null">Cancelar</button>

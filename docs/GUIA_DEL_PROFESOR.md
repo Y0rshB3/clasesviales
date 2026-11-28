@@ -49,6 +49,9 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 
 - ¿Tiene un PowerPoint? Arrástrelo tal cual: se convierte solo (ver la sección siguiente).
 - Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).
+- **Videos de YouTube o Vimeo:** en Materiales → **Agregar enlace**, pegue la dirección del video. En clase se ve **dentro de Aula Digital**, en el proyector, y se controla desde Mi pantalla con **Reproducir**, **Pausar**, **±10 s** y el volumen, como un video propio. Si el enlace dice dónde empezar (por ejemplo, `?t=90`), empieza ahí. Necesita Internet; si algo falla, el botón **Navegador** lo abre aparte.
+
+  ![Enlace de video](capturas/50-enlace-video.jpg)
 - **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
 
 ---

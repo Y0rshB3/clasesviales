@@ -85,8 +85,9 @@ const VIEW_IDS: Record<string, string> = {
  * navegación no llegó (porque el enrutador aún estaba ocupado), lo intenta de nuevo.
  */
 export async function goTo(page: Page, path: string, opts: { reload?: boolean } = {}) {
-  const first = path.replace(/^\//, '').split(/[/?#]/)[0]
-  const id = VIEW_IDS[first]
+  const parts = path.replace(/^\//, '').split(/[?#]/)[0].split('/')
+  // «/clases/<id>» es el editor de una clase; el resto, la pantalla de su primera parte.
+  const id = parts[0] === 'clases' && parts[1] ? 'class-editor' : VIEW_IDS[parts[0]]
   await expect(async () => {
     await page.goto(`/#${path}`)
     if (opts.reload) await page.reload()

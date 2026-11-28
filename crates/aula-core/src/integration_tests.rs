@@ -706,3 +706,37 @@ async fn law_articles_from_official_page_pdf_and_ai_summary() {
     let a = call(&core, "legal.setSummary", json!({"id": art_id, "summary": "  ", "status": "approved"})).await;
     assert_eq!(a["summaryStatus"], "none");
 }
+
+#[tokio::test]
+async fn video_links_play_inside_the_app() {
+    let (_dir, core, rec) = setup();
+    let yt = call(&core, "resources.addLink", json!({"title": "Video de YouTube", "url": "https://youtu.be/dQw4w9WgXcQ?t=90"})).await;
+    let page = call(&core, "resources.addLink", json!({"title": "Página", "url": "https://ejemplo.org/normas"})).await;
+    let class = call(&core, "classes.create", json!({"title": "Videos", "templateId": "builtin:empty"})).await;
+    let block = class["blocks"][0]["id"].clone();
+    call(&core, "items.add", json!({"blockId": block, "itemType": "resource", "refId": yt["id"]})).await;
+    call(&core, "items.add", json!({"blockId": block, "itemType": "resource", "refId": page["id"]})).await;
+
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    let st = &v["audience"]["stage"];
+    assert_eq!(st["type"], "online_video", "un enlace de YouTube se proyecta dentro de la app: {st}");
+    assert_eq!(st["provider"], "youtube");
+    assert!(st["embedUrl"].as_str().unwrap().starts_with("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"));
+    assert_eq!(st["positionS"], 90.0, "empieza en ?t=90");
+    assert_eq!(st["playing"], false, "espera a que el profesor pulse Reproducir");
+    // Se controla desde Mi pantalla como un video de la biblioteca.
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["playing"], true);
+    call(&core, "classroom.video", json!({"action": "seek_by", "value": 10})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert!(v["audience"]["stage"]["positionS"].as_f64().unwrap() >= 100.0);
+    // Un enlace que no es un video sigue abriéndose en el navegador.
+    call(&core, "classroom.next", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "link");
+    assert!(rec.audience.lock().unwrap().iter().any(|s| s.contains("online_video")));
+    call(&core, "classroom.end", json!({})).await;
+}

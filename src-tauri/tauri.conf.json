@@ -30,13 +30,13 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' data: blob: aula: http://aula.localhost",
-        "media-src": "'self' aula: http://aula.localhost",
+        "img-src": "'self' data: blob: aula: http://aula.localhost https://i.ytimg.com",
+        "media-src": "'self' aula: http://aula.localhost https: http:",
         "connect-src": "'self' ipc: http://ipc.localhost aula: http://aula.localhost",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:",
         "object-src": "'none'",
-        "frame-src": "'none'"
+        "frame-src": "https://www.youtube-nocookie.com https://player.vimeo.com"
       },
       "capabilities": [
         "main-capability",

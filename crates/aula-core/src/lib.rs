@@ -16,6 +16,7 @@ pub mod lawtext;
 pub mod library;
 pub mod live;
 pub mod models;
+pub mod online_video;
 pub mod platform;
 pub mod repo;
 pub mod slides;

@@ -95,6 +95,18 @@ pub enum AudienceStage {
     Link {
         title: String,
     },
+    /// Video en línea (YouTube, Vimeo o un archivo en Internet), incrustado.
+    OnlineVideo {
+        title: String,
+        provider: crate::online_video::VideoProvider,
+        embed_url: String,
+        thumbnail_url: Option<String>,
+        playing: bool,
+        position_s: f64,
+        #[ts(type = "number")]
+        at_ms: i64,
+        volume: f64,
+    },
     /// Diapositiva creada en Aula Digital (sin notas del profesor).
     Slide {
         index: i32,
@@ -338,6 +350,16 @@ impl ActiveSession {
         }
         self.stop_index = index.min(count - 1);
         self.video = VideoState::new();
+        // Un enlace de video con «?t=90» empieza en ese segundo.
+        let start = self
+            .current_item()
+            .and_then(|i| i.resource.as_ref())
+            .filter(|r| r.kind == ResourceKind::Link)
+            .and_then(|r| r.url.as_deref())
+            .and_then(crate::online_video::detect)
+            .map(|v| v.start_s)
+            .unwrap_or(0.0);
+        self.video.position_s = start;
         self.local_phase = AudiencePhase::Asking;
         self.page = match self.page_range() {
             Some((_, to)) if from_end && to != i32::MAX => to,
@@ -476,7 +498,19 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
                 at_ms: s.video.at_ms,
                 volume: s.video.volume,
             },
-            ResourceKind::Link => AudienceStage::Link { title: r.title.clone() },
+            ResourceKind::Link => match r.url.as_deref().and_then(crate::online_video::detect) {
+                Some(v) => AudienceStage::OnlineVideo {
+                    title: r.title.clone(),
+                    provider: v.provider,
+                    embed_url: v.embed_url,
+                    thumbnail_url: v.thumbnail_url,
+                    playing: s.video.playing,
+                    position_s: s.video.position_s,
+                    at_ms: s.video.at_ms,
+                    volume: s.video.volume,
+                },
+                None => AudienceStage::Link { title: r.title.clone() },
+            },
             ResourceKind::Slides => match s.current_slide() {
                 Some((deck, i)) => AudienceStage::Slide {
                     index: i as i32 + 1,
