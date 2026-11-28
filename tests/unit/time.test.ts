@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computePace, formatClock, formatMinutes, paceLabel } from '../../shared/time'
+import { classMinutes, computePace, formatClock, formatMinutes, paceLabel, toHoursMinutes } from '../../shared/time'
 
 const base = { startedAt: 0, targetMinutes: 90, plannedMinutes: [10, 25, 10, 5, 20, 15, 5], showing: true }
 const min = (m: number) => m * 60_000
@@ -44,5 +44,20 @@ describe('reloj de clase', () => {
     const p = computePace({ ...base, now: min(95), currentBlock: 0, showing: false })
     expect(p.status).toBe('not_started')
     expect(p.warning).toBeNull()
+  })
+})
+
+describe('duración de la clase', () => {
+  it('pasa de minutos a horas y minutos, y vuelve', () => {
+    expect(toHoursMinutes(105)).toEqual({ h: 1, m: 45 })
+    expect(toHoursMinutes(45)).toEqual({ h: 0, m: 45 })
+    expect(classMinutes(1, 45)).toBe(105)
+    expect(classMinutes(2, 0)).toBe(120)
+  })
+
+  it('respeta el mínimo y el máximo', () => {
+    expect(classMinutes(0, 5)).toBe(10)
+    expect(classMinutes(0, 0)).toBe(10)
+    expect(classMinutes(9, 0)).toBe(6 * 60 + 55)
   })
 })

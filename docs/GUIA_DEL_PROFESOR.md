@@ -32,7 +32,10 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 ## 2. Preparar una clase (5 minutos)
 
 1. En **Inicio** o en **Mis clases**, pulse **Nueva clase**.
-2. Escriba el nombre, elija el módulo y la duración (**1 h**, **1 h 15 min** o **1 h 30 min**) y una plantilla.
+2. Escriba el nombre, elija el módulo, la duración y una plantilla. La duración puede ser **1 h**, **1 h 30 min**, **2 h** u **Otra duración**: elija las horas y los minutos (por ejemplo, 1 h 45 min o 45 min). También se puede cambiar después, en el editor de la clase.
+
+   ![Otra duración](capturas/42-duracion-otra.jpg)
+
 3. La clase queda dividida en partes con minutos sugeridos (repaso, tema, video, pausa, preguntas y cierre). Cámbielos con **−** y **+**.
 4. En cada parte:
    - **Material**: agregue un PDF, un video MP4 o una imagen. También puede **arrastrarlos** desde el Explorador de Windows.
@@ -46,7 +49,30 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 
 - ¿Tiene un PowerPoint? Arrástrelo tal cual: se convierte solo (ver la sección siguiente).
 - Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).
+- **Videos de YouTube o Vimeo:** en Materiales → **Agregar enlace**, pegue la dirección del video. En clase se ve **dentro de Aula Digital**, en el proyector, y se controla desde Mi pantalla con **Reproducir**, **Pausar**, **±10 s** y el volumen, como un video propio. Si el enlace dice dónde empezar (por ejemplo, `?t=90`), empieza ahí. Necesita Internet; si algo falla, el botón **Navegador** lo abre aparte.
+
+  ![Enlace de video](capturas/50-enlace-video.jpg)
+- **¿Se equivocó de enlace?** En Materiales, pulse el **lápiz** del enlace: puede cambiar el **nombre** y también la **dirección**. Las clases que lo usan toman el enlace corregido solas, sin volver a armarlas.
+
+  ![Editar enlace](capturas/53-editar-enlace.jpg)
 - **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
+
+### Ordenar los materiales por tema
+
+Cuando tenga muchos materiales, póngales **temas** (por ejemplo, «Señales», «Técnica 1» o «Prioridad de paso») para encontrarlos rápido:
+
+1. En **Materiales**, pulse **Poner tema** debajo del material.
+2. Escriba el tema y pulse **Enter**. Puede poner varios (hasta 12). Debajo aparecen los temas que ya usa: tóquelos para no escribirlos de nuevo.
+3. Pulse **Guardar**.
+
+![Temas de un material](capturas/51-temas-de-un-material.jpg)
+
+- Arriba de la lista aparecen todos sus temas con cuántos materiales tiene cada uno. Toque uno para ver **solo esos materiales**; **Todos los temas** vuelve a mostrar todo. También puede tocar el tema de una tarjeta.
+- Con un tema elegido, **lo que agregue** (archivos, enlaces o diapositivas) **queda en ese tema** sin hacer nada más.
+- El buscador también encuentra por tema, sin importar mayúsculas ni tildes: «tecnica» encuentra «Técnica 1».
+- Al armar una clase, en **Material** también puede elegir el tema para ver solo esos materiales.
+
+![Materiales por tema](capturas/52-materiales-por-tema.jpg)
 
 ---
 
@@ -109,9 +135,37 @@ Pulse **Plantilla Excel**, complétela, guárdela como CSV y use **Importar Exce
 
 ## 4. Normativa
 
-En **Normativa** cargue las normas y artículos copiándolos de la **fuente oficial**. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta.
+En **Normativa** se guardan las normas y los artículos que respaldan sus preguntas. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta, o como una parte más de la clase.
 
 ![Normativa](capturas/05-normativa.jpg)
+
+### Traer artículos (sin copiarlos uno por uno)
+
+Pulse **Traer artículos** y elija de dónde:
+
+- **Desde Internet:**
+  1. Escriba qué norma busca y pulse **Buscar en Internet**. Se abre el navegador.
+  2. Entre a la página **oficial** (gaceta o registro oficial, congreso o ministerio) y copie su dirección o la de su PDF.
+  3. Péguela en Aula Digital y pulse **Traer**.
+- **Desde un PDF:** elija el PDF oficial que descargó. No necesita Internet, y el PDF también queda en Materiales.
+- **Pegar texto:** pegue el texto copiado de la fuente oficial (puede ser la norma completa).
+
+Aula Digital separa el texto en artículos. Use la búsqueda (por ejemplo, «peatón» o «45»), marque los que quiere y pulse **Guardar**. Con **Recortar** puede quedarse solo con una parte del texto.
+
+![Traer artículos](capturas/43-traer-articulos.jpg)
+
+> Todo lo que se trae así queda **«Pendiente de validación»** hasta que usted lo compare con el texto oficial vigente. Transiteca y otros servicios de suscripción no se pueden copiar: use siempre la fuente oficial.
+
+### Resumir en palabras simples
+
+En cada artículo, **Resumir** abre el texto oficial y un espacio para el resumen. Puede escribirlo usted o pulsar **Pedir un resumen a la IA**:
+
+- **Ollama** es gratis y funciona en este equipo.
+- **Gemini** tiene un plan gratuito y funciona en línea.
+
+El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Revisé el resumen»**: solo entonces el proyector lo muestra en grande, con el texto oficial más pequeño debajo. El texto oficial nunca se modifica.
+
+![Resumen en el proyector](capturas/45-alumnos-resumen.jpg)
 
 ---
 
@@ -192,12 +246,48 @@ Además, al cerrar la aplicación se guarda una copia automática. Lo que elimin
 
 En **Ajustes → Asistente IA** puede elegir:
 
-- **Local (Ollama)**: funciona en el mismo computador y sus documentos no salen de él. Requiere instalar Ollama y un modelo.
-- **En línea (Gemini)**: necesita su propia clave e Internet. Antes de cada envío se muestra qué datos salen del equipo.
+- **Local (Ollama)**: es gratis, funciona en el mismo computador y sus documentos no salen de él. Requiere instalar Ollama y un modelo.
+- **En línea (Gemini)**: tiene un nivel gratuito y necesita su propia clave e Internet. Antes de cada envío se muestra qué datos salen del equipo.
 
-El asistente propone preguntas, planes de clase, ejemplos y mejoras. Todo queda como **borrador** que usted revisa y aprueba: **no es una fuente legal**.
+Al elegir cualquiera de las dos, Ajustes muestra los pasos para dejarla lista.
 
-![Asistente IA](capturas/30-asistente-ia.jpg)
+**Gemini: cómo conseguir la clave gratis (2 minutos)**
+1. Pulse **Abrir Google AI Studio**. Se abre el navegador.
+2. Entre con su cuenta de Google (la misma de Gmail).
+3. Pulse **Crear clave de API** (en inglés: «Create API key»). Si le pregunta por un proyecto, acepte el que le propone.
+4. Copie la clave: es una línea larga de letras y números, que suele empezar con «AIza».
+5. Péguela en Ajustes y pulse **Guardar clave**. Aula Digital la prueba y elige el modelo sola: si todo está bien, dice «¡Listo!».
+
+La clave se guarda en el Administrador de credenciales de Windows. No la comparta con nadie.
+
+![Clave de Gemini](capturas/47-clave-gemini.jpg)
+
+**Ollama: cómo instalarla (una sola vez)**
+1. Pulse **Descargar Ollama** e instálelo como cualquier programa.
+2. Abra el **Símbolo del sistema** (busque «cmd» en el menú Inicio), pegue el comando que muestra Ajustes (`ollama pull llama3.2:3b`) y pulse Enter. Descarga un modelo pequeño, de unos 2 GB.
+3. Vuelva a Ajustes y pulse **Probar conexión**. El modelo se elige solo.
+
+### Cómo se usa: «¿Qué quiere hacer?»
+
+El **Asistente IA** empieza preguntando qué necesita, y después lo lleva paso a paso:
+
+- **Armar una clase completa:**
+  1. Escriba el tema y elija cuánto dura. La IA propone **el plan**: las partes con sus minutos.
+  2. Pulse **Crear la clase y seguir**. La IA propone **las diapositivas**, que se agregan a la parte del tema.
+  3. Después propone **las preguntas para el celular**, que se agregan a la parte de preguntas.
+  4. Al final ve «¡Su clase está armada!» y puede abrirla para revisarla.
+
+  Puede **saltar** las diapositivas o las preguntas.
+- **Hacer diapositivas** o **Preparar preguntas para el celular:** primero le pregunta **para qué es**: la próxima clase, otra de sus clases o solo un tema. Si es para una clase, se agregan directamente en la parte que usted elija.
+- **Buscar y guardar artículos o leyes:** lo lleva a **Normativa → Traer artículos** con lo que escribió. La IA no busca leyes por su cuenta, porque podría inventarlas.
+- **Mejorar una presentación:** elija un PDF, un PowerPoint o sus diapositivas, y le sugiere mejoras.
+- **Explicar un artículo con ejemplos** e **Ideas para la clase** (ejemplos prácticos u objetivos).
+
+![Asistente IA](capturas/48-asistente-inicio.jpg)
+
+![Clase armada paso a paso](capturas/49-asistente-clase-lista.jpg)
+
+Todo lo que propone queda como **borrador** que usted revisa y aprueba: **no es una fuente legal**. Las preguntas se guardan en borrador hasta que usted las aprueba.
 
 ---
 

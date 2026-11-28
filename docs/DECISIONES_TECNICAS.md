@@ -157,3 +157,35 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - La interfaz vuelve a cargar todas las pantallas al entrar o salir (`ui.dataVersion` como `key` del `RouterView`).
   - El video (`npm run demo:video`) se graba con Playwright y se compone con ffmpeg. Para grabarlo en un equipo sin WiFi, el puente de pruebas acepta `--wifi-simulado`; la aplicación de escritorio no tiene esa opción.
 - **Consecuencias:** los datos del profesor nunca se leen ni se modifican durante la demostración, y salir es borrar una carpeta. El instalador crece unos 220 KB.
+
+## ADR-18 — Normativa: traer artículos desde la fuente oficial, sin copiar servicios de suscripción
+
+- **Estado:** Aceptada
+- **Contexto:** Copiar artículo por artículo es lento. El profesor quiere buscar la norma, elegir los artículos y tener versiones resumidas, como en Transiteca. El documento original prohíbe dos cosas: copiar de Transiteca u otros servicios protegidos, e inventar legislación.
+- **Decisión:**
+  - **El texto viene siempre de la fuente oficial que elige el profesor.** Hay tres caminos:
+    - La dirección de la página o del PDF oficial: se descarga solo cuando él lo pide, con un límite de 25 MB.
+    - Un PDF local: su texto se lee con pdf.js en la interfaz.
+    - Texto pegado.
+  - «Buscar en Internet» solo abre el navegador con la búsqueda; la aplicación no recorre sitios.
+  - Las direcciones de **Transiteca** se rechazan con una explicación.
+  - `lawtext::split_articles` separa los artículos sin dependencias nuevas: encabezados con mayúscula seguidos de un signo, capítulos como categoría y, si el índice repite un número, se queda el texto más largo.
+  - Todo lo traído se guarda **«Pendiente de validación»**, aunque se pida otra cosa.
+  - **Resumen (migración v3):** `legal_articles.summary` y `summary_status` (none/draft/approved).
+    - La IA propone un borrador (`summarize_article`, basado solo en el texto del artículo).
+    - Solo un resumen que el profesor marcó como revisado viaja al proyector (`AudienceStage::Article.summary`).
+    - El texto oficial no se modifica.
+- **Consecuencias:** la IA nunca es la fuente del texto legal, solo resume lo que el profesor trajo. La separación depende del formato de la norma. Si no encuentra artículos, se puede pegar el texto o recortarlo a mano.
+
+
+## ADR-19 — Temas de los materiales en una tabla aparte, comparados sin tildes
+
+- **Estado:** Aceptada
+- **Contexto:** con muchos materiales, el profesor necesita agruparlos por tema («Señales», «Técnica 1») para encontrarlos rápido en Materiales y al armar una clase. Escribirá el mismo tema de formas distintas («SEÑALES», «tecnica 1»).
+- **Decisión:**
+  - **Migración v4:** tabla `resource_tags (resource_id, tag, tag_key)`, con `ON DELETE CASCADE` y un índice por `tag_key`. Un material tiene hasta 12 temas de hasta 40 caracteres.
+  - `tag_key` se calcula en Rust: minúsculas y vocales sin tilde, conservando la Ñ. No se usa `COLLATE NOCASE` porque SQLite solo ignora mayúsculas en letras sin tilde («SEÑALES» ≠ «Señales»).
+  - Si un tema ya existe con otra escritura, se reusa la que ya tiene (`resources.setTags`). La interfaz aplica la misma regla (`src/lib/tags.ts`) para sugerir y para no repetir.
+  - `resources.list` acepta `tag` y su búsqueda también encuentra por tema. `resources.tags` devuelve cada tema con la cantidad de materiales, sin contar los de la papelera.
+  - Con un tema elegido en Materiales, lo que se agrega queda en ese tema.
+- **Consecuencias:** no hay que crear ni administrar los temas aparte: existen mientras algún material los use. Renombrar un tema en todos los materiales a la vez queda para más adelante.

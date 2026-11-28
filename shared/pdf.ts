@@ -70,3 +70,34 @@ export async function extractText(resourceId: string, from: number, to: number):
   }
   return out.join('\n')
 }
+
+/** Todo el texto del documento, respetando los saltos de línea (para separar artículos). */
+export async function extractDocumentText(resourceId: string, onProgress?: (page: number, total: number) => void): Promise<string> {
+  const doc = await loadPdf(resourceId)
+  const pages: string[] = []
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i)
+    const content = await page.getTextContent()
+    let line = ''
+    let prevEnd: number | null = null
+    const lines: string[] = []
+    for (const it of content.items) {
+      if (!('str' in it)) continue
+      // Entre dos trozos de la misma línea va un espacio solo si hay un hueco visible.
+      const x = it.transform[4]
+      const size = Math.abs(it.transform[0]) || 10
+      if (prevEnd !== null && line && !line.endsWith(' ') && !it.str.startsWith(' ') && x - prevEnd > size * 0.15) line += ' '
+      line += it.str
+      prevEnd = x + it.width
+      if (it.hasEOL) {
+        lines.push(line)
+        line = ''
+        prevEnd = null
+      }
+    }
+    if (line) lines.push(line)
+    pages.push(lines.join('\n'))
+    onProgress?.(i, doc.numPages)
+  }
+  return pages.join('\n')
+}

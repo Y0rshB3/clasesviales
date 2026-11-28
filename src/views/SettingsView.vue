@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Archive, CircleCheck, FileInput, Monitor, Moon, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
+import { Archive, CircleCheck, Copy, Download, ExternalLink, FileInput, KeyRound, Monitor, Moon, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
 import type { AiStatus, AppInfo, BackupManifest, ConverterStatus, MonitorInfo, TrashItem } from '@shared/types'
 import { formatDateTime } from '@shared/format'
 import { platform } from '@shared/platform'
@@ -10,6 +10,7 @@ import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import { fileFilters } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
+import { recommendedModel } from '@/lib/aiModels'
 
 const route = useRoute()
 const ui = useUi()
@@ -21,6 +22,22 @@ const trash = ref<TrashItem[]>([])
 const aiStatus = ref<AiStatus | null>(null)
 const converter = ref<ConverterStatus | null>(null)
 const geminiKey = ref('')
+// Guías para conseguir la IA gratis (se abren en el navegador).
+const GEMINI_KEYS_URL = 'https://aistudio.google.com/app/apikey'
+const OLLAMA_URL = 'https://ollama.com/download'
+const OLLAMA_COMMAND = 'ollama pull llama3.2:3b'
+const showKeyHelp = ref(false)
+function openLink(url: string) {
+  platform.openExternal(url).catch((e) => ui.error(e))
+}
+async function copyCommand() {
+  try {
+    await navigator.clipboard.writeText(OLLAMA_COMMAND)
+    ui.toast('Comando copiado. Péguelo en el Símbolo del sistema y pulse Enter.', 'ok')
+  } catch {
+    ui.toast(`Escriba este comando: ${OLLAMA_COMMAND}`, 'info', undefined, 9000)
+  }
+}
 const testing = ref(false)
 const restoreCandidate = ref<{ path: string; manifest: BackupManifest } | null>(null)
 const confirmEmpty = ref(false)
@@ -63,12 +80,23 @@ const update = (patch: Parameters<typeof ui.updateSettings>[0]) => ui.attempt(()
 
 async function setProvider(p: string) {
   await update({ aiProvider: p })
-  aiStatus.value = p === 'none' ? null : ((await ui.attempt(() => api.ai.status())) ?? null)
+  if (p === 'none') aiStatus.value = null
+  else await refreshAi()
 }
 async function refreshConverter() {
   converter.value = (await ui.attempt(() => api.converters.status(true))) ?? converter.value
 }
+/** Comprueba la IA. Si todavía no hay modelo elegido (o el guardado ya no existe), elige uno recomendado. */
 async function refreshAi() {
+  aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
+  const st = aiStatus.value
+  const cur = ui.settings
+  if (!st || !cur || !st.models.length) return
+  const field = st.provider === 'gemini' ? 'geminiModel' : st.provider === 'ollama' ? 'ollamaModel' : null
+  if (!field || st.models.includes(cur[field])) return
+  const pick = recommendedModel(st.provider, st.models)
+  if (!pick) return
+  await update({ [field]: pick })
   aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
 }
 async function saveKey() {
@@ -76,8 +104,9 @@ async function saveKey() {
   if (r) {
     ui.settings = r
     geminiKey.value = ''
-    ui.toast('Clave guardada en el almacén seguro de Windows.', 'ok')
     await refreshAi()
+    if (aiStatus.value?.available) ui.toast('¡Listo! Clave guardada y la IA en línea ya funciona.', 'ok', undefined, 6000)
+    else ui.toast(`Clave guardada. ${aiStatus.value?.message ?? ''}`, 'info', undefined, 8000)
   }
 }
 async function clearKey() {
@@ -225,9 +254,25 @@ async function clearAiHistory() {
 
       <template v-if="s.aiProvider === 'ollama'">
         <p class="small muted">
-          La IA local funciona en este equipo: sus documentos no salen de él. Necesita tener instalado Ollama y al menos un modelo. El
-          rendimiento depende de la memoria y el procesador del equipo. Aula Digital no descarga modelos por su cuenta.
+          La IA local es <strong>gratis</strong> y funciona en este equipo: sus documentos no salen de él. Necesita tener instalado Ollama y al
+          menos un modelo. El rendimiento depende de la memoria y el procesador del equipo. Aula Digital no descarga modelos por su cuenta.
         </p>
+        <div v-if="!aiStatus?.available" class="key-help" data-testid="ollama-help">
+          <strong class="row" style="gap: 8px"><Download :size="18" /> Cómo instalarla (una sola vez, unos 10 minutos)</strong>
+          <ol>
+            <li>Pulse <strong>Descargar Ollama</strong>. Se abre su página; descargue la versión para Windows e instálela como cualquier programa.</li>
+            <li>
+              Abra el <strong>Símbolo del sistema</strong> (busque «cmd» en el menú Inicio), pegue este comando y pulse Enter. Descarga un modelo pequeño
+              (unos 2 GB):
+              <span class="row" style="gap: 8px; margin-top: 4px">
+                <code class="mono cmd">{{ OLLAMA_COMMAND }}</code>
+                <button class="btn btn-sm" data-testid="ollama-copy" @click="copyCommand"><Copy :size="14" /> Copiar</button>
+              </span>
+            </li>
+            <li>Cuando termine, vuelva aquí y pulse <strong>Probar conexión</strong>. El modelo se elige solo.</li>
+          </ol>
+          <button class="btn" data-testid="ollama-open" @click="openLink(OLLAMA_URL)"><ExternalLink :size="16" /> Descargar Ollama</button>
+        </div>
         <label class="field">
           <span>Dirección de Ollama</span>
           <input v-model="ollamaUrl" class="input" data-testid="ollama-url" @change="update({ ollamaUrl }).then(refreshAi)" />
@@ -254,8 +299,26 @@ async function clearAiHistory() {
           <input type="checkbox" :checked="s.remoteAiConsent" @change="update({ remoteAiConsent: ($event.target as HTMLInputElement).checked }).then(refreshAi)" />
           Entiendo el aviso y quiero usar la IA en línea
         </label>
+        <div v-if="!s.geminiKeySet || showKeyHelp" class="key-help" data-testid="gemini-help">
+          <strong class="row" style="gap: 8px"><KeyRound :size="18" /> Cómo conseguir su clave gratis (2 minutos)</strong>
+          <ol>
+            <li>Pulse <strong>Abrir Google AI Studio</strong>. Se abre en el navegador.</li>
+            <li>Entre con su cuenta de Google (la misma de Gmail).</li>
+            <li>
+              Pulse <strong>Crear clave de API</strong> (en inglés: «Create API key»). Si le pregunta por un proyecto, acepte el que le propone.
+            </li>
+            <li>Copie la clave que aparece: es una línea larga de letras y números (suele empezar con «AIza»).</li>
+            <li>Vuelva aquí, péguela abajo y pulse <strong>Guardar clave</strong>. Aula Digital la prueba y elige el modelo sola: si todo está bien, dice «¡Listo!».</li>
+          </ol>
+          <p class="small muted" style="margin: 0">
+            El nivel gratuito no pide tarjeta de crédito. Si se acaba la cuota del día, la IA lo avisa y el resto de la aplicación sigue funcionando.
+            No comparta su clave con nadie.
+          </p>
+          <button class="btn" data-testid="gemini-open" @click="openLink(GEMINI_KEYS_URL)"><ExternalLink :size="16" /> Abrir Google AI Studio</button>
+        </div>
+        <button v-else class="btn btn-sm btn-ghost" style="justify-self: start" @click="showKeyHelp = true">¿Cómo conseguir otra clave?</button>
         <div class="row">
-          <input v-model="geminiKey" class="input spacer" type="password" autocomplete="off" :placeholder="s.geminiKeySet ? 'Clave guardada ✓ (escriba otra para cambiarla)' : 'Pegue su clave de Google AI Studio'" />
+          <input v-model="geminiKey" class="input spacer" type="password" autocomplete="off" :placeholder="s.geminiKeySet ? 'Clave guardada ✓ (escriba otra para cambiarla)' : 'Pegue aquí su clave de Google AI Studio'" data-testid="gemini-key" />
           <button class="btn btn-primary" :disabled="!geminiKey" @click="saveKey">Guardar clave</button>
           <button v-if="s.geminiKeySet" class="btn" @click="clearKey">Borrar clave</button>
         </div>
@@ -317,9 +380,9 @@ async function clearAiHistory() {
 
     <Modal v-if="testing" title="Probar con mi celular" @close="stopTest">
       <div v-if="cr.live" class="row" style="align-items: flex-start; gap: 20px">
-        <div style="width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px" v-html="cr.live.qrSvg" />
+        <div class="qr-box" data-testid="test-qr" v-html="cr.live.qrSvg" />
         <div class="col spacer">
-          <ol class="small" style="padding-left: 18px; margin: 0; line-height: 1.8">
+          <ol class="small" style="padding-left: 18px; margin: 0; line-height: 1.8" data-testid="test-steps">
             <li>Conecte su celular al mismo WiFi que este equipo.</li>
             <li>Escanee el código con la cámara del celular.</li>
             <li>O escriba en el navegador: <strong class="mono">{{ cr.live.url.replace('http://', '') }}</strong> (código {{ cr.live.pin }})</li>
@@ -368,3 +431,39 @@ async function clearAiHistory() {
     </Modal>
   </div>
 </template>
+
+<style scoped>
+.key-help {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  background: var(--blue-50);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.key-help ol {
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.7;
+}
+.cmd {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 10px;
+}
+.qr-box {
+  flex: 0 0 auto;
+  width: 200px;
+  height: 200px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 6px;
+  box-sizing: border-box;
+}
+.qr-box :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+</style>

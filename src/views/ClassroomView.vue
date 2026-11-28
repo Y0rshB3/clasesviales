@@ -26,6 +26,7 @@ import {
   UserX,
 } from 'lucide-vue-next'
 import AudienceStage from '@shared/components/AudienceStage.vue'
+import { linkVideoProvider } from '@/lib/onlineVideo'
 import type { MonitorInfo, VideoStatus } from '@shared/types'
 import { platform } from '@shared/platform'
 import { formatDuration, optionLabel } from '@shared/format'
@@ -116,6 +117,9 @@ function stopIndexOf(b: number, i: number | null): number {
 
 const run = (fn: () => Promise<unknown>) => ui.attempt(fn)
 
+/** Enlace de video (YouTube, Vimeo o archivo): se proyecta dentro de la app y se controla como un video. */
+const onlineVideo = computed(() => item.value?.resource?.kind === 'link' && !!linkVideoProvider(item.value.resource.url))
+
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
@@ -138,7 +142,7 @@ function onKey(e: KeyboardEvent) {
       run(() => api.classroom.blank())
       break
     case ' ':
-      if (item.value?.resource?.kind === 'video') {
+      if (item.value?.resource?.kind === 'video' || onlineVideo.value) {
         e.preventDefault()
         run(() => api.classroom.video('toggle'))
       }
@@ -308,7 +312,7 @@ const seekBar = computed(() => {
             </button>
           </template>
 
-          <template v-else-if="item?.resource?.kind === 'video'">
+          <template v-else-if="item?.resource?.kind === 'video' || onlineVideo">
             <button class="btn btn-lg" aria-label="Retroceder 10 segundos" @click="run(() => api.classroom.video('seek_by', -10))"><Rewind :size="20" /></button>
             <button class="btn btn-primary btn-lg" data-testid="video-toggle" @click="run(() => api.classroom.video('toggle'))">
               <component :is="s.video.playing ? Pause : Play" :size="22" /> {{ s.video.playing ? 'Pausar' : 'Reproducir' }}
@@ -316,11 +320,14 @@ const seekBar = computed(() => {
             <button class="btn btn-lg" aria-label="Avanzar 10 segundos" @click="run(() => api.classroom.video('seek_by', 10))"><FastForward :size="20" /></button>
             <div class="spacer col" style="gap: 4px">
               <div class="timebar-track" style="height: 10px"><div class="k-content" :style="{ width: `${seekBar}%` }" /></div>
-              <span class="subtle mono">{{ formatDuration(videoStatus?.positionS ?? 0) }} / {{ formatDuration(videoStatus?.durationS ?? item.resource.durationS) }}</span>
+              <span class="subtle mono">{{ formatDuration(videoStatus?.positionS ?? 0) }} / {{ formatDuration(videoStatus?.durationS ?? item?.resource?.durationS ?? null) }}</span>
             </div>
             <label class="row small">Volumen
               <input type="range" min="0" max="1" step="0.1" :value="s.video.volume" @change="run(() => api.classroom.video('volume', Number(($event.target as HTMLInputElement).value)))" />
             </label>
+            <button v-if="onlineVideo" class="btn btn-ghost btn-sm" title="Necesita Internet. Si no se ve, ábralo en el navegador." @click="run(() => platform.openExternal(item!.resource!.url!))">
+              <ExternalLink :size="16" /> Navegador
+            </button>
           </template>
 
           <template v-else-if="item?.resource?.kind === 'link'">

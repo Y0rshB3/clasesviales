@@ -601,3 +601,221 @@ fn leftover_demo_is_removed_when_the_app_opens() {
     assert!(!dir.path().join(crate::core::DEMO_DIR).exists(), "si se cerró durante la demostración, se borra al abrir");
     assert!(!core.demo_active());
 }
+
+#[tokio::test]
+async fn law_articles_from_official_page_pdf_and_ai_summary() {
+    use axum::http::header::CONTENT_TYPE;
+    use axum::routing::{get, post};
+    // Sitio «oficial» de prueba (texto inventado, no es normativa real) y un Ollama simulado.
+    const HTML: &str = "<html><head><title>Ley de prueba</title></head><body><nav>Inicio</nav>\
+        <h2>CAPÍTULO I</h2><h3>DE LAS SEÑALES</h3>\
+        <p>Artículo 1.- Objeto.- Esta ley de prueba regula el tránsito de ejemplo.</p>\
+        <p>Artículo 2.- Las señales de prueba se respetan siempre.</p>\
+        <p>Artículo 3.- Texto largo de prueba. Segunda oración que el profesor no quiere.</p></body></html>";
+    let app = axum::Router::new()
+        .route("/ley.html", get(|| async { ([(CONTENT_TYPE, "text/html; charset=utf-8")], HTML) }))
+        .route("/documentos/Ley%20de%20prueba.pdf", get(|| async { ([(CONTENT_TYPE, "application/pdf")], include_bytes!("../demo/lectura.pdf").to_vec()) }))
+        .route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) }))
+        .route(
+            "/api/chat",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let prompt = body.to_string();
+                assert!(prompt.contains("Las señales de prueba se respetan siempre"), "se envía el texto del artículo");
+                axum::Json(json!({"message": {"role": "assistant", "content": json!({"text": "Hay que respetar siempre las señales."}).to_string()}}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_dir, core, rec) = setup();
+
+    // Página web oficial → texto → artículos.
+    let page = call(&core, "legal.fetchUrl", json!({"url": format!("{base}/ley.html")})).await;
+    assert_eq!(page["kind"], "html");
+    assert_eq!(page["title"], "Ley de prueba");
+    assert!(!page["text"].as_str().unwrap().contains("Inicio"), "sin el menú del sitio");
+    let drafts = call(&core, "legal.parse", json!({"text": page["text"]})).await;
+    let drafts = drafts.as_array().unwrap();
+    assert_eq!(drafts.len(), 3);
+    assert_eq!(drafts[0]["title"], "Objeto");
+    assert_eq!(drafts[0]["category"], "De las señales");
+    // El profesor elige el 2 y un fragmento del 3.
+    let mut third = drafts[2].clone();
+    third["text"] = json!("Texto largo de prueba.");
+    let r = call(
+        &core,
+        "legal.importArticles",
+        json!({"target": {"newSource": {"name": "Ley de prueba", "url": page["url"], "validationStatus": "validated"}},
+               "articles": [drafts[1], third]}),
+    )
+    .await;
+    assert_eq!(r["count"], 2);
+    let source = call(&core, "legal.sources", json!({})).await[0].clone();
+    assert_eq!(source["validationStatus"], "pending", "lo traído de Internet queda pendiente aunque se pida otra cosa");
+    let arts = call(&core, "legal.articles", json!({"sourceId": r["sourceId"]})).await;
+    assert_eq!(arts.as_array().unwrap().len(), 2);
+    assert_eq!(arts[1]["text"], "Texto largo de prueba.");
+    assert!(arts.as_array().unwrap().iter().all(|a| a["validationStatus"] == "pending"));
+    let art_id = arts[0]["id"].as_str().unwrap().to_string();
+    // Se pueden agregar más artículos a la misma fuente.
+    call(&core, "legal.importArticles", json!({"target": {"sourceId": r["sourceId"]}, "articles": [drafts[0]]})).await;
+    assert_eq!(call(&core, "legal.articles", json!({"sourceId": r["sourceId"]})).await.as_array().unwrap().len(), 3);
+
+    // PDF oficial: se guarda en Materiales para leer su texto.
+    let pdf = call(&core, "legal.fetchUrl", json!({"url": format!("{base}/documentos/Ley%20de%20prueba.pdf")})).await;
+    assert_eq!(pdf["kind"], "pdf");
+    let res = call(&core, "resources.get", json!({"id": pdf["resourceId"]})).await;
+    assert_eq!(res["kind"], "pdf");
+    assert_eq!(res["title"], "Ley de prueba");
+
+    // Errores claros; Transiteca no se copia.
+    for (url, msg) in [
+        (format!("{base}/no-existe"), "404"),
+        ("https://www.transiteca.com/ley".to_string(), "Transiteca"),
+        ("no es una dirección".to_string(), "https://"),
+    ] {
+        let e = dispatch(&core, "legal.fetchUrl", json!({"url": url})).await.unwrap_err();
+        assert!(e.message.contains(msg), "{url}: {}", e.message);
+    }
+
+    // Resumen con la IA (Ollama simulado): es un borrador hasta que el profesor lo revisa.
+    call(&core, "settings.update", json!({"patch": {"aiProvider": "ollama", "ollamaUrl": base, "ollamaModel": "llama-prueba"}})).await;
+    let ai = call(&core, "ai.run", json!({"request": {"action": "summarize_article", "articleIds": [art_id], "jobId": "s1"}})).await;
+    assert_eq!(ai["text"], "Hay que respetar siempre las señales.");
+    let a = call(&core, "legal.setSummary", json!({"id": art_id, "summary": ai["text"], "status": "draft"})).await;
+    assert_eq!(a["summaryStatus"], "draft");
+    assert_eq!(a["text"], "Las señales de prueba se respetan siempre.", "el texto oficial no cambia");
+
+    // En clase: el borrador no se proyecta; el resumen revisado, sí.
+    let class = call(&core, "classes.create", json!({"title": "Normas", "templateId": "builtin:empty"})).await;
+    call(&core, "items.add", json!({"blockId": class["blocks"][0]["id"], "itemType": "article", "refId": art_id})).await;
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "article");
+    assert!(v["audience"]["stage"]["summary"].is_null(), "un borrador de la IA no se proyecta");
+    call(&core, "classroom.end", json!({})).await;
+    call(&core, "legal.setSummary", json!({"id": art_id, "summary": "Respete siempre las señales.", "status": "approved"})).await;
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["summary"], "Respete siempre las señales.");
+    assert!(rec.audience.lock().unwrap().iter().all(|s| !s.contains("Hay que respetar siempre")), "el borrador nunca llegó al proyector");
+    call(&core, "classroom.end", json!({})).await;
+    // Un resumen vacío lo quita.
+    let a = call(&core, "legal.setSummary", json!({"id": art_id, "summary": "  ", "status": "approved"})).await;
+    assert_eq!(a["summaryStatus"], "none");
+}
+
+#[tokio::test]
+async fn video_links_play_inside_the_app() {
+    let (_dir, core, rec) = setup();
+    let yt = call(&core, "resources.addLink", json!({"title": "Video de YouTube", "url": "https://youtu.be/dQw4w9WgXcQ?t=90"})).await;
+    let page = call(&core, "resources.addLink", json!({"title": "Página", "url": "https://ejemplo.org/normas"})).await;
+    let class = call(&core, "classes.create", json!({"title": "Videos", "templateId": "builtin:empty"})).await;
+    let block = class["blocks"][0]["id"].clone();
+    call(&core, "items.add", json!({"blockId": block, "itemType": "resource", "refId": yt["id"]})).await;
+    call(&core, "items.add", json!({"blockId": block, "itemType": "resource", "refId": page["id"]})).await;
+
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    let st = &v["audience"]["stage"];
+    assert_eq!(st["type"], "online_video", "un enlace de YouTube se proyecta dentro de la app: {st}");
+    assert_eq!(st["provider"], "youtube");
+    assert!(st["embedUrl"].as_str().unwrap().starts_with("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"));
+    assert_eq!(st["positionS"], 90.0, "empieza en ?t=90");
+    assert_eq!(st["playing"], false, "espera a que el profesor pulse Reproducir");
+    // Se controla desde Mi pantalla como un video de la biblioteca.
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["playing"], true);
+    call(&core, "classroom.video", json!({"action": "seek_by", "value": 10})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert!(v["audience"]["stage"]["positionS"].as_f64().unwrap() >= 100.0);
+    // Un enlace que no es un video sigue abriéndose en el navegador.
+    call(&core, "classroom.next", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "link");
+    assert!(rec.audience.lock().unwrap().iter().any(|s| s.contains("online_video")));
+    call(&core, "classroom.end", json!({})).await;
+}
+
+#[tokio::test]
+async fn a_link_can_be_corrected_without_rebuilding_the_class() {
+    let (dir, core, _) = setup();
+    let link = call(&core, "resources.addLink", json!({"title": "Video", "url": "https://ejemplo.org/equivocado"})).await;
+    let class = call(&core, "classes.create", json!({"title": "Enlaces", "templateId": "builtin:empty"})).await;
+    call(&core, "items.add", json!({"blockId": class["blocks"][0]["id"], "itemType": "resource", "refId": link["id"]})).await;
+
+    let r = call(
+        &core,
+        "resources.update",
+        json!({"id": link["id"], "patch": {"title": "Video de glorietas", "url": "  https://youtu.be/dQw4w9WgXcQ  "}}),
+    )
+    .await;
+    assert_eq!(r["title"], "Video de glorietas");
+    assert_eq!(r["url"], "https://youtu.be/dQw4w9WgXcQ");
+    // La clase usa el enlace corregido: ahora se proyecta como video.
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "online_video");
+    call(&core, "classroom.end", json!({})).await;
+
+    // Una dirección inválida no cambia nada, ni siquiera el nombre.
+    let err = dispatch(&core, "resources.update", json!({"id": link["id"], "patch": {"title": "Otro", "url": "javascript:alert(1)"}}))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("https://"), "{}", err.message);
+    let all = call(&core, "resources.list", json!({})).await;
+    assert_eq!(all[0]["title"], "Video de glorietas");
+    // Solo los enlaces tienen dirección.
+    let p = dir.path().join("Lectura.pdf");
+    std::fs::write(&p, "%PDF-1.4\n% lectura").unwrap();
+    let pdf = call(&core, "resources.import", json!({"paths": [p.to_string_lossy()]})).await;
+    let err = dispatch(&core, "resources.update", json!({"id": pdf[0]["resource"]["id"], "patch": {"url": "https://ejemplo.org"}}))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("Solo se puede cambiar la dirección de un enlace"));
+}
+
+#[tokio::test]
+async fn materials_can_be_grouped_by_topic() {
+    let (dir, core, _) = setup();
+    let mut ids = vec![];
+    for name in ["Señales.pdf", "Semáforo.pdf", "Glorietas.pdf"] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, format!("%PDF-1.4\n% {name}")).unwrap();
+        let r = call(&core, "resources.import", json!({"paths": [p.to_string_lossy()]})).await;
+        ids.push(r[0]["resource"]["id"].as_str().unwrap().to_string());
+    }
+    let r = call(&core, "resources.setTags", json!({"id": ids[0], "tags": ["Señales", " Técnica  1 ", "#Repaso", "señales"]})).await;
+    assert_eq!(r["tags"], json!(["Repaso", "Señales", "Técnica 1"]), "limpios, sin repetir y en orden");
+    // La misma palabra con otras mayúsculas usa la forma que ya existe.
+    let r = call(&core, "resources.setTags", json!({"id": ids[1], "tags": ["SEÑALES", "semáforo"]})).await;
+    assert_eq!(r["tags"], json!(["semáforo", "Señales"]));
+    call(&core, "resources.setTags", json!({"id": ids[2], "tags": ["técnica 1"]})).await;
+
+    let tags = call(&core, "resources.tags", json!({})).await;
+    let pairs: Vec<(String, i64)> = tags.as_array().unwrap().iter().map(|t| (t["tag"].as_str().unwrap().into(), t["count"].as_i64().unwrap())).collect();
+    assert_eq!(pairs, vec![("Repaso".into(), 1), ("semáforo".into(), 1), ("Señales".into(), 2), ("Técnica 1".into(), 2)]);
+
+    // Filtrar por tema y buscar por tema.
+    let f = call(&core, "resources.list", json!({"tag": "señales"})).await;
+    assert_eq!(f.as_array().unwrap().len(), 2);
+    let f = call(&core, "resources.list", json!({"search": "tecnica"})).await;
+    assert_eq!(f.as_array().unwrap().len(), 2, "la búsqueda también mira los temas, aunque se escriba sin tilde");
+    let f = call(&core, "resources.list", json!({"tag": "TÉCNICA 1"})).await;
+    assert_eq!(f.as_array().unwrap().len(), 2);
+    // Lo que está en la papelera no cuenta.
+    call(&core, "resources.delete", json!({"id": ids[0]})).await;
+    let tags = call(&core, "resources.tags", json!({})).await;
+    assert!(tags.as_array().unwrap().iter().all(|t| t["tag"] != "Repaso"));
+    // Quitar todos los temas.
+    let r = call(&core, "resources.setTags", json!({"id": ids[1], "tags": []})).await;
+    assert_eq!(r["tags"], json!([]));
+    // Máximo 12.
+    let many: Vec<String> = (0..13).map(|i| format!("Tema {i}")).collect();
+    assert!(dispatch(&core, "resources.setTags", json!({"id": ids[2], "tags": many})).await.is_err());
+}

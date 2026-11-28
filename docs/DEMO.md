@@ -30,7 +30,7 @@ Sirve para mostrarle la aplicación al profesor **sin tocar sus clases** y sin d
 | | |
 |---|---|
 | Clases | «Señales de tránsito» (1 h, lista para dictar) y «Repaso: semáforo y conducción segura» (1 h 30 min) |
-| Materiales | 8 diapositivas propias con notas privadas, un PDF de lectura, 2 imágenes de señales y un video de 12 segundos |
+| Materiales | 8 diapositivas propias con notas privadas, un PDF de lectura, 2 imágenes de señales y un video de 12 segundos, ordenados por temas («Señales», «Semáforo», «Lecturas», «Videos») |
 | Preguntas | 8 preguntas (opción múltiple y verdadero/falso) y 1 encuesta |
 | Clases dictadas | 2 clases ya dictadas, con porcentaje de aciertos y «Repasar las falladas» |
 | Normativa | Una «Fuente de ejemplo» con un artículo **Pendiente de validación** |

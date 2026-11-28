@@ -207,6 +207,25 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE resources_new RENAME TO resources;
     CREATE INDEX idx_resources_sha ON resources(sha256);
     "#,
+    // v3 — resumen de cada artículo, escrito por el profesor o borrador de la IA.
+    // Solo un resumen revisado («approved») se muestra en el proyector.
+    r#"
+    ALTER TABLE legal_articles ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+    ALTER TABLE legal_articles ADD COLUMN summary_status TEXT NOT NULL DEFAULT 'none'
+        CHECK (summary_status IN ('none','draft','approved'));
+    "#,
+    // v4 — temas (etiquetas) de los materiales, para encontrarlos rápido.
+    r#"
+    -- tag_key: el tema en minúsculas y sin tildes (para que «SEÑALES», «Señales» y
+    -- «señales», o «Técnica» y «tecnica», sean el mismo tema).
+    CREATE TABLE resource_tags (
+        resource_id TEXT NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        tag_key TEXT NOT NULL,
+        PRIMARY KEY (resource_id, tag_key)
+    );
+    CREATE INDEX idx_resource_tags_key ON resource_tags(tag_key);
+    "#,
 ];
 
 pub fn schema_version() -> i32 {

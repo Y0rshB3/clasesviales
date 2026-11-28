@@ -38,7 +38,7 @@ pub struct AiStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AiRequest {
-    /// questions, class_plan, explain_article, improve_text, examples, objectives
+    /// questions, class_plan, explain_article, summarize_article, improve_text, examples, objectives
     pub action: String,
     #[serde(default)]
     pub topic: String,
@@ -165,7 +165,7 @@ pub async fn status(core: &Core) -> AiStatus {
         "gemini" => {
             st.model = s.gemini_model.clone();
             let Some(key) = core.secrets.get(GEMINI_SECRET) else {
-                st.message = "Falta la clave de Gemini. Puede crearla en Google AI Studio y pegarla en Ajustes.".into();
+                st.message = "Falta la clave de Gemini. Siga los pasos de «Cómo conseguir su clave gratis», aquí arriba.".into();
                 return st;
             };
             match gemini_models(&key).await {
@@ -289,7 +289,7 @@ async fn complete_json(core: &Core, s: &Settings, user: &str, schema: &Value) ->
             let key = core
                 .secrets
                 .get(GEMINI_SECRET)
-                .ok_or_else(|| AppError::user("Falta la clave de Gemini en Ajustes."))?;
+                .ok_or_else(|| AppError::user("Falta la clave de Gemini. En Ajustes → Asistente IA están los pasos para conseguirla gratis."))?;
             let body = json!({
                 "systemInstruction": { "parts": [{ "text": SYSTEM }] },
                 "contents": [{ "role": "user", "parts": [{ "text": user }] }],
@@ -563,6 +563,20 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                     articles_context(&articles)
                 ),
                 json!({ "type": "object", "properties": { "text": { "type": "string" }, "items": { "type": "array", "items": { "type": "string" } } }, "required": ["text"] }),
+            )
+        }
+        "summarize_article" => {
+            if articles.is_empty() {
+                return Err(AppError::user("Elija el artículo que quiere resumir."));
+            }
+            (
+                format!(
+                    "Resume en palabras simples, para alumnos de un curso de conducción, el siguiente artículo. \
+                     Usa entre 2 y 4 frases cortas. Básate SOLO en su texto: no agregues obligaciones, multas, cifras, \
+                     plazos ni excepciones que no estén en él, y no cites otros artículos.\n{}\nFormato: {{\"text\":\"…\"}}",
+                    articles_context(&articles)
+                ),
+                json!({ "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }),
             )
         }
         "improve_text" => {

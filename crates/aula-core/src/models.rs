@@ -229,6 +229,17 @@ pub struct Resource {
     #[ts(type = "number")]
     pub imported_at: i64,
     pub usage_count: i32,
+    /// Temas del material (por ejemplo, «Señales», «Técnica 1»).
+    pub tags: Vec<String>,
+}
+
+/// Un tema y cuántos materiales lo tienen.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TagCount {
+    pub tag: String,
+    pub count: i32,
 }
 
 /// Resultado de agregar un archivo a la biblioteca.
@@ -394,6 +405,36 @@ impl ValidationStatus {
     }
 }
 
+/// Estado del resumen de un artículo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SummaryStatus {
+    /// Sin resumen.
+    None,
+    /// Borrador (por ejemplo, de la IA) que el profesor aún no revisó: no se proyecta.
+    Draft,
+    /// Revisado por el profesor: se puede proyectar.
+    Approved,
+}
+
+impl SummaryStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SummaryStatus::None => "none",
+            SummaryStatus::Draft => "draft",
+            SummaryStatus::Approved => "approved",
+        }
+    }
+    pub fn parse(s: &str) -> SummaryStatus {
+        match s {
+            "draft" => SummaryStatus::Draft,
+            "approved" => SummaryStatus::Approved,
+            _ => SummaryStatus::None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -423,6 +464,9 @@ pub struct LegalArticle {
     /// Pendiente si el artículo o su fuente no están validados.
     pub validation_status: ValidationStatus,
     pub question_count: i32,
+    /// Resumen en palabras simples (el texto oficial no se modifica).
+    pub summary: String,
+    pub summary_status: SummaryStatus,
 }
 
 // ---------- Clases dictadas y resultados ----------

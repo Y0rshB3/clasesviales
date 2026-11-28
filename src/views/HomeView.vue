@@ -75,7 +75,7 @@ const projectorOk = computed(() => monitors.value.some((m) => !m.isMainWindow))
     <section v-else-if="home" class="card empty">
       <BookOpen :size="40" />
       <h3>Todavía no tiene clases</h3>
-      <p>Cree su primera clase: elija una plantilla de 60 o 90 minutos y suelte sus archivos.</p>
+      <p>Cree su primera clase: elija cuánto dura (1 h, 1 h 30 min, 2 h u otra duración) y suelte sus archivos.</p>
       <div class="row" style="justify-content: center; flex-wrap: wrap">
         <button class="btn btn-primary btn-lg" @click="showNew = true"><Plus :size="20" /> Crear mi primera clase</button>
         <button class="btn btn-lg" data-testid="home-demo" :disabled="demo.busy.value" @click="demo.start()">

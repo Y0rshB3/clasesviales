@@ -2,7 +2,7 @@
 
 export type AiRequest = { 
 /**
- * questions, class_plan, explain_article, improve_text, examples, objectives
+ * questions, class_plan, explain_article, summarize_article, improve_text, examples, objectives
  */
 action: string, topic: string, count: number | null, difficulty: string, optionCount: number | null, minutes: number | null, 
 /**

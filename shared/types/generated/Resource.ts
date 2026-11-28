@@ -2,4 +2,8 @@
 import type { ResourceKind } from "./ResourceKind";
 import type { ResourceStatus } from "./ResourceStatus";
 
-export type Resource = { id: string, kind: ResourceKind, title: string, originalName: string | null, sizeBytes: number | null, pageCount: number | null, durationS: number | null, url: string | null, status: ResourceStatus, moduleId: string | null, importedAt: number, usageCount: number, };
+export type Resource = { id: string, kind: ResourceKind, title: string, originalName: string | null, sizeBytes: number | null, pageCount: number | null, durationS: number | null, url: string | null, status: ResourceStatus, moduleId: string | null, importedAt: number, usageCount: number, 
+/**
+ * Temas del material (por ejemplo, «Señales», «Técnica 1»).
+ */
+tags: Array<string>, };

@@ -57,6 +57,9 @@ export const api = {
     update: (id: string, patch: Partial<T.ResourcePatch>) => call<T.Resource>('resources.update', { id, patch }),
     setMeta: (id: string, meta: Partial<T.ResourceMeta>) => call<T.Resource>('resources.setMeta', { id, meta }),
     remove: (id: string) => call<null>('resources.delete', { id }),
+    /** Temas en uso, con cuántos materiales tiene cada uno. */
+    tags: () => call<T.TagCount[]>('resources.tags'),
+    setTags: (id: string, tags: string[]) => call<T.Resource>('resources.setTags', { id, tags }),
   },
 
   converters: {
@@ -90,6 +93,13 @@ export const api = {
     createArticle: (input: T.ArticleInput) => call<T.LegalArticle>('legal.createArticle', { input }),
     updateArticle: (id: string, input: T.ArticleInput) => call<T.LegalArticle>('legal.updateArticle', { id, input }),
     removeArticle: (id: string) => call<null>('legal.deleteArticle', { id }),
+    /** Separa el texto de una norma en artículos (no guarda nada). */
+    parse: (text: string) => call<T.ArticleDraft[]>('legal.parse', { text }),
+    /** Trae la página o el PDF oficial que indicó el profesor. */
+    fetchUrl: (url: string) => call<T.FetchedLaw>('legal.fetchUrl', { url }),
+    importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) =>
+      call<{ sourceId: string; count: number }>('legal.importArticles', { target, articles }),
+    setSummary: (id: string, summary: string, status: T.SummaryStatus) => call<T.LegalArticle>('legal.setSummary', { id, summary, status }),
   },
 
   sessions: {

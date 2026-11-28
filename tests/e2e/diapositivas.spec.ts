@@ -1,5 +1,6 @@
 // PowerPoint convertido automáticamente y diapositivas creadas en la app.
 import { test, expect, type Page } from '@playwright/test'
+import { goTo } from './fixtures'
 import { createServer, type Server } from 'node:http'
 import { resolve } from 'node:path'
 
@@ -36,7 +37,7 @@ test.describe.serial('PowerPoint y diapositivas propias', () => {
   test('1. Agregar un PowerPoint: se convierte solo a PDF', async () => {
     const status = await invoke(teacher, 'converters.status', { refresh: true })
     test.skip(!status.available?.length, 'LibreOffice no está instalado en este equipo')
-    await teacher.goto('/#/materiales')
+    await goTo(teacher, '/materiales')
     await expect(teacher.getByTestId('library')).toBeVisible()
     await teacher.evaluate((p) => {
       ;(window as unknown as { __AULA_TEST__: object }).__AULA_TEST__ = { pickFiles: () => p }
@@ -51,7 +52,7 @@ test.describe.serial('PowerPoint y diapositivas propias', () => {
   })
 
   test('2. Crear diapositivas dentro de una clase', async () => {
-    await teacher.goto('/#/clases')
+    await goTo(teacher, '/clases')
     await expect(teacher.getByTestId('classes')).toBeVisible()
     await teacher.getByRole('button', { name: 'Nueva clase' }).first().click()
     await teacher.getByTestId('class-title').fill('Glorietas')
@@ -135,9 +136,8 @@ test.describe.serial('PowerPoint y diapositivas propias', () => {
     await new Promise<void>((r) => server.listen(11999, '127.0.0.1', () => r()))
     try {
       await invoke(teacher, 'settings.update', { patch: { aiProvider: 'ollama', ollamaUrl: 'http://127.0.0.1:11999', ollamaModel: 'modelo-local' } })
-      await teacher.goto('/#/asistente')
-      await teacher.reload()
-      await teacher.getByRole('button', { name: 'Diapositivas', exact: true }).click()
+      await goTo(teacher, '/asistente', { reload: true })
+      await teacher.getByTestId('ai-goal-slides').click()
       await teacher.getByTestId('ai-topic').fill('Uso del cinturón de seguridad')
       await teacher.getByTestId('ai-run').click()
       await expect(teacher.getByTestId('ai-slides')).toBeVisible()

@@ -385,15 +385,23 @@ pub fn ip_candidates() -> Vec<IpCandidate> {
     list.into_iter().map(|(_, c)| c).collect()
 }
 
+/// Código QR en SVG. Se adapta al tamaño del recuadro que lo contiene: el ancho y
+/// el alto fijos (más de 300 px) se reemplazan por 100 % y se conserva el `viewBox`.
 pub fn qr_svg(text: &str) -> String {
     match qrcode::QrCode::new(text.as_bytes()) {
-        Ok(code) => code
-            .render::<qrcode::render::svg::Color>()
-            .min_dimensions(320, 320)
-            .quiet_zone(true)
-            .dark_color(qrcode::render::svg::Color("#000000"))
-            .light_color(qrcode::render::svg::Color("#ffffff"))
-            .build(),
+        Ok(code) => {
+            let svg = code
+                .render::<qrcode::render::svg::Color>()
+                .min_dimensions(320, 320)
+                .quiet_zone(true)
+                .dark_color(qrcode::render::svg::Color("#000000"))
+                .light_color(qrcode::render::svg::Color("#ffffff"))
+                .build();
+            match (svg.find(" width=\""), svg.find("viewBox=")) {
+                (Some(w), Some(v)) if w < v => format!("{} width=\"100%\" height=\"100%\" {}", &svg[..w], &svg[v..]),
+                _ => svg,
+            }
+        }
         Err(_) => String::new(),
     }
 }
@@ -800,6 +808,8 @@ mod tests {
     fn qr_and_pin() {
         let svg = qr_svg("http://192.168.1.20:47800/?pin=1234");
         assert!(svg.starts_with("<?xml") || svg.contains("<svg"));
+        // Ocupa el tamaño de su recuadro (nunca se sale ni tapa el texto) y conserva la proporción.
+        assert!(svg.contains(r#"width="100%" height="100%""#) && svg.contains("viewBox="), "{svg:.200}");
         let pin = new_pin();
         assert_eq!(pin.len(), 4);
         assert!(pin.chars().all(|c| c.is_ascii_digit()));

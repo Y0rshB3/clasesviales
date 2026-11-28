@@ -6,11 +6,11 @@
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración) | `cargo test -p aula-core` | 132 | ✅ 132 de 132 |
-| Lógica de la interfaz | Vitest | 17 | ✅ 17 de 17 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa) | `cargo test -p aula-core` | 147 | ✅ 147 de 147 |
+| Lógica de la interfaz | Vitest | 24 | ✅ 24 de 24 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas y demostración | Playwright + `aula-bridge` | 20 | ✅ 20 de 20 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa | Playwright + `aula-bridge` | 35 | ✅ 35 de 35 |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
 | Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
 
@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (132 pruebas)
+## 1. Núcleo en Rust (150 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -93,7 +93,27 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Se puede volver a abrir y empieza de cero (no acumula). Con una clase real en curso no se abre.
 - Si la aplicación se cerró en plena demostración, los restos se borran al volver a abrirla.
 
-## 2. Interfaz: Vitest (17 pruebas)
+**Normativa: traer artículos y resumirlos** (`lawtext.rs`, `repo/legal.rs` y pruebas de integración; textos inventados, no normativa real)
+- Separa «Artículo 1.-», «Art. 2.-», «ARTÍCULO 3.», «3 bis», «4°:» y «Artículo único». Toma el título corto («Objeto.-») y el capítulo como categoría, aunque haya una línea en blanco entre «CAPÍTULO IV» y su nombre.
+- Las menciones dentro de una oración («según el artículo 1…», «Artículo 5 de la presente ley…») no cortan el artículo. Los incisos a), b) quedan en líneas aparte y las palabras cortadas con guion se unen.
+- Si el índice repite los números, se queda el texto completo.
+- Una página web pasa a texto sin menú, scripts, estilos ni comentarios, con las tildes y comillas bien.
+- Con un sitio local de prueba: trae la página y el PDF (que queda en Materiales con su nombre). Los errores son claros (404, dirección inválida) y **Transiteca se rechaza**.
+- Guardar los elegidos (con un fragmento recortado) crea la fuente y los artículos **siempre pendientes**, aunque se pida otra cosa. También se pueden agregar a una fuente existente.
+- **Resumen con Ollama simulado:** se envía el texto del artículo y queda como borrador sin tocar el texto oficial. En clase, el borrador **no** llega al proyector; el resumen revisado sí. Un resumen vacío se quita.
+
+**Videos en línea** (`online_video.rs` y pruebas de integración)
+- Reconoce YouTube en todas sus formas (`watch?v=`, `youtu.be`, `shorts`, `embed`, `live`, con `?t=90` o `1m30s`), Vimeo y archivos .mp4/.webm/.mov. El reproductor se arma con el identificador del video: YouTube sin cookies (`youtube-nocookie.com`) y Vimeo.
+- No reconoce como video: canales, identificadores inválidos, `javascript:`, `file:` ni dominios que solo contienen «youtube.com» en la ruta.
+- Un enlace se puede corregir (nombre y dirección) y la clase que lo usa toma la nueva dirección. Una dirección inválida no cambia nada, ni siquiera el nombre, y los materiales que no son enlaces no tienen dirección.
+- En clase, el enlace de YouTube se proyecta como `online_video` y empieza en `?t=90`. Se controla con los mismos comandos que un video propio (reproducir, avanzar 10 s). Un enlace que no es video sigue siendo «Abrir en el navegador».
+
+**Temas de los materiales** (`repo/resources.rs` y pruebas de integración)
+- Los temas se limpian (espacios, `#`, repetidos) y se guardan ordenados; un tema escrito distinto («SEÑALES», «tecnica 1») reusa el que ya existe («Señales», «Técnica 1»). Se comparan sin mayúsculas ni tildes, incluida la Ñ (SQLite solo ignora mayúsculas en letras sin tilde).
+- La lista de temas cuenta los materiales de cada uno y no cuenta los que están en la papelera. Se filtra por tema y el buscador encuentra por tema sin tildes.
+- Máximo 12 temas por material; quitar todos deja el material sin temas.
+
+## 2. Interfaz: Vitest (26 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -106,8 +126,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - «A tiempo», «Vas 6 min atrasado» y «Vas 6 min adelantado»;
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
+- **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
+- **Enlaces de video**: la interfaz reconoce los mismos que el núcleo (para las etiquetas y los controles).
+- **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
+- **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (20 pruebas, 46 capturas)
+## 3. Extremo a extremo: Playwright (42 pruebas, 58 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -125,7 +149,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 10 | Desconexión | Se quita el monitor: aviso, la clase sigue; «Volver a proyectar» empieza oculto |
 | 11 | Terminar | Resultados con 67 %, celulares con «Gracias por participar», exportación CSV |
 | 12 | Respaldo | Se crea el `.zip` (más de 10 KB) y se prueba el tema oscuro |
-| 13 | IA | Ollama simulado, conexión probada, borradores generados y guardados como «Generada por IA · Revisar» |
+| 13 | IA | Ollama simulado, conexión probada, **modelo elegido solo**, borradores generados y guardados como «Generada por IA · Revisar» |
 | 14 | PowerPoint | Se arrastra un `.pptx` real: LibreOffice lo convierte, aparece como «Desde PowerPoint · 4 págs.» |
 | 15 | Diapositivas | Se crean en una parte de la clase: portada, viñetas con nota privada, comparar e idea clave; se cambia el estilo; «Guardado ✓» |
 | 16 | Dictar con diapositivas | Se navegan con las flechas; la nota se ve en Mi pantalla y **no** en el proyector |
@@ -133,6 +157,29 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 18 | Abrir la demostración | Desde el menú: diálogo, franja azul, Inicio con «Señales de tránsito», solo las 2 clases de la demostración y clases dictadas con resultados |
 | 19 | Dictar la demostración | Portada en el proyector, nota privada solo en Mi pantalla, imagen de la señal de PARE y el video WebM se reproduce |
 | 20 | Salir de la demostración | Confirmación, la franja desaparece, «Demostración borrada» y las clases y clases dictadas del profesor son las de antes |
+| 21 | Duración en la bienvenida | «Otra duración» 1 h 45 min: la plantilla de 90 se ajusta y sus 7 partes suman 1 h 45 min |
+| 22 | Nueva clase de 45 min | Plantilla de 60 ajustada a 45 minutos |
+| 23 | Duración en el editor | Cambiar a 2 h y después a 2 h 15 min; queda guardado al recargar |
+| 24 | Traer de Internet | «Buscar en Internet» abre el navegador; trae la página oficial, encuentra 4 artículos, busca «peatón», recorta uno y guarda 2 pendientes con su capítulo |
+| 25 | Traer el PDF oficial | Por su dirección: lee el PDF, encuentra 2 artículos y los agrega a la fuente; el PDF queda en Materiales |
+| 26 | Pegar texto; Transiteca | Transiteca se rechaza con un aviso claro; el texto pegado se separa y se guarda en una fuente nueva, pendiente |
+| 27 | Resumir con la IA | Ollama simulado propone el resumen (aviso de borrador); tras «Revisé», el proyector muestra «En palabras simples» y el texto oficial debajo |
+| 28–29 | «Probar con mi celular» en portátil | En 1280×720 y 1024×640: el QR queda dentro de su recuadro, no tapa las instrucciones y la ventana no necesita barra de desplazamiento (antes el QR se salía y tapaba el paso 3) |
+| 30 | Asistente IA gratis | Al elegir Gemini aparecen los pasos para conseguir la clave y «Abrir Google AI Studio» abre su página de claves; al elegir Ollama, los pasos, el comando del modelo y «Descargar Ollama» |
+| 31 | Asistente: clase completa paso a paso | Desde «¿Qué quiere hacer?»: plan de 1 h → «Crear la clase y seguir» → diapositivas agregadas al tema → preguntas agregadas a «Preguntas» → «¡Su clase está armada!»; en el editor, la clase suma 1 h y tiene las diapositivas y las 2 preguntas |
+| 32 | Asistente: diapositivas para una clase existente | «Otra de mis clases» toma el título como tema y elige la parte del tema; la presentación queda en esa parte |
+| 33 | Asistente: artículos | «Buscar y guardar artículos» abre «Traer artículos» en Normativa con la búsqueda escrita |
+| 34 | Agregar un enlace de video | Al pegar un enlace de YouTube avisa «se verá dentro de la aplicación»; en Materiales queda «Video de YouTube · se ve en la app» |
+| 35 | Video en línea en clase | Un archivo de video servido por HTTP se reproduce en el proyector y se pausa desde Mi pantalla. YouTube se incrusta con su reproductor sin cookies; Mi pantalla no lo reproduce otra vez (miniatura «se reproduce en el proyector») y tiene Reproducir/Pausar |
+| 35 bis | Corregir un enlace | El lápiz abre «Editar enlace» con la dirección actual; se pega una de YouTube y se cambia el nombre: queda «Video de YouTube · se ve en la app». Una dirección sin https:// se explica y no se guarda. Los demás materiales solo muestran «Cambiar nombre» |
+| 36 | Poner temas | «Poner tema» en un material: se escriben con Enter o separados por comas (sin `#`), Retroceso quita el último; quedan en la tarjeta y en la lista de temas con su cantidad |
+| 37 | Reusar y filtrar | Se ofrece «Técnica 1» al escribir; «TECNICA 1» queda como «Técnica 1» (2 materiales); al tocar un tema se ven solo sus materiales |
+| 38 | Agregar con un tema elegido | Un enlace nuevo queda solo en el tema elegido («Quedó en el tema…»); tocar el tema de una tarjeta lo elige |
+| 39 | Buscar por tema | «tecnica» encuentra los 2 materiales de «Técnica 1» |
+| 40 | Elegir por tema al armar la clase | En «Material» de una parte, el tema muestra solo sus 2 materiales |
+| 41 | Quitar temas | Sin temas, la tarjeta ya no los muestra y la cantidad del tema baja |
+
+Las pruebas llegan a cada pantalla con `goTo` (`tests/e2e/fixtures.ts`): navega, comprueba que la pantalla se ve y, si el enrutador aún estaba ocupado, lo intenta de nuevo. Antes, cambiar solo el `#` de la dirección y recargar al instante fallaba de vez en cuando en las corridas largas.
 
 Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
 
@@ -172,6 +219,9 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Cerrar y volver a abrir: todo sigue ahí.
 - [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
 - [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
+- [ ] Agregar un enlace de YouTube y reproducirlo en el proyector durante una clase (con Internet): Reproducir, Pausar, ±10 s y volumen desde Mi pantalla.
+- [ ] Poner temas a varios materiales reales y encontrarlos por tema, en Materiales y al armar una clase.
+- [ ] Traer artículos desde la página o el PDF oficial de la ley de tránsito vigente y revisar que se separen bien.
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.

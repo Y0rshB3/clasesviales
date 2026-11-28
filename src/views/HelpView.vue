@@ -54,6 +54,16 @@ const guides = [
     ],
   },
   {
+    id: 'temas',
+    title: 'Ordenar los materiales por tema',
+    steps: [
+      'En Materiales, pulse «Poner tema» debajo de un material, escriba el tema (por ejemplo, «Señales» o «Técnica 1») y pulse Enter. Puede poner varios.',
+      'Toque un tema en la fila «Temas» para ver solo esos materiales. «Todos los temas» vuelve a mostrar todo.',
+      'Con un tema elegido, lo que agregue (archivos, enlaces o diapositivas) queda en ese tema.',
+      'El buscador también encuentra por tema, sin importar mayúsculas ni tildes. Al armar una clase, en «Material» también puede elegir el tema.',
+    ],
+  },
+  {
     id: 'diapositivas',
     title: 'Crear diapositivas en Aula Digital',
     steps: [
@@ -66,12 +76,26 @@ const guides = [
     ],
   },
   {
+    id: 'ia',
+    title: 'Asistente IA gratis',
+    steps: [
+      'La IA es opcional: toda la aplicación funciona sin ella. Sirve para proponer preguntas, diapositivas, planes de clase y resúmenes, que usted siempre revisa.',
+      'Opción 1, Ollama (gratis, en este equipo, sin Internet): en Ajustes → Asistente IA elija «Local (Ollama)», pulse «Descargar Ollama», instálelo y siga los pasos que aparecen allí.',
+      'Opción 2, Gemini (gratis, por Internet): en Ajustes → Asistente IA elija «En línea (Gemini)», lea el aviso y pulse «Abrir Google AI Studio».',
+      'En Google AI Studio entre con su cuenta de Gmail y pulse «Crear clave de API» («Create API key»). Copie la clave (suele empezar con «AIza»).',
+      'Vuelva a Ajustes, pegue la clave, pulse «Guardar clave» y después «Probar conexión». La clave se guarda en el Administrador de credenciales de Windows.',
+      'No envíe datos personales de alumnos a la IA en línea, y no comparta su clave con nadie.',
+    ],
+  },
+  {
     id: 'videos',
     title: 'Videos que no se reproducen',
     steps: [
       'Aula Digital reproduce videos MP4 (H.264). Algunos formatos como AVI, MKV o WMV no funcionan.',
       'Conviértalos a MP4 con un programa gratuito como HandBrake (perfil «Fast 1080p30»).',
-      'Los videos de Internet (YouTube, Facebook) se guardan como enlace y se abren en el navegador. Descárguelos solo si tiene permiso.',
+      'Los videos de YouTube y Vimeo (y los enlaces a archivos .mp4 o .webm) se agregan con «Agregar enlace» en Materiales y se ven dentro de Aula Digital, en el proyector: se controlan desde Mi pantalla como cualquier video. Necesitan Internet.',
+      'Si se equivocó de enlace, pulse el lápiz del enlace en Materiales: puede cambiar el nombre y la dirección. Las clases que lo usan toman el cambio solas.',
+      'Otras páginas (por ejemplo, Facebook) se abren en el navegador. Si tiene permiso para descargar el video, es más seguro agregarlo como archivo MP4.',
     ],
   },
   {

@@ -8,6 +8,7 @@ import { formatClock } from '../time'
 import { optionLabel } from '../format'
 import PdfCanvas from './PdfCanvas.vue'
 import VideoPlayer from './VideoPlayer.vue'
+import OnlineVideoPlayer from './OnlineVideoPlayer.vue'
 import SlideView from './SlideView.vue'
 
 const props = defineProps<{
@@ -82,6 +83,37 @@ function percent(i: number): number {
     <!-- Diapositiva propia -->
     <SlideView v-else-if="stage.type === 'slide'" :slide="stage.slide" />
 
+    <!-- Video en línea (YouTube, Vimeo o un archivo en Internet) -->
+    <template v-else-if="stage.type === 'online_video'">
+      <VideoPlayer
+        v-if="stage.provider === 'file'"
+        :src="stage.embedUrl"
+        :playing="stage.playing"
+        :position-s="stage.positionS"
+        :at-ms="stage.atMs"
+        :volume="stage.volume"
+        :muted="muted"
+        :report="reportVideo"
+        @status="emit('videoStatus', $event)"
+      />
+      <!-- En Mi pantalla, con el proyector abierto, no se reproduce dos veces. -->
+      <div v-else-if="muted" class="online-mirror" data-testid="online-video-mirror">
+        <img v-if="stage.thumbnailUrl" :src="stage.thumbnailUrl" alt="" class="online-thumb" />
+        <p class="online-label">{{ stage.playing ? '▶' : '❚❚' }} {{ stage.title }} · se reproduce en el proyector</p>
+      </div>
+      <OnlineVideoPlayer
+        v-else
+        :provider="stage.provider"
+        :embed-url="stage.embedUrl"
+        :playing="stage.playing"
+        :position-s="stage.positionS"
+        :at-ms="stage.atMs"
+        :volume="stage.volume"
+        :report="reportVideo"
+        @status="emit('videoStatus', $event)"
+      />
+    </template>
+
     <!-- Enlace en línea -->
     <div v-else-if="stage.type === 'link'" class="standby">
       <h1 class="standby-title">{{ stage.title }}</h1>
@@ -95,7 +127,12 @@ function percent(i: number): number {
         <span v-if="stage.number">Artículo {{ stage.number }}</span>
         <span v-if="stage.number && stage.title"> · </span>{{ stage.title }}
       </h1>
-      <div class="article-text">{{ stage.text }}</div>
+      <template v-if="stage.summary">
+        <p class="article-summary-label">En palabras simples</p>
+        <div class="article-summary">{{ stage.summary }}</div>
+        <div class="article-text article-text--official">{{ stage.text }}</div>
+      </template>
+      <div v-else class="article-text">{{ stage.text }}</div>
       <p v-if="stage.pendingValidation" class="article-note">Texto pendiente de validación con la fuente oficial.</p>
     </article>
 

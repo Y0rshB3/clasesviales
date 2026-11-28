@@ -5,6 +5,7 @@ import { formatMinutes } from '@shared/time'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import Modal from './Modal.vue'
+import DurationPicker from './DurationPicker.vue'
 
 const props = defineProps<{ moduleId?: string | null }>()
 const emit = defineEmits<{ close: []; created: [id: string] }>()
@@ -17,7 +18,8 @@ const newModule = ref('')
 const templates = ref<ClassTemplate[]>([])
 const templateId = ref('builtin:90')
 const minutes = ref(90)
-const custom = ref(false)
+/** El profesor eligió la duración: elegir otra plantilla ya no la cambia. */
+const durationTouched = ref(false)
 const busy = ref(false)
 
 onMounted(async () => {
@@ -30,7 +32,7 @@ const template = computed(() => templates.value.find((t) => t.id === templateId.
 
 function pickTemplate(t: ClassTemplate) {
   templateId.value = t.id
-  if (!custom.value) minutes.value = t.targetMinutes
+  if (!durationTouched.value) minutes.value = t.targetMinutes
 }
 
 async function create() {
@@ -70,19 +72,7 @@ async function create() {
       </label>
       <div class="field">
         <span>Duración</span>
-        <div class="chips">
-          <button
-            v-for="m in [60, 75, 90]"
-            :key="m"
-            class="chip"
-            :aria-pressed="!custom && minutes === m"
-            @click="custom = false; minutes = m"
-          >
-            {{ formatMinutes(m) }}
-          </button>
-          <button class="chip" :aria-pressed="custom" @click="custom = true">Otra</button>
-          <input v-if="custom" v-model.number="minutes" type="number" min="10" max="600" class="input" style="width: 110px" aria-label="Minutos" />
-        </div>
+        <DurationPicker :model-value="minutes" @update:model-value="(m) => ((minutes = m), (durationTouched = true))" />
       </div>
     </div>
     <div class="field">

@@ -5,7 +5,7 @@ import { test, expect, devices, type Browser, type BrowserContext, type Page } f
 import { createServer, type Server } from 'node:http'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { IMAGE, PDF, VIDEO } from './fixtures'
+import { IMAGE, PDF, VIDEO, goTo } from './fixtures'
 
 const SHOTS = resolve('docs/capturas')
 mkdirSync(SHOTS, { recursive: true })
@@ -128,7 +128,7 @@ a) Sí
   })
 
   test('3. Normativa, materiales, preguntas e inicio', async () => {
-    await teacher.goto('/#/normativa')
+    await goTo(teacher, '/normativa')
     await teacher.getByTestId('new-source').click()
     await teacher.getByTestId('source-name').fill('Fuente de ejemplo (reemplazar por la norma oficial)')
     await teacher.getByTestId('save-source').click()
@@ -140,16 +140,16 @@ a) Sí
     await expect(teacher.getByTestId('article-card')).toContainText('Pendiente de validación')
     await shot(teacher, '05-normativa')
 
-    await teacher.goto('/#/materiales')
+    await goTo(teacher, '/materiales')
     await expect(teacher.locator('[data-testid^="resource-"]')).toHaveCount(3)
     await teacher.waitForTimeout(800)
     await shot(teacher, '06-materiales')
 
-    await teacher.goto('/#/preguntas')
+    await goTo(teacher, '/preguntas')
     await expect(teacher.getByTestId('question-card')).toHaveCount(3)
     await shot(teacher, '07-preguntas')
 
-    await teacher.goto('/#/')
+    await goTo(teacher, '/')
     await expect(teacher.getByTestId('continue-card')).toContainText('Señalización vial')
     await shot(teacher, '02-inicio')
   })
@@ -323,7 +323,7 @@ a) Sí
   })
 
   test('12. Copia de seguridad y tema oscuro', async () => {
-    await teacher.goto('/#/ajustes')
+    await goTo(teacher, '/ajustes')
     const zip = resolve('tmp-e2e/copia.zip')
     await setHook(teacher, 'savePath', zip)
     await teacher.getByTestId('create-backup').click()
@@ -331,10 +331,10 @@ a) Sí
     expect(statSync(zip).size).toBeGreaterThan(10_000)
     await shot(teacher, '28-ajustes')
     await teacher.getByTestId('theme-dark').click()
-    await teacher.goto('/#/clases')
+    await goTo(teacher, '/clases')
     await expect(teacher.getByTestId('classes')).toBeVisible()
     await shot(teacher, '29-tema-oscuro')
-    await teacher.goto('/#/ajustes')
+    await goTo(teacher, '/ajustes')
     await teacher.getByRole('button', { name: 'Claro' }).click()
   })
 
@@ -353,7 +353,7 @@ a) Sí
     })
     await new Promise<void>((r) => server.listen(11999, '127.0.0.1', () => r()))
     try {
-      await teacher.goto('/#/ajustes')
+      await goTo(teacher, '/ajustes')
       await teacher.getByRole('button', { name: 'Local (Ollama)' }).click()
       const url = teacher.locator('#ia input.input').first()
       await url.fill('http://127.0.0.1:11999')
@@ -371,9 +371,11 @@ a) Sí
         await teacher.getByRole('button', { name: 'Probar conexión' }).click()
         await expect(teacher.locator('#ia select')).toBeVisible({ timeout: 1500 })
       }).toPass({ timeout: 20_000 })
-      await teacher.locator('#ia select').selectOption('modelo-local')
+      // El modelo se elige solo: el profesor no necesita saber cuál.
+      await expect(teacher.locator('#ia select')).toHaveValue('modelo-local')
       await expect(teacher.locator('#ia')).toContainText('IA local lista')
-      await teacher.goto('/#/asistente')
+      await goTo(teacher, '/asistente')
+      await teacher.getByTestId('ai-goal-questions').click()
       await teacher.getByTestId('ai-topic').fill('Señales preventivas y marcas viales')
       await teacher.getByTestId('ai-run').click()
       await expect(teacher.getByTestId('ai-drafts')).toBeVisible()
@@ -381,7 +383,7 @@ a) Sí
       await teacher.evaluate(() => document.querySelector('.main')?.scrollBy(0, 260))
       await shot(teacher, '30-asistente-ia', { clearToasts: true })
       await teacher.getByTestId('ai-save').click()
-      await teacher.goto('/#/preguntas?estado=draft')
+      await goTo(teacher, '/preguntas?estado=draft')
       await expect(teacher.getByTestId('question-card')).toHaveCount(2)
       await expect(teacher.getByTestId('question-card').first()).toContainText('Generada por IA')
     } finally {

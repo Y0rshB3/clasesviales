@@ -3,10 +3,10 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, GraduationCap, Monitor, Sparkles } from 'lucide-vue-next'
 import type { MonitorInfo } from '@shared/types'
-import { formatMinutes } from '@shared/time'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { useDemo } from '@/composables/useDemo'
+import DurationPicker from '@/components/DurationPicker.vue'
 
 const router = useRouter()
 const ui = useUi()
@@ -26,7 +26,7 @@ async function finish(createClass: boolean) {
   if (!createClass) return router.replace('/')
   const m = await ui.attempt(() => api.modules.create(moduleName.value || 'Mi primer módulo'))
   const c = await ui.attempt(() =>
-    api.classes.create({ moduleId: m?.id ?? null, title: className.value || 'Mi primera clase', targetMinutes: minutes.value, templateId: minutes.value <= 60 ? 'builtin:60' : 'builtin:90' }),
+    api.classes.create({ moduleId: m?.id ?? null, title: className.value || 'Mi primera clase', targetMinutes: minutes.value, templateId: minutes.value <= 75 ? 'builtin:60' : 'builtin:90' }),
   )
   router.replace(c ? `/clases/${c.id}` : '/')
 }
@@ -69,8 +69,9 @@ async function finish(createClass: boolean) {
             <h2>Su primer módulo y su primera clase</h2>
             <label class="field"><span>Módulo</span><input v-model="moduleName" class="input" data-testid="welcome-module" /></label>
             <label class="field"><span>Clase</span><input v-model="className" class="input" placeholder="Ej.: Señalización vial" data-testid="welcome-class" /></label>
-            <div class="chips">
-              <button v-for="m in [60, 90]" :key="m" class="chip" :aria-pressed="minutes === m" @click="minutes = m">{{ formatMinutes(m) }}</button>
+            <div class="field">
+              <span>Duración de la clase</span>
+              <DurationPicker v-model="minutes" />
             </div>
           </div>
         </div>

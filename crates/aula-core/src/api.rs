@@ -353,6 +353,16 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let x: A = args(a)?;
             ok(crate::slides::insert(&core.db(), &x.title, None, &x.deck)?)
         }
+        "resources.tags" => ok(resources::list_tags(&core.db())?),
+        "resources.setTags" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                tags: Vec<String>,
+            }
+            let x: A = args(a)?;
+            ok(resources::set_tags(&mut core.db(), &x.id, &x.tags)?)
+        }
         "resources.checkMissing" => ok(crate::library::check_missing(&core.db(), &core.paths().library_dir)?),
 
         // ---------- Preguntas ----------
@@ -447,6 +457,45 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             }
             let x: A = args(a)?;
             ok(legal::update_article(&core.db(), &x.id, &x.input)?)
+        }
+        "legal.parse" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+            }
+            let x: A = args(a)?;
+            if x.text.len() > 30 * 1024 * 1024 {
+                return Err(AppError::user("El texto es demasiado largo."));
+            }
+            ok(crate::lawtext::split_articles(&x.text))
+        }
+        "legal.fetchUrl" => {
+            #[derive(Deserialize)]
+            struct A {
+                url: String,
+            }
+            let x: A = args(a)?;
+            ok(crate::lawtext::fetch(core, &x.url).await?)
+        }
+        "legal.importArticles" => {
+            #[derive(Deserialize)]
+            struct A {
+                target: legal::ImportTarget,
+                articles: Vec<crate::lawtext::ArticleDraft>,
+            }
+            let x: A = args(a)?;
+            let (source_id, count) = legal::import_articles(&mut core.db(), &x.target, &x.articles)?;
+            ok(json!({ "sourceId": source_id, "count": count }))
+        }
+        "legal.setSummary" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                summary: String,
+                status: SummaryStatus,
+            }
+            let x: A = args(a)?;
+            ok(legal::set_summary(&core.db(), &x.id, &x.summary, x.status)?)
         }
         "legal.deleteArticle" => {
             let x: Id = args(a)?;
