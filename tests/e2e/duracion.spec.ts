@@ -1,5 +1,6 @@
 // Duración de la clase: además de 1 h, 1 h 30 min y 2 h, cualquier otra en horas y minutos.
 import { test, expect, type Page } from '@playwright/test'
+import { goTo } from './fixtures'
 import { resolve } from 'node:path'
 
 const SHOTS = resolve('docs/capturas')
@@ -21,8 +22,7 @@ test.describe.serial('Duración de la clase', () => {
 
   test('1. Bienvenida: primera clase de 1 h 45 min', async () => {
     await invoke(teacher, 'settings.update', { patch: { firstRunDone: false } })
-    await teacher.goto('/#/bienvenida')
-    await teacher.reload()
+    await goTo(teacher, '/bienvenida', { reload: true })
     await expect(teacher.getByTestId('welcome')).toBeVisible()
     await teacher.getByTestId('welcome-next').click()
     await teacher.getByTestId('welcome-class').fill('Clase larga')
@@ -41,7 +41,7 @@ test.describe.serial('Duración de la clase', () => {
   })
 
   test('2. Nueva clase de 45 minutos', async () => {
-    await teacher.goto('/#/clases')
+    await goTo(teacher, '/clases')
     await teacher.getByRole('button', { name: 'Nueva clase' }).first().click()
     await teacher.getByTestId('class-title').fill('Clase corta')
     await teacher.getByTestId('template-builtin:60').click()

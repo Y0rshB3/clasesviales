@@ -4,6 +4,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { resolve } from 'node:path'
+import { openApp } from './fixtures'
 
 const SHOTS = resolve('docs/capturas')
 const SITE = 'http://127.0.0.1:11997'
@@ -70,10 +71,7 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
     await new Promise<void>((r) => site.listen(11997, '127.0.0.1', () => r()))
     await new Promise<void>((r) => ai.listen(11996, '127.0.0.1', () => r()))
     teacher = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })).newPage()
-    await teacher.goto('/')
-    await invoke(teacher, 'settings.update', { patch: { firstRunDone: true, aiProvider: 'ollama', ollamaUrl: AI, ollamaModel: 'modelo-local' } })
-    await teacher.goto('/#/normativa')
-    await teacher.reload()
+    await openApp(teacher, '/normativa', { aiProvider: 'ollama', ollamaUrl: AI, ollamaModel: 'modelo-local' })
     await expect(teacher.getByTestId('legislation')).toBeVisible()
   })
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Download, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ArticleInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
 import { api } from '@/services/api'
@@ -23,9 +24,16 @@ async function loadSources() {
 async function loadArticles() {
   articles.value = (await ui.attempt(() => api.legal.articles({ sourceId: search.value ? null : sourceId.value, search: search.value || null }))) ?? []
 }
+const route = useRoute()
 onMounted(async () => {
   await loadSources()
   await loadArticles()
+  // Desde el asistente: «Buscar y guardar artículos» abre «Traer artículos» con lo que escribió.
+  const q = route.query.traer
+  if (typeof q === 'string' && q) {
+    importQuery.value = q === '1' ? '' : q
+    importing.value = true
+  }
 })
 watch(sourceId, loadArticles)
 let t: number | undefined
@@ -89,6 +97,7 @@ const badge = (v: ValidationStatus) => (v === 'validated' ? 'badge-ok' : 'badge-
 
 // ---------- Traer artículos ----------
 const importing = ref(false)
+const importQuery = ref('')
 async function afterImport(id: string) {
   search.value = ''
   sourceId.value = id
@@ -262,7 +271,7 @@ async function saveSummary() {
       </template>
     </Modal>
 
-    <ImportLawDialog v-if="importing" :sources="sources" @close="importing = false" @saved="afterImport" />
+    <ImportLawDialog v-if="importing" :sources="sources" :initial-query="importQuery" @close="importing = false" @saved="afterImport" />
 
     <Modal v-if="summaryFor" :title="`Resumen · ${summaryFor.number ? `Artículo ${summaryFor.number}` : summaryFor.title}`" wide @close="closeSummary">
       <p class="subtle">{{ summaryFor.sourceName }}</p>

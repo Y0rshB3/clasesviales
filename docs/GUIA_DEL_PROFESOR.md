@@ -244,9 +244,27 @@ La clave se guarda en el Administrador de credenciales de Windows. No la compart
 2. Abra el **Símbolo del sistema** (busque «cmd» en el menú Inicio), pegue el comando que muestra Ajustes (`ollama pull llama3.2:3b`) y pulse Enter. Descarga un modelo pequeño, de unos 2 GB.
 3. Vuelva a Ajustes y pulse **Probar conexión**. El modelo se elige solo.
 
-El asistente propone preguntas, planes de clase, ejemplos y mejoras. Todo queda como **borrador** que usted revisa y aprueba: **no es una fuente legal**.
+### Cómo se usa: «¿Qué quiere hacer?»
 
-![Asistente IA](capturas/30-asistente-ia.jpg)
+El **Asistente IA** empieza preguntando qué necesita, y después lo lleva paso a paso:
+
+- **Armar una clase completa:**
+  1. Escriba el tema y elija cuánto dura. La IA propone **el plan**: las partes con sus minutos.
+  2. Pulse **Crear la clase y seguir**. La IA propone **las diapositivas**, que se agregan a la parte del tema.
+  3. Después propone **las preguntas para el celular**, que se agregan a la parte de preguntas.
+  4. Al final ve «¡Su clase está armada!» y puede abrirla para revisarla.
+
+  Puede **saltar** las diapositivas o las preguntas.
+- **Hacer diapositivas** o **Preparar preguntas para el celular:** primero le pregunta **para qué es**: la próxima clase, otra de sus clases o solo un tema. Si es para una clase, se agregan directamente en la parte que usted elija.
+- **Buscar y guardar artículos o leyes:** lo lleva a **Normativa → Traer artículos** con lo que escribió. La IA no busca leyes por su cuenta, porque podría inventarlas.
+- **Mejorar una presentación:** elija un PDF, un PowerPoint o sus diapositivas, y le sugiere mejoras.
+- **Explicar un artículo con ejemplos** e **Ideas para la clase** (ejemplos prácticos u objetivos).
+
+![Asistente IA](capturas/48-asistente-inicio.jpg)
+
+![Clase armada paso a paso](capturas/49-asistente-clase-lista.jpg)
+
+Todo lo que propone queda como **borrador** que usted revisa y aprueba: **no es una fuente legal**. Las preguntas se guardan en borrador hasta que usted las aprueba.
 
 ---
 

@@ -1,6 +1,6 @@
 // Genera los archivos de prueba: presentación PDF (6 diapositivas), video y una imagen.
 // Contenido genérico de ejemplo; no representa normativa real.
-import { chromium } from '@playwright/test'
+import { chromium, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -64,4 +64,48 @@ export async function makeFixtures() {
     '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-t', '8',
     '-vf', filter, '-c:v', 'libvpx-vp9', '-b:v', '800k', '-pix_fmt', 'yuv420p', VIDEO,
   ])
+}
+
+// Identificador de cada pantalla, para comprobar que se llegó a ella.
+const VIEW_IDS: Record<string, string> = {
+  '': 'home',
+  clases: 'classes',
+  materiales: 'library',
+  preguntas: 'questions',
+  normativa: 'legislation',
+  dictadas: 'sessions',
+  ajustes: 'settings',
+  asistente: 'assistant',
+  ayuda: 'help',
+  bienvenida: 'welcome',
+}
+
+/**
+ * Va a una pantalla (por ejemplo «/ajustes») y comprueba que se ve. Si la
+ * navegación no llegó (porque el enrutador aún estaba ocupado), lo intenta de nuevo.
+ */
+export async function goTo(page: Page, path: string, opts: { reload?: boolean } = {}) {
+  const first = path.replace(/^\//, '').split(/[/?#]/)[0]
+  const id = VIEW_IDS[first]
+  await expect(async () => {
+    await page.goto(`/#${path}`)
+    if (opts.reload) await page.reload()
+    if (id) await expect(page.getByTestId(id)).toBeVisible({ timeout: 5000 })
+  }).toPass({ timeout: 45_000 })
+}
+
+/**
+ * Abre la aplicación directamente en una pantalla, con los ajustes indicados.
+ * Espera a que termine de arrancar antes de cambiar de pantalla.
+ */
+export async function openApp(page: Page, path: string, patch: object = {}) {
+  await page.goto('/')
+  await page.locator('[data-testid="home"], [data-testid="welcome"]').first().waitFor()
+  await page.evaluate(
+    async (p) => {
+      await fetch('/api/invoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'settings.update', args: { patch: p } }) })
+    },
+    { firstRunDone: true, ...patch },
+  )
+  await goTo(page, path, { reload: true })
 }

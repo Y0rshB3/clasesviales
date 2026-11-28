@@ -1,14 +1,8 @@
 // «Probar con mi celular» en una pantalla de portátil (1280×720, como Windows con
 // la escala de pantalla aumentada): el QR no se sale de su recuadro ni tapa el texto.
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { resolve } from 'node:path'
-
-async function invoke(page: Page, cmd: string, args: object = {}) {
-  return page.evaluate(
-    async ([c, a]) => (await fetch('/api/invoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: c, args: a }) })).json(),
-    [cmd, args] as const,
-  )
-}
+import { openApp } from './fixtures'
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -16,10 +10,7 @@ for (const viewport of [
 ]) {
   test(`Probar con mi celular se ve bien en ${viewport.width}×${viewport.height}`, async ({ browser }) => {
     const page = await (await browser.newContext({ viewport, deviceScaleFactor: 2 })).newPage()
-    await page.goto('/')
-    await invoke(page, 'settings.update', { patch: { firstRunDone: true } })
-    await page.goto('/#/ajustes')
-    await page.reload()
+    await openApp(page, '/ajustes')
     await page.getByTestId('test-phone').click()
     const qr = page.getByTestId('test-qr')
     await expect(qr.locator('svg')).toBeVisible()
@@ -47,10 +38,7 @@ for (const viewport of [
 
 test('Asistente IA: pasos para conseguir la clave de Gemini y para instalar Ollama', async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage()
-  await page.goto('/')
-  await invoke(page, 'settings.update', { patch: { firstRunDone: true, aiProvider: 'none' } })
-  await page.goto('/#/ajustes')
-  await page.reload()
+  await openApp(page, '/ajustes', { aiProvider: 'none' })
   const opened = () => page.evaluate(() => (window as unknown as { __AULA_TEST__?: { opened?: string[] } }).__AULA_TEST__?.opened ?? [])
 
   await page.getByRole('button', { name: 'En línea (Gemini)' }).click()

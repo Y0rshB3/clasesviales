@@ -24,7 +24,7 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 | **Banco de preguntas**: pegar desde Word (correcta con `*`) o importar desde Excel | **Preguntas con celular** por el WiFi del aula: QR, código de 4 dígitos, resultados en vivo |
 | **Normativa**: artículos traídos de la página o el PDF oficial (o pegados), elegidos y resumidos en palabras simples; todo «Pendiente de validación» hasta revisarlo | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
 | **Clases dictadas**: porcentaje de aciertos, exportar a Excel y repasar las falladas | **Copias de seguridad** (.zip), copia automática al cerrar y papelera de 30 días |
-| **Asistente IA opcional y gratis** (Ollama local o Gemini, con los pasos para activarla): genera borradores que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
+| **Asistente IA guiado, opcional y gratis** (Ollama local o Gemini): pregunta «¿Qué quiere hacer?» y arma una clase completa paso a paso (plan, diapositivas y preguntas); todo es borrador que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
 | **Demostración** con contenido de ejemplo, que se borra al salir | Funciona **sin Internet**: la red local del aula basta para los celulares |
 
 ## Capturas
@@ -50,7 +50,7 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 | Interfaz, unitarias (`npm test`) | 22 de 22 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa (`npx playwright test`) | 30 de 30 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa (`npx playwright test`) | 33 de 33 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).

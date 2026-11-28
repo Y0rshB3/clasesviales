@@ -11,7 +11,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ sources: LegalSource[] }>()
+const props = defineProps<{ sources: LegalSource[]; initialQuery?: string }>()
 const emit = defineEmits<{ close: []; saved: [sourceId: string] }>()
 const ui = useUi()
 
@@ -23,7 +23,7 @@ interface Row extends ArticleDraft {
 }
 
 const origin = ref<Origin>('web')
-const query = ref('')
+const query = ref(props.initialQuery ?? '')
 const url = ref('')
 const pasted = ref('')
 const busy = ref('')

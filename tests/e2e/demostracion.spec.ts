@@ -1,6 +1,7 @@
 // Demostración: se abre con contenido de ejemplo y, al salir, se borra sin tocar
 // las clases del profesor.
 import { test, expect, type Page } from '@playwright/test'
+import { goTo } from './fixtures'
 import { resolve } from 'node:path'
 
 const SHOTS = resolve('docs/capturas')
@@ -33,8 +34,7 @@ test.describe.serial('Demostración', () => {
     await invoke(teacher, 'settings.update', { patch: { firstRunDone: true } })
     if (!(await titles(teacher)).length) await invoke(teacher, 'classes.create', { title: 'Mi clase real', templateId: 'builtin:60' })
     realClasses = await titles(teacher)
-    await teacher.goto('/#/')
-    await teacher.reload()
+    await goTo(teacher, '/', { reload: true })
     await expect(teacher.getByTestId('home')).toBeVisible()
   })
 
@@ -49,7 +49,7 @@ test.describe.serial('Demostración', () => {
     expect(await titles(teacher)).toEqual(['Repaso: semáforo y conducción segura', 'Señales de tránsito'])
     await shot(teacher, '39-demostracion-inicio')
     // Viene con clases dictadas y resultados.
-    await teacher.goto('/#/dictadas')
+    await goTo(teacher, '/dictadas')
     await expect(teacher.getByTestId('sessions')).toBeVisible()
     await expect(teacher.getByTestId('sessions')).toContainText('Grupo de la tarde')
     await expect(teacher.getByTestId('activity-result').first()).toBeVisible()
@@ -57,7 +57,7 @@ test.describe.serial('Demostración', () => {
 
   test('2. Dictar la clase de la demostración', async () => {
     await audience.goto('/audience.html')
-    await teacher.goto('/#/')
+    await goTo(teacher, '/')
     await teacher.getByTestId('start-next').click()
     await teacher.getByTestId('confirm-start').click()
     await expect(teacher.getByTestId('classroom')).toBeVisible()
