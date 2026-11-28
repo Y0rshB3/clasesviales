@@ -317,9 +317,9 @@ async function clearAiHistory() {
 
     <Modal v-if="testing" title="Probar con mi celular" @close="stopTest">
       <div v-if="cr.live" class="row" style="align-items: flex-start; gap: 20px">
-        <div style="width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px" v-html="cr.live.qrSvg" />
+        <div class="qr-box" data-testid="test-qr" v-html="cr.live.qrSvg" />
         <div class="col spacer">
-          <ol class="small" style="padding-left: 18px; margin: 0; line-height: 1.8">
+          <ol class="small" style="padding-left: 18px; margin: 0; line-height: 1.8" data-testid="test-steps">
             <li>Conecte su celular al mismo WiFi que este equipo.</li>
             <li>Escanee el código con la cámara del celular.</li>
             <li>O escriba en el navegador: <strong class="mono">{{ cr.live.url.replace('http://', '') }}</strong> (código {{ cr.live.pin }})</li>
@@ -368,3 +368,20 @@ async function clearAiHistory() {
     </Modal>
   </div>
 </template>
+
+<style scoped>
+.qr-box {
+  flex: 0 0 auto;
+  width: 200px;
+  height: 200px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 6px;
+  box-sizing: border-box;
+}
+.qr-box :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+</style>

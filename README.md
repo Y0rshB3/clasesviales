@@ -50,7 +50,7 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 | Interfaz, unitarias (`npm test`) | 19 de 19 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa (`npx playwright test`) | 27 de 27 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa (`npx playwright test`) | 29 de 29 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
