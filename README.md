@@ -22,7 +22,7 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 | **PowerPoint** (.pptx) convertido solo a PDF, además de **PDF** por rangos de páginas, **videos** e **imágenes** arrastrados desde el Explorador | **Botón de emergencia** (tecla **B**) y pantalla de espera |
 | **Diapositivas propias**: 5 diseños simples, estilo azul, claro u oscuro, notas privadas por diapositiva y borrador con IA | Vista previa idéntica a lo que verán los alumnos |
 | **Banco de preguntas**: pegar desde Word (correcta con `*`) o importar desde Excel | **Preguntas con celular** por el WiFi del aula: QR, código de 4 dígitos, resultados en vivo |
-| **Normativa**: fuentes y artículos cargados por el profesor, con estado «Pendiente de validación» | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
+| **Normativa**: artículos traídos de la página o el PDF oficial (o pegados), elegidos y resumidos en palabras simples; todo «Pendiente de validación» hasta revisarlo | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
 | **Clases dictadas**: porcentaje de aciertos, exportar a Excel y repasar las falladas | **Copias de seguridad** (.zip), copia automática al cerrar y papelera de 30 días |
 | **Asistente IA opcional** (Ollama local o Gemini): genera borradores que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
 | **Demostración** con contenido de ejemplo, que se borra al salir | Funciona **sin Internet**: la red local del aula basta para los celulares |
@@ -46,11 +46,11 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 132 de 132 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 142 de 142 |
 | Interfaz, unitarias (`npm test`) | 19 de 19 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración y duraciones (`npx playwright test`) | 23 de 23 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa (`npx playwright test`) | 27 de 27 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).

@@ -112,9 +112,37 @@ Pulse **Plantilla Excel**, complétela, guárdela como CSV y use **Importar Exce
 
 ## 4. Normativa
 
-En **Normativa** cargue las normas y artículos copiándolos de la **fuente oficial**. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta.
+En **Normativa** se guardan las normas y los artículos que respaldan sus preguntas. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta, o como una parte más de la clase.
 
 ![Normativa](capturas/05-normativa.jpg)
+
+### Traer artículos (sin copiarlos uno por uno)
+
+Pulse **Traer artículos** y elija de dónde:
+
+- **Desde Internet:**
+  1. Escriba qué norma busca y pulse **Buscar en Internet**. Se abre el navegador.
+  2. Entre a la página **oficial** (gaceta o registro oficial, congreso o ministerio) y copie su dirección o la de su PDF.
+  3. Péguela en Aula Digital y pulse **Traer**.
+- **Desde un PDF:** elija el PDF oficial que descargó. No necesita Internet, y el PDF también queda en Materiales.
+- **Pegar texto:** pegue el texto copiado de la fuente oficial (puede ser la norma completa).
+
+Aula Digital separa el texto en artículos. Use la búsqueda (por ejemplo, «peatón» o «45»), marque los que quiere y pulse **Guardar**. Con **Recortar** puede quedarse solo con una parte del texto.
+
+![Traer artículos](capturas/43-traer-articulos.jpg)
+
+> Todo lo que se trae así queda **«Pendiente de validación»** hasta que usted lo compare con el texto oficial vigente. Transiteca y otros servicios de suscripción no se pueden copiar: use siempre la fuente oficial.
+
+### Resumir en palabras simples
+
+En cada artículo, **Resumir** abre el texto oficial y un espacio para el resumen. Puede escribirlo usted o pulsar **Pedir un resumen a la IA**:
+
+- **Ollama** es gratis y funciona en este equipo.
+- **Gemini** tiene un plan gratuito y funciona en línea.
+
+El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Revisé el resumen»**: solo entonces el proyector lo muestra en grande, con el texto oficial más pequeño debajo. El texto oficial nunca se modifica.
+
+![Resumen en el proyector](capturas/45-alumnos-resumen.jpg)
 
 ---
 

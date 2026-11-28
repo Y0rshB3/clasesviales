@@ -97,6 +97,29 @@
   white-space: pre-wrap;
   color: #e2e8f0;
 }
+.article-summary-label {
+  font-size: 2.4cqh;
+  color: #fcd34d;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  margin: 0 0 1cqh;
+}
+.article-summary {
+  font-size: 4.6cqh;
+  line-height: 1.4;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 3cqh;
+}
+.article-text--official {
+  font-size: 2.6cqh;
+  color: #94a3b8;
+  max-height: 30cqh;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
 .article-note {
   position: absolute;
   bottom: 3cqh;

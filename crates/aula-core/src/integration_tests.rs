@@ -601,3 +601,108 @@ fn leftover_demo_is_removed_when_the_app_opens() {
     assert!(!dir.path().join(crate::core::DEMO_DIR).exists(), "si se cerró durante la demostración, se borra al abrir");
     assert!(!core.demo_active());
 }
+
+#[tokio::test]
+async fn law_articles_from_official_page_pdf_and_ai_summary() {
+    use axum::http::header::CONTENT_TYPE;
+    use axum::routing::{get, post};
+    // Sitio «oficial» de prueba (texto inventado, no es normativa real) y un Ollama simulado.
+    const HTML: &str = "<html><head><title>Ley de prueba</title></head><body><nav>Inicio</nav>\
+        <h2>CAPÍTULO I</h2><h3>DE LAS SEÑALES</h3>\
+        <p>Artículo 1.- Objeto.- Esta ley de prueba regula el tránsito de ejemplo.</p>\
+        <p>Artículo 2.- Las señales de prueba se respetan siempre.</p>\
+        <p>Artículo 3.- Texto largo de prueba. Segunda oración que el profesor no quiere.</p></body></html>";
+    let app = axum::Router::new()
+        .route("/ley.html", get(|| async { ([(CONTENT_TYPE, "text/html; charset=utf-8")], HTML) }))
+        .route("/documentos/Ley%20de%20prueba.pdf", get(|| async { ([(CONTENT_TYPE, "application/pdf")], include_bytes!("../demo/lectura.pdf").to_vec()) }))
+        .route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) }))
+        .route(
+            "/api/chat",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let prompt = body.to_string();
+                assert!(prompt.contains("Las señales de prueba se respetan siempre"), "se envía el texto del artículo");
+                axum::Json(json!({"message": {"role": "assistant", "content": json!({"text": "Hay que respetar siempre las señales."}).to_string()}}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_dir, core, rec) = setup();
+
+    // Página web oficial → texto → artículos.
+    let page = call(&core, "legal.fetchUrl", json!({"url": format!("{base}/ley.html")})).await;
+    assert_eq!(page["kind"], "html");
+    assert_eq!(page["title"], "Ley de prueba");
+    assert!(!page["text"].as_str().unwrap().contains("Inicio"), "sin el menú del sitio");
+    let drafts = call(&core, "legal.parse", json!({"text": page["text"]})).await;
+    let drafts = drafts.as_array().unwrap();
+    assert_eq!(drafts.len(), 3);
+    assert_eq!(drafts[0]["title"], "Objeto");
+    assert_eq!(drafts[0]["category"], "De las señales");
+    // El profesor elige el 2 y un fragmento del 3.
+    let mut third = drafts[2].clone();
+    third["text"] = json!("Texto largo de prueba.");
+    let r = call(
+        &core,
+        "legal.importArticles",
+        json!({"target": {"newSource": {"name": "Ley de prueba", "url": page["url"], "validationStatus": "validated"}},
+               "articles": [drafts[1], third]}),
+    )
+    .await;
+    assert_eq!(r["count"], 2);
+    let source = call(&core, "legal.sources", json!({})).await[0].clone();
+    assert_eq!(source["validationStatus"], "pending", "lo traído de Internet queda pendiente aunque se pida otra cosa");
+    let arts = call(&core, "legal.articles", json!({"sourceId": r["sourceId"]})).await;
+    assert_eq!(arts.as_array().unwrap().len(), 2);
+    assert_eq!(arts[1]["text"], "Texto largo de prueba.");
+    assert!(arts.as_array().unwrap().iter().all(|a| a["validationStatus"] == "pending"));
+    let art_id = arts[0]["id"].as_str().unwrap().to_string();
+    // Se pueden agregar más artículos a la misma fuente.
+    call(&core, "legal.importArticles", json!({"target": {"sourceId": r["sourceId"]}, "articles": [drafts[0]]})).await;
+    assert_eq!(call(&core, "legal.articles", json!({"sourceId": r["sourceId"]})).await.as_array().unwrap().len(), 3);
+
+    // PDF oficial: se guarda en Materiales para leer su texto.
+    let pdf = call(&core, "legal.fetchUrl", json!({"url": format!("{base}/documentos/Ley%20de%20prueba.pdf")})).await;
+    assert_eq!(pdf["kind"], "pdf");
+    let res = call(&core, "resources.get", json!({"id": pdf["resourceId"]})).await;
+    assert_eq!(res["kind"], "pdf");
+    assert_eq!(res["title"], "Ley de prueba");
+
+    // Errores claros; Transiteca no se copia.
+    for (url, msg) in [
+        (format!("{base}/no-existe"), "404"),
+        ("https://www.transiteca.com/ley".to_string(), "Transiteca"),
+        ("no es una dirección".to_string(), "https://"),
+    ] {
+        let e = dispatch(&core, "legal.fetchUrl", json!({"url": url})).await.unwrap_err();
+        assert!(e.message.contains(msg), "{url}: {}", e.message);
+    }
+
+    // Resumen con la IA (Ollama simulado): es un borrador hasta que el profesor lo revisa.
+    call(&core, "settings.update", json!({"patch": {"aiProvider": "ollama", "ollamaUrl": base, "ollamaModel": "llama-prueba"}})).await;
+    let ai = call(&core, "ai.run", json!({"request": {"action": "summarize_article", "articleIds": [art_id], "jobId": "s1"}})).await;
+    assert_eq!(ai["text"], "Hay que respetar siempre las señales.");
+    let a = call(&core, "legal.setSummary", json!({"id": art_id, "summary": ai["text"], "status": "draft"})).await;
+    assert_eq!(a["summaryStatus"], "draft");
+    assert_eq!(a["text"], "Las señales de prueba se respetan siempre.", "el texto oficial no cambia");
+
+    // En clase: el borrador no se proyecta; el resumen revisado, sí.
+    let class = call(&core, "classes.create", json!({"title": "Normas", "templateId": "builtin:empty"})).await;
+    call(&core, "items.add", json!({"blockId": class["blocks"][0]["id"], "itemType": "article", "refId": art_id})).await;
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "article");
+    assert!(v["audience"]["stage"]["summary"].is_null(), "un borrador de la IA no se proyecta");
+    call(&core, "classroom.end", json!({})).await;
+    call(&core, "legal.setSummary", json!({"id": art_id, "summary": "Respete siempre las señales.", "status": "approved"})).await;
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["summary"], "Respete siempre las señales.");
+    assert!(rec.audience.lock().unwrap().iter().all(|s| !s.contains("Hay que respetar siempre")), "el borrador nunca llegó al proyector");
+    call(&core, "classroom.end", json!({})).await;
+    // Un resumen vacío lo quita.
+    let a = call(&core, "legal.setSummary", json!({"id": art_id, "summary": "  ", "status": "approved"})).await;
+    assert_eq!(a["summaryStatus"], "none");
+}

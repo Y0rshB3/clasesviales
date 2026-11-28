@@ -127,7 +127,8 @@ const ARTICLE_SELECT: &str = "
     SELECT a.id, a.source_id, s.name, a.number, a.title, a.text, a.category,
            CASE WHEN a.validation_status = 'validated' AND s.validation_status = 'validated' THEN 'validated' ELSE 'pending' END,
            (SELECT count(*) FROM question_articles qa JOIN questions q ON q.id = qa.question_id
-             WHERE qa.article_id = a.id AND q.deleted_at IS NULL)
+             WHERE qa.article_id = a.id AND q.deleted_at IS NULL),
+           a.summary, a.summary_status
     FROM legal_articles a JOIN legal_sources s ON s.id = a.source_id
     WHERE a.deleted_at IS NULL AND s.deleted_at IS NULL";
 
@@ -142,7 +143,68 @@ fn article_row(r: &rusqlite::Row) -> rusqlite::Result<LegalArticle> {
         category: r.get(6)?,
         validation_status: ValidationStatus::parse(&r.get::<_, String>(7)?),
         question_count: r.get(8)?,
+        summary: r.get(9)?,
+        summary_status: SummaryStatus::parse(&r.get::<_, String>(10)?),
     })
+}
+
+/// Guarda el resumen de un artículo. Un resumen vacío lo quita.
+pub fn set_summary(conn: &Connection, id: &str, summary: &str, status: SummaryStatus) -> AppResult<LegalArticle> {
+    get_article(conn, id)?;
+    let summary = clean_text(summary, 3000);
+    let status = if summary.is_empty() { SummaryStatus::None } else if status == SummaryStatus::None { SummaryStatus::Draft } else { status };
+    conn.execute(
+        "UPDATE legal_articles SET summary = ?2, summary_status = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, summary, status.as_str(), now_ms()],
+    )?;
+    get_article(conn, id)
+}
+
+/// Fuente para los artículos traídos: una existente o una nueva.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ImportTarget {
+    pub source_id: Option<String>,
+    pub new_source: Option<SourceInput>,
+}
+
+/// Guarda los artículos que el profesor eligió. Todos quedan «Pendiente de validación».
+pub fn import_articles(conn: &mut Connection, target: &ImportTarget, drafts: &[crate::lawtext::ArticleDraft]) -> AppResult<(String, usize)> {
+    if drafts.is_empty() {
+        return Err(AppError::user("Marque al menos un artículo."));
+    }
+    if drafts.len() > crate::lawtext::MAX_DRAFTS {
+        return Err(AppError::user("Son demasiados artículos de una vez."));
+    }
+    let tx = conn.transaction()?;
+    let source_id = match (&target.source_id, &target.new_source) {
+        (Some(id), _) => get_source(&tx, id)?.id,
+        (None, Some(s)) => {
+            let mut s = s.clone();
+            s.validation_status = Some(ValidationStatus::Pending);
+            create_source(&tx, &s)?.id
+        }
+        (None, None) => return Err(AppError::user("Elija la fuente o escriba el nombre de la norma.")),
+    };
+    let mut n = 0;
+    for (i, d) in drafts.iter().enumerate() {
+        let input = ArticleInput {
+            source_id: source_id.clone(),
+            number: d.number.clone(),
+            title: d.title.clone(),
+            text: d.text.clone(),
+            category: d.category.clone(),
+            validation_status: Some(ValidationStatus::Pending),
+        };
+        create_article(&tx, &input).map_err(|e| match e {
+            AppError::User(m) => AppError::user(format!("Artículo {} ({}): {m}", if d.number.is_empty() { (i + 1).to_string() } else { d.number.clone() }, i + 1)),
+            other => other,
+        })?;
+        n += 1;
+    }
+    tx.commit()?;
+    Ok((source_id, n))
 }
 
 pub fn get_article(conn: &Connection, id: &str) -> AppResult<LegalArticle> {

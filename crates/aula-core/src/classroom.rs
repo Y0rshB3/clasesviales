@@ -108,6 +108,8 @@ pub enum AudienceStage {
         title: String,
         text: String,
         pending_validation: bool,
+        /// Resumen revisado por el profesor (los borradores de la IA no se proyectan).
+        summary: Option<String>,
     },
     Countdown {
         #[ts(type = "number")]
@@ -492,6 +494,7 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
             title: a.title.clone(),
             text: a.text.clone(),
             pending_validation: a.validation_status == ValidationStatus::Pending,
+            summary: (a.summary_status == SummaryStatus::Approved && !a.summary.is_empty()).then(|| a.summary.clone()),
         };
     }
     if let Some(q) = &item.question {

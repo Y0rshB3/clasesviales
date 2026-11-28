@@ -207,6 +207,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE resources_new RENAME TO resources;
     CREATE INDEX idx_resources_sha ON resources(sha256);
     "#,
+    // v3 — resumen de cada artículo, escrito por el profesor o borrador de la IA.
+    // Solo un resumen revisado («approved») se muestra en el proyector.
+    r#"
+    ALTER TABLE legal_articles ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+    ALTER TABLE legal_articles ADD COLUMN summary_status TEXT NOT NULL DEFAULT 'none'
+        CHECK (summary_status IN ('none','draft','approved'));
+    "#,
 ];
 
 pub fn schema_version() -> i32 {
