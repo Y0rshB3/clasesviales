@@ -44,3 +44,31 @@ for (const viewport of [
     await page.close()
   })
 }
+
+test('Asistente IA: pasos para conseguir la clave de Gemini y para instalar Ollama', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage()
+  await page.goto('/')
+  await invoke(page, 'settings.update', { patch: { firstRunDone: true, aiProvider: 'none' } })
+  await page.goto('/#/ajustes')
+  await page.reload()
+  const opened = () => page.evaluate(() => (window as unknown as { __AULA_TEST__?: { opened?: string[] } }).__AULA_TEST__?.opened ?? [])
+
+  await page.getByRole('button', { name: 'En línea (Gemini)' }).click()
+  const help = page.getByTestId('gemini-help')
+  await expect(help).toContainText('Cómo conseguir su clave gratis')
+  await expect(help).toContainText('Crear clave de API')
+  await page.getByTestId('gemini-open').click()
+  expect((await opened()).at(-1)).toBe('https://aistudio.google.com/app/apikey')
+  await expect(page.getByText('Siga los pasos de «Cómo conseguir su clave gratis»')).toBeVisible()
+  await help.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: resolve('docs/capturas/47-clave-gemini.jpg'), type: 'jpeg', quality: 82 })
+
+  await page.getByRole('button', { name: 'Local (Ollama)' }).click()
+  await expect(page.getByTestId('ollama-help')).toContainText('ollama pull')
+  await page.getByTestId('ollama-open').click()
+  expect((await opened()).at(-1)).toBe('https://ollama.com/download')
+
+  await page.getByRole('button', { name: 'Sin IA' }).click()
+  await page.close()
+})

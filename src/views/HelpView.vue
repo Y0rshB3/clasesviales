@@ -66,6 +66,18 @@ const guides = [
     ],
   },
   {
+    id: 'ia',
+    title: 'Asistente IA gratis',
+    steps: [
+      'La IA es opcional: toda la aplicación funciona sin ella. Sirve para proponer preguntas, diapositivas, planes de clase y resúmenes, que usted siempre revisa.',
+      'Opción 1, Ollama (gratis, en este equipo, sin Internet): en Ajustes → Asistente IA elija «Local (Ollama)», pulse «Descargar Ollama», instálelo y siga los pasos que aparecen allí.',
+      'Opción 2, Gemini (gratis, por Internet): en Ajustes → Asistente IA elija «En línea (Gemini)», lea el aviso y pulse «Abrir Google AI Studio».',
+      'En Google AI Studio entre con su cuenta de Gmail y pulse «Crear clave de API» («Create API key»). Copie la clave (suele empezar con «AIza»).',
+      'Vuelva a Ajustes, pegue la clave, pulse «Guardar clave» y después «Probar conexión». La clave se guarda en el Administrador de credenciales de Windows.',
+      'No envíe datos personales de alumnos a la IA en línea, y no comparta su clave con nadie.',
+    ],
+  },
+  {
     id: 'videos',
     title: 'Videos que no se reproducen',
     steps: [

@@ -10,7 +10,7 @@
 | Lógica de la interfaz | Vitest | 19 | ✅ 19 de 19 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa | Playwright + `aula-bridge` | 29 | ✅ 29 de 29 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa | Playwright + `aula-bridge` | 30 | ✅ 30 de 30 |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
 | Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
 
@@ -117,7 +117,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
 
-## 3. Extremo a extremo: Playwright (29 pruebas, 51 capturas)
+## 3. Extremo a extremo: Playwright (30 pruebas, 52 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -151,6 +151,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 26 | Pegar texto; Transiteca | Transiteca se rechaza con un aviso claro; el texto pegado se separa y se guarda en una fuente nueva, pendiente |
 | 27 | Resumir con la IA | Ollama simulado propone el resumen (aviso de borrador); tras «Revisé», el proyector muestra «En palabras simples» y el texto oficial debajo |
 | 28–29 | «Probar con mi celular» en portátil | En 1280×720 y 1024×640: el QR queda dentro de su recuadro, no tapa las instrucciones y la ventana no necesita barra de desplazamiento (antes el QR se salía y tapaba el paso 3) |
+| 30 | Asistente IA gratis | Al elegir Gemini aparecen los pasos para conseguir la clave y «Abrir Google AI Studio» abre su página de claves; al elegir Ollama, los pasos, el comando del modelo y «Descargar Ollama» |
 
 Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
 

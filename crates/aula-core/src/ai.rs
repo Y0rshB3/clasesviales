@@ -165,7 +165,7 @@ pub async fn status(core: &Core) -> AiStatus {
         "gemini" => {
             st.model = s.gemini_model.clone();
             let Some(key) = core.secrets.get(GEMINI_SECRET) else {
-                st.message = "Falta la clave de Gemini. Puede crearla en Google AI Studio y pegarla en Ajustes.".into();
+                st.message = "Falta la clave de Gemini. Siga los pasos de «Cómo conseguir su clave gratis», aquí arriba.".into();
                 return st;
             };
             match gemini_models(&key).await {
@@ -289,7 +289,7 @@ async fn complete_json(core: &Core, s: &Settings, user: &str, schema: &Value) ->
             let key = core
                 .secrets
                 .get(GEMINI_SECRET)
-                .ok_or_else(|| AppError::user("Falta la clave de Gemini en Ajustes."))?;
+                .ok_or_else(|| AppError::user("Falta la clave de Gemini. En Ajustes → Asistente IA están los pasos para conseguirla gratis."))?;
             let body = json!({
                 "systemInstruction": { "parts": [{ "text": SYSTEM }] },
                 "contents": [{ "role": "user", "parts": [{ "text": user }] }],
