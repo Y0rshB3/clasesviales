@@ -20,6 +20,22 @@ export function formatMinutes(min: number): string {
   return r === 0 ? `${h} h` : `${h} h ${r} min`
 }
 
+/** Duración mínima y máxima de una clase (minutos). */
+export const CLASS_MIN_MINUTES = 10
+export const CLASS_MAX_MINUTES = 6 * 60 + 55
+
+/** 105 → { h: 1, m: 45 } */
+export function toHoursMinutes(total: number): { h: number; m: number } {
+  const t = Math.max(0, Math.round(total))
+  return { h: Math.floor(t / 60), m: t % 60 }
+}
+
+/** Horas y minutos elegidos → minutos de la clase, dentro de los límites. */
+export function classMinutes(h: number, m: number): number {
+  const total = Math.round(h) * 60 + Math.round(m)
+  return Math.min(CLASS_MAX_MINUTES, Math.max(CLASS_MIN_MINUTES, total))
+}
+
 export type PaceStatus = 'not_started' | 'on_time' | 'late' | 'early'
 
 export interface Pace {

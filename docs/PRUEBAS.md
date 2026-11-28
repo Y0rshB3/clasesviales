@@ -7,10 +7,10 @@
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
 | Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración) | `cargo test -p aula-core` | 132 | ✅ 132 de 132 |
-| Lógica de la interfaz | Vitest | 17 | ✅ 17 de 17 |
+| Lógica de la interfaz | Vitest | 19 | ✅ 19 de 19 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas y demostración | Playwright + `aula-bridge` | 20 | ✅ 20 de 20 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración y duraciones | Playwright + `aula-bridge` | 23 | ✅ 23 de 23 |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
 | Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
 
@@ -93,7 +93,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Se puede volver a abrir y empieza de cero (no acumula). Con una clase real en curso no se abre.
 - Si la aplicación se cerró en plena demostración, los restos se borran al volver a abrirla.
 
-## 2. Interfaz: Vitest (17 pruebas)
+## 2. Interfaz: Vitest (19 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -106,8 +106,9 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - «A tiempo», «Vas 6 min atrasado» y «Vas 6 min adelantado»;
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
+- **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
 
-## 3. Extremo a extremo: Playwright (20 pruebas, 46 capturas)
+## 3. Extremo a extremo: Playwright (23 pruebas, 47 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -133,6 +134,9 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 18 | Abrir la demostración | Desde el menú: diálogo, franja azul, Inicio con «Señales de tránsito», solo las 2 clases de la demostración y clases dictadas con resultados |
 | 19 | Dictar la demostración | Portada en el proyector, nota privada solo en Mi pantalla, imagen de la señal de PARE y el video WebM se reproduce |
 | 20 | Salir de la demostración | Confirmación, la franja desaparece, «Demostración borrada» y las clases y clases dictadas del profesor son las de antes |
+| 21 | Duración en la bienvenida | «Otra duración» 1 h 45 min: la plantilla de 90 se ajusta y sus 7 partes suman 1 h 45 min |
+| 22 | Nueva clase de 45 min | Plantilla de 60 ajustada a 45 minutos |
+| 23 | Duración en el editor | Cambiar a 2 h y después a 2 h 15 min; queda guardado al recargar |
 
 Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
 

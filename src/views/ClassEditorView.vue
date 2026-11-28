@@ -24,7 +24,6 @@ import {
 } from 'lucide-vue-next'
 import type { Block, BlockItem, BlockKind, ClassDetail, ItemType, Module } from '@shared/types'
 import { formatDuration } from '@shared/format'
-import { formatMinutes } from '@shared/time'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { useImport } from '@/composables/useImport'
@@ -34,6 +33,7 @@ import TimeBar from '@/components/TimeBar.vue'
 import SyncedInput from '@/components/SyncedInput.vue'
 import ContentPicker from '@/components/ContentPicker.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
+import DurationPicker from '@/components/DurationPicker.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -46,7 +46,6 @@ const selectedBlock = ref<string | null>(null)
 const picker = ref<{ block: Block; tab: ItemType } | null>(null)
 const openNotes = ref<Record<string, boolean>>({})
 const start = ref<null | 'start' | 'rehearse'>(null)
-const custom = ref(false)
 
 async function load() {
   detail.value = (await ui.attempt(() => api.classes.get(props.id))) ?? null
@@ -55,7 +54,6 @@ async function load() {
     const firstContent = detail.value.blocks.find((b) => b.kind === 'content') ?? detail.value.blocks[0]
     selectedBlock.value = firstContent?.id ?? null
   }
-  if (detail.value) custom.value = ![60, 75, 90].includes(detail.value.targetMinutes)
 }
 onMounted(load)
 
@@ -219,28 +217,7 @@ async function duplicate(asTemplate: boolean) {
             <option value="">Sin módulo</option>
             <option v-for="m in modules" :key="m.id" :value="m.id">{{ m.name }}</option>
           </select>
-          <div class="chips">
-            <button
-              v-for="m in [60, 75, 90]"
-              :key="m"
-              class="chip"
-              :aria-pressed="!custom && detail.targetMinutes === m"
-              @click="custom = false; updateClass({ targetMinutes: m })"
-            >
-              {{ formatMinutes(m) }}
-            </button>
-            <button class="chip" :aria-pressed="custom" @click="custom = true">Otra</button>
-            <SyncedInput
-              v-if="custom"
-              type="number"
-              class="input"
-              style="width: 100px"
-              min="10"
-              :model-value="String(detail.targetMinutes)"
-              aria-label="Duración en minutos"
-              @save="(v) => updateClass({ targetMinutes: Number(v) })"
-            />
-          </div>
+          <DurationPicker :model-value="detail.targetMinutes" @update:model-value="(m) => updateClass({ targetMinutes: m })" />
         </div>
       </div>
       <div class="row">

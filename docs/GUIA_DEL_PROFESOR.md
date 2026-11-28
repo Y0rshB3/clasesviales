@@ -32,7 +32,10 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 ## 2. Preparar una clase (5 minutos)
 
 1. En **Inicio** o en **Mis clases**, pulse **Nueva clase**.
-2. Escriba el nombre, elija el módulo y la duración (**1 h**, **1 h 15 min** o **1 h 30 min**) y una plantilla.
+2. Escriba el nombre, elija el módulo, la duración y una plantilla. La duración puede ser **1 h**, **1 h 30 min**, **2 h** u **Otra duración**: elija las horas y los minutos (por ejemplo, 1 h 45 min o 45 min). También se puede cambiar después, en el editor de la clase.
+
+   ![Otra duración](capturas/42-duracion-otra.jpg)
+
 3. La clase queda dividida en partes con minutos sugeridos (repaso, tema, video, pausa, preguntas y cierre). Cámbielos con **−** y **+**.
 4. En cada parte:
    - **Material**: agregue un PDF, un video MP4 o una imagen. También puede **arrastrarlos** desde el Explorador de Windows.
