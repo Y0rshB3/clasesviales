@@ -47,7 +47,7 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 | Pruebas | Resultado |
 |---|---|
 | Núcleo en Rust (`cargo test -p aula-core`) | 142 de 142 |
-| Interfaz, unitarias (`npm test`) | 19 de 19 |
+| Interfaz, unitarias (`npm test`) | 22 de 22 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
 | Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa (`npx playwright test`) | 30 de 30 |

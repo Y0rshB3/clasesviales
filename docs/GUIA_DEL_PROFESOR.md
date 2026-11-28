@@ -233,7 +233,7 @@ Al elegir cualquiera de las dos, Ajustes muestra los pasos para dejarla lista.
 2. Entre con su cuenta de Google (la misma de Gmail).
 3. Pulse **Crear clave de API** (en inglés: «Create API key»). Si le pregunta por un proyecto, acepte el que le propone.
 4. Copie la clave: es una línea larga de letras y números, que suele empezar con «AIza».
-5. Péguela en Ajustes y pulse **Guardar clave**. Después pulse **Probar conexión**.
+5. Péguela en Ajustes y pulse **Guardar clave**. Aula Digital la prueba y elige el modelo sola: si todo está bien, dice «¡Listo!».
 
 La clave se guarda en el Administrador de credenciales de Windows. No la comparta con nadie.
 
@@ -242,7 +242,7 @@ La clave se guarda en el Administrador de credenciales de Windows. No la compart
 **Ollama: cómo instalarla (una sola vez)**
 1. Pulse **Descargar Ollama** e instálelo como cualquier programa.
 2. Abra el **Símbolo del sistema** (busque «cmd» en el menú Inicio), pegue el comando que muestra Ajustes (`ollama pull llama3.2:3b`) y pulse Enter. Descarga un modelo pequeño, de unos 2 GB.
-3. Vuelva a Ajustes, pulse **Probar conexión** y elija el modelo.
+3. Vuelva a Ajustes y pulse **Probar conexión**. El modelo se elige solo.
 
 El asistente propone preguntas, planes de clase, ejemplos y mejoras. Todo queda como **borrador** que usted revisa y aprueba: **no es una fuente legal**.
 

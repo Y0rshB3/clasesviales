@@ -10,6 +10,7 @@ import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import { fileFilters } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
+import { recommendedModel } from '@/lib/aiModels'
 
 const route = useRoute()
 const ui = useUi()
@@ -79,12 +80,23 @@ const update = (patch: Parameters<typeof ui.updateSettings>[0]) => ui.attempt(()
 
 async function setProvider(p: string) {
   await update({ aiProvider: p })
-  aiStatus.value = p === 'none' ? null : ((await ui.attempt(() => api.ai.status())) ?? null)
+  if (p === 'none') aiStatus.value = null
+  else await refreshAi()
 }
 async function refreshConverter() {
   converter.value = (await ui.attempt(() => api.converters.status(true))) ?? converter.value
 }
+/** Comprueba la IA. Si todavía no hay modelo elegido (o el guardado ya no existe), elige uno recomendado. */
 async function refreshAi() {
+  aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
+  const st = aiStatus.value
+  const cur = ui.settings
+  if (!st || !cur || !st.models.length) return
+  const field = st.provider === 'gemini' ? 'geminiModel' : st.provider === 'ollama' ? 'ollamaModel' : null
+  if (!field || st.models.includes(cur[field])) return
+  const pick = recommendedModel(st.provider, st.models)
+  if (!pick) return
+  await update({ [field]: pick })
   aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
 }
 async function saveKey() {
@@ -92,8 +104,9 @@ async function saveKey() {
   if (r) {
     ui.settings = r
     geminiKey.value = ''
-    ui.toast('Clave guardada en el almacén seguro de Windows.', 'ok')
     await refreshAi()
+    if (aiStatus.value?.available) ui.toast('¡Listo! Clave guardada y la IA en línea ya funciona.', 'ok', undefined, 6000)
+    else ui.toast(`Clave guardada. ${aiStatus.value?.message ?? ''}`, 'info', undefined, 8000)
   }
 }
 async function clearKey() {
@@ -256,7 +269,7 @@ async function clearAiHistory() {
                 <button class="btn btn-sm" data-testid="ollama-copy" @click="copyCommand"><Copy :size="14" /> Copiar</button>
               </span>
             </li>
-            <li>Cuando termine, vuelva aquí, pulse <strong>Probar conexión</strong> y elija el modelo.</li>
+            <li>Cuando termine, vuelva aquí y pulse <strong>Probar conexión</strong>. El modelo se elige solo.</li>
           </ol>
           <button class="btn" data-testid="ollama-open" @click="openLink(OLLAMA_URL)"><ExternalLink :size="16" /> Descargar Ollama</button>
         </div>
@@ -295,7 +308,7 @@ async function clearAiHistory() {
               Pulse <strong>Crear clave de API</strong> (en inglés: «Create API key»). Si le pregunta por un proyecto, acepte el que le propone.
             </li>
             <li>Copie la clave que aparece: es una línea larga de letras y números (suele empezar con «AIza»).</li>
-            <li>Vuelva aquí, péguela abajo y pulse <strong>Guardar clave</strong>. Después pulse <strong>Probar conexión</strong>.</li>
+            <li>Vuelva aquí, péguela abajo y pulse <strong>Guardar clave</strong>. Aula Digital la prueba y elige el modelo sola: si todo está bien, dice «¡Listo!».</li>
           </ol>
           <p class="small muted" style="margin: 0">
             El nivel gratuito no pide tarjeta de crédito. Si se acaba la cuota del día, la IA lo avisa y el resto de la aplicación sigue funcionando.

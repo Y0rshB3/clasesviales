@@ -371,7 +371,8 @@ a) Sí
         await teacher.getByRole('button', { name: 'Probar conexión' }).click()
         await expect(teacher.locator('#ia select')).toBeVisible({ timeout: 1500 })
       }).toPass({ timeout: 20_000 })
-      await teacher.locator('#ia select').selectOption('modelo-local')
+      // El modelo se elige solo: el profesor no necesita saber cuál.
+      await expect(teacher.locator('#ia select')).toHaveValue('modelo-local')
       await expect(teacher.locator('#ia')).toContainText('IA local lista')
       await teacher.goto('/#/asistente')
       await teacher.getByTestId('ai-topic').fill('Señales preventivas y marcas viales')

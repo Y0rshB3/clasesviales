@@ -7,7 +7,7 @@
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
 | Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa) | `cargo test -p aula-core` | 142 | ✅ 142 de 142 |
-| Lógica de la interfaz | Vitest | 19 | ✅ 19 de 19 |
+| Lógica de la interfaz | Vitest | 22 | ✅ 22 de 22 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
 | Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa | Playwright + `aula-bridge` | 30 | ✅ 30 de 30 |
@@ -102,7 +102,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Guardar los elegidos (con un fragmento recortado) crea la fuente y los artículos **siempre pendientes**, aunque se pida otra cosa. También se pueden agregar a una fuente existente.
 - **Resumen con Ollama simulado:** se envía el texto del artículo y queda como borrador sin tocar el texto oficial. En clase, el borrador **no** llega al proyector; el resumen revisado sí. Un resumen vacío se quita.
 
-## 2. Interfaz: Vitest (19 pruebas)
+## 2. Interfaz: Vitest (22 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -116,6 +116,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
+- **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
 ## 3. Extremo a extremo: Playwright (30 pruebas, 52 capturas)
 
@@ -135,7 +136,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 10 | Desconexión | Se quita el monitor: aviso, la clase sigue; «Volver a proyectar» empieza oculto |
 | 11 | Terminar | Resultados con 67 %, celulares con «Gracias por participar», exportación CSV |
 | 12 | Respaldo | Se crea el `.zip` (más de 10 KB) y se prueba el tema oscuro |
-| 13 | IA | Ollama simulado, conexión probada, borradores generados y guardados como «Generada por IA · Revisar» |
+| 13 | IA | Ollama simulado, conexión probada, **modelo elegido solo**, borradores generados y guardados como «Generada por IA · Revisar» |
 | 14 | PowerPoint | Se arrastra un `.pptx` real: LibreOffice lo convierte, aparece como «Desde PowerPoint · 4 págs.» |
 | 15 | Diapositivas | Se crean en una parte de la clase: portada, viñetas con nota privada, comparar e idea clave; se cambia el estilo; «Guardado ✓» |
 | 16 | Dictar con diapositivas | Se navegan con las flechas; la nota se ve en Mi pantalla y **no** en el proyector |
