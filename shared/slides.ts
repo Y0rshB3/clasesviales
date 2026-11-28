@@ -11,6 +11,10 @@ export function bulletLines(text: string): string[] {
 
 /** Versión que se proyecta: nunca incluye las notas privadas. */
 export function toPublic(s: Slide, theme: SlideTheme): PublicSlide {
+  if (s.layout === 'page') {
+    // Solo la página original: ningún otro texto llega al proyector.
+    return { layout: 'page', theme, title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', pdfId: s.pdfId, pdfPage: Math.max(1, s.pdfPage) }
+  }
   return {
     layout: s.layout,
     theme,
@@ -21,5 +25,7 @@ export function toPublic(s: Slide, theme: SlideTheme): PublicSlide {
     left: s.left,
     rightTitle: s.rightTitle,
     right: s.right,
+    pdfId: null,
+    pdfPage: 0,
   }
 }

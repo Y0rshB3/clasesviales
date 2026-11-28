@@ -38,7 +38,7 @@ pub struct AiStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AiRequest {
-    /// questions, class_plan, explain_article, summarize_article, improve_text, examples, objectives
+    /// questions, class_plan, slides, improve_slide, explain_article, summarize_article, improve_text, examples, objectives
     pub action: String,
     #[serde(default)]
     pub topic: String,
@@ -495,6 +495,12 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
         warnings: vec![],
     };
     let list_schema = json!({ "type": "object", "properties": { "items": { "type": "array", "items": { "type": "string" } } }, "required": ["items"] });
+    let slides_schema = json!({ "type": "object", "properties": { "slides": { "type": "array", "items": { "type": "object", "properties": {
+        "layout": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" },
+        "leftTitle": { "type": "string" }, "left": { "type": "string" }, "rightTitle": { "type": "string" },
+        "right": { "type": "string" }, "notes": { "type": "string" } }, "required": ["layout", "title"] } } },
+        "required": ["slides"] });
+    const SLIDE_FORMAT: &str = "Formato: {\"slides\":[{\"layout\":\"bullets\",\"title\":\"…\",\"body\":\"…\",\"leftTitle\":\"\",\"left\":\"\",\"rightTitle\":\"\",\"right\":\"\",\"notes\":\"…\"}]}";
     let (prompt, schema) = match req.action.as_str() {
         "questions" => {
             if topic.is_empty() && articles.is_empty() && text.is_empty() {
@@ -534,22 +540,41 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                 return Err(AppError::user("Escriba el tema de la presentación."));
             }
             let count = req.count.unwrap_or(6).clamp(3, 15);
+            let about = if topic.is_empty() { "el material del profesor".to_string() } else { format!("«{topic}»") };
+            // Con material del profesor (por ejemplo, su PowerPoint), la IA solo ordena lo que ya dice.
+            let material = if text.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "Usa SOLO la información del material del profesor: no agregues datos, cifras, multas ni normas que no \
+                     estén en él. Conserva su orden. Ignora números de página y encabezados repetidos.\nMaterial del profesor:\n{text}\n"
+                )
+            };
             (
                 format!(
-                    "Propón una presentación de {count} diapositivas para una clase teórica de conducción sobre «{topic}». \
+                    "Propón una presentación de {count} diapositivas para una clase teórica de conducción sobre {about}. \
                      Diseños posibles (layout): title (portada: title y body como subtítulo), bullets (title y body con 3 a 5 \
                      viñetas, una por línea, frases cortas), big_text (title: una idea clave muy breve; body: aclaración), \
                      compare (title; leftTitle/left y rightTitle/right con viñetas). Empieza con una portada y termina con un \
-                     resumen. En notes escribe una sugerencia breve para el profesor. No cites leyes ni artículos.\n{}{}\
-                     Formato: {{\"slides\":[{{\"layout\":\"bullets\",\"title\":\"…\",\"body\":\"…\",\"leftTitle\":\"\",\"left\":\"\",\"rightTitle\":\"\",\"right\":\"\",\"notes\":\"…\"}}]}}",
+                     resumen. En notes escribe una sugerencia breve para el profesor. No cites leyes ni artículos.\n{}{material}{SLIDE_FORMAT}",
                     articles_context(&articles),
-                    if text.is_empty() { String::new() } else { format!("Material del profesor:\n{text}\n") }
                 ),
-                json!({ "type": "object", "properties": { "slides": { "type": "array", "items": { "type": "object", "properties": {
-                    "layout": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" },
-                    "leftTitle": { "type": "string" }, "left": { "type": "string" }, "rightTitle": { "type": "string" },
-                    "right": { "type": "string" }, "notes": { "type": "string" } }, "required": ["layout", "title"] } } },
-                    "required": ["slides"] }),
+                slides_schema.clone(),
+            )
+        }
+        "improve_slide" => {
+            if text.is_empty() {
+                return Err(AppError::user("Esta diapositiva no tiene texto para mejorar."));
+            }
+            (
+                format!(
+                    "Mejora esta diapositiva de una clase teórica de conducción para proyectarla: un título corto y claro y \
+                     entre 3 y 5 viñetas breves (una por línea, en body). Conserva su contenido: no agregues datos, cifras, \
+                     multas ni normas que no estén en el texto, y no cites artículos. Corrige la ortografía. Si compara dos \
+                     cosas, usa layout compare; si es una sola idea, big_text. En notes, una sugerencia breve para el profesor. \
+                     Devuelve UNA sola diapositiva.\nTexto de la diapositiva:\n{text}\n{SLIDE_FORMAT}"
+                ),
+                slides_schema.clone(),
             )
         }
         "explain_article" => {
@@ -634,6 +659,10 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                 }
                 "slides" => {
                     result.slides = validate_slides(&v);
+                    !result.slides.is_empty()
+                }
+                "improve_slide" => {
+                    result.slides = validate_slides(&v).into_iter().take(1).collect();
                     !result.slides.is_empty()
                 }
                 "class_plan" => {

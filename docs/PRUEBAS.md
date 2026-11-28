@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (150 pruebas)
+## 1. Núcleo en Rust (152 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -78,10 +78,18 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 **Diapositivas propias** (`slides.rs`, `classroom.rs`, integración)
 - **Migración v1 → v2** con datos reales: la tabla de materiales se reconstruye sin perder datos ni referencias, se guarda una copia antes y las claves foráneas siguen activas.
-- Crear, guardar, duplicar y validar: máximo 200 diapositivas, imágenes existentes y solo de tipo imagen.
+- Crear, guardar, duplicar y validar: máximo 200 diapositivas, y en «Imagen y texto» solo imágenes.
 - **Las notas de las diapositivas nunca llegan al proyector**; Mi pantalla sí las recibe.
 - Se navega por las diapositivas como por las páginas de un PDF y, al terminar, se pasa a la parte siguiente.
-- Las diapositivas propuestas por la IA se limpian: se descartan las vacías y el diseño «imagen» se convierte en «viñetas» porque la IA no elige imágenes.
+- Las diapositivas propuestas por la IA se limpian: se descartan las vacías, y la IA no puede elegir los diseños «imagen» ni «página original» (pasan a «viñetas»).
+- **Página original:**
+  - Solo acepta un PDF o un PowerPoint convertido, y la página se ajusta a las que tiene.
+  - Al proyector llega solo la página, sin ningún otro texto ni las notas.
+  - Si el PDF (o la imagen) se envía a la papelera, la presentación se sigue guardando y conserva la referencia.
+- **IA con la presentación del profesor (Ollama simulado):**
+  - Armar diapositivas con su texto: el pedido dice «Usa SOLO la información del material del profesor».
+  - «Mejorar una diapositiva» devuelve una sola versión.
+  - Una diapositiva sin texto se explica.
 
 **Demostración** (`demo.rs`, `core.rs` y pruebas de integración)
 - Los archivos incluidos en el programa son válidos (PNG, PDF y WebM reales) y livianos (menos de 600 KB). Las 8 preguntas pasan la misma validación que las del profesor.
@@ -113,7 +121,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - La lista de temas cuenta los materiales de cada uno y no cuenta los que están en la papelera. Se filtra por tema y el buscador encuentra por tema sin tildes.
 - Máximo 12 temas por material; quitar todos deja el material sin temas.
 
-## 2. Interfaz: Vitest (26 pruebas)
+## 2. Interfaz: Vitest (32 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -128,10 +136,18 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
 - **Enlaces de video**: la interfaz reconoce los mismos que el núcleo (para las etiquetas y los controles).
+- **Páginas a diapositivas**:
+  - Se quitan los encabezados y pies que se repiten en la mitad de las páginas o más, y los números de página («2 / 6», «Página 4»).
+  - Con menos de 3 páginas no se da nada por repetido.
+  - La primera página es la portada y las demás pasan a título y viñetas, uniendo los renglones partidos.
+  - Lo que no entra va a las notas privadas.
+  - Una página sin texto se trae igual que el original.
+  - El texto para la IA marca cada página y respeta el límite.
+- **Página original en el proyector**: solo la página, sin ningún texto ni las notas.
 - **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (42 pruebas, 58 capturas)
+## 3. Extremo a extremo: Playwright (50 pruebas, 61 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -178,6 +194,14 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 39 | Buscar por tema | «tecnica» encuentra los 2 materiales de «Técnica 1» |
 | 40 | Elegir por tema al armar la clase | En «Material» de una parte, el tema muestra solo sus 2 materiales |
 | 41 | Quitar temas | Sin temas, la tarjeta ya no los muestra y la cantidad del tema baja |
+| 42 | Importar igual que el original | En una presentación nueva, «Importar PowerPoint o PDF» → el PDF de 6 páginas: reemplaza la portada vacía, toma el nombre del archivo y muestra cada página tal cual |
+| 43 | Página original en clase | El proyector dibuja la página; la nota privada llega solo a Mi pantalla |
+| 44 | Convertir en texto editable | La página 2 pasa a «Tipos de señales» con sus viñetas, sin el encabezado ni el pie que se repiten |
+| 45 | Importar como texto | Las páginas 3 y 4 se agregan después de la diapositiva elegida, con título y viñetas |
+| 46 | Que la IA las ordene | Ollama simulado: el pedido lleva el texto por página, sin pies repetidos, y la orden de usar solo ese material; se agregan 3 diapositivas y el aviso de borrador |
+| 47 | Mejorar con IA | La propuesta se ve en grande con su sugerencia; «Usar en lugar de la actual» cambia el texto y suma la sugerencia a las notas. En una página original, la IA usa el texto de la página y la propuesta se agrega como nueva |
+| 48 | PDF en la papelera | La página muestra un aviso y la presentación se sigue guardando; al restaurar el PDF, vuelve a verse |
+| 49 | PowerPoint real | Un .pptx se elige desde el editor, LibreOffice lo convierte y se importan sus 4 diapositivas |
 
 Las pruebas llegan a cada pantalla con `goTo` (`tests/e2e/fixtures.ts`): navega, comprueba que la pantalla se ve y, si el enrutador aún estaba ocupado, lo intenta de nuevo. Antes, cambiar solo el `#` de la dirección y recargar al instante fallaba de vez en cuando en las corridas largas.
 
@@ -220,6 +244,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
 - [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
 - [ ] Agregar un enlace de YouTube y reproducirlo en el proyector durante una clase (con Internet): Reproducir, Pausar, ±10 s y volumen desde Mi pantalla.
+- [ ] En el editor de diapositivas, importar un PowerPoint real del profesor de las tres formas (igual que el original, como texto y con la IA) y proyectarlo.
 - [ ] Poner temas a varios materiales reales y encontrarlos por tema, en Materiales y al armar una clase.
 - [ ] Traer artículos desde la página o el PDF oficial de la ley de tránsito vigente y revisar que se separen bien.
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.

@@ -65,7 +65,7 @@ const guides = [
   },
   {
     id: 'diapositivas',
-    title: 'Crear diapositivas en Aula Digital',
+    title: 'Crear diapositivas en Aula Digital (o traer su PowerPoint)',
     steps: [
       'En el editor de la clase, pulse «Diapositivas» en la parte donde las quiere usar (o en Materiales → «Crear diapositivas»).',
       'Elija un diseño para cada diapositiva: Portada, Título y viñetas, Imagen y texto, Idea clave o Comparar.',
@@ -73,6 +73,8 @@ const guides = [
       'Las notas privadas de cada diapositiva solo aparecen en Mi pantalla durante la clase.',
       'Elija el estilo (Azul, Claro u Oscuro). Todo se guarda solo.',
       'Con el Asistente IA puede pedir un borrador de diapositivas sobre un tema y luego corregirlo.',
+      '«Importar PowerPoint o PDF» trae sus páginas al editor: igual que el original (con sus imágenes), como texto que puede editar o como un borrador que ordena la IA usando solo su presentación.',
+      '«Mejorar con IA» propone una versión más clara de la diapositiva elegida. Usted decide si la usa, la agrega como nueva o la descarta.',
     ],
   },
   {

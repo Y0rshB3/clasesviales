@@ -505,3 +505,9 @@
   font-weight: 600;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
+
+/* Página original de un PowerPoint o PDF: la página completa, sin márgenes. */
+.sl.sl-layout-page {
+  padding: 0;
+  background: #0b0f19;
+}

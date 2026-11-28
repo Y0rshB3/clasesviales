@@ -77,6 +77,7 @@ export const fileFilters = {
       extensions: ['pdf', 'pptx', 'ppt', 'ppsx', 'pps', 'odp', 'mp4', 'm4v', 'webm', 'mov', 'jpg', 'jpeg', 'png', 'gif', 'webp'],
     },
   ],
+  presentations: [{ name: 'PowerPoint o PDF', extensions: ['pptx', 'ppt', 'ppsx', 'pps', 'odp', 'pdf'] }],
   csv: [{ name: 'Excel (CSV)', extensions: ['csv', 'txt'] }],
   backup: [{ name: 'Copia de Aula Digital', extensions: ['zip'] }],
   images: [{ name: 'Imágenes', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'] }],
@@ -94,6 +95,7 @@ export const slideLayouts: Record<SlideLayout, { label: string; hint: string }> 
   image_text: { label: 'Imagen y texto', hint: 'Una imagen de sus materiales y viñetas' },
   big_text: { label: 'Idea clave', hint: 'Una frase grande para recordar' },
   compare: { label: 'Comparar', hint: 'Dos columnas lado a lado' },
+  page: { label: 'Página original', hint: 'Una página de su PowerPoint o PDF, tal cual' },
 }
 
 export const slideThemes: Record<SlideTheme, string> = {

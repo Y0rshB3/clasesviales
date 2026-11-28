@@ -29,6 +29,8 @@ pub enum SlideLayout {
     BigText,
     /// Dos columnas para comparar.
     Compare,
+    /// Una página de un PDF o de un PowerPoint convertido, tal cual (con sus imágenes).
+    Page,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -65,6 +67,12 @@ pub struct Slide {
     /// Notas privadas del profesor (nunca se proyectan).
     #[serde(default)]
     pub notes: String,
+    /// PDF de la biblioteca (solo en `page`).
+    #[serde(default)]
+    pub pdf_id: Option<String>,
+    /// Página de ese PDF (empieza en 1).
+    #[serde(default)]
+    pub pdf_page: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -95,10 +103,28 @@ pub struct PublicSlide {
     pub left: String,
     pub right_title: String,
     pub right: String,
+    pub pdf_id: Option<String>,
+    pub pdf_page: u32,
 }
 
 impl PublicSlide {
     pub fn from(slide: &Slide, theme: SlideTheme) -> PublicSlide {
+        if slide.layout == SlideLayout::Page {
+            // Solo la página: el proyector no recibe ningún otro texto.
+            return PublicSlide {
+                layout: SlideLayout::Page,
+                theme,
+                title: String::new(),
+                body: String::new(),
+                image_id: None,
+                left_title: String::new(),
+                left: String::new(),
+                right_title: String::new(),
+                right: String::new(),
+                pdf_id: slide.pdf_id.clone(),
+                pdf_page: slide.pdf_page.max(1),
+            };
+        }
         PublicSlide {
             layout: slide.layout,
             theme,
@@ -109,6 +135,8 @@ impl PublicSlide {
             left: slide.left.clone(),
             right_title: slide.right_title.clone(),
             right: slide.right.clone(),
+            pdf_id: None,
+            pdf_page: 0,
         }
     }
 }
@@ -125,6 +153,8 @@ pub fn new_slide(layout: SlideLayout, title: &str) -> Slide {
         right_title: String::new(),
         right: String::new(),
         notes: String::new(),
+        pdf_id: None,
+        pdf_page: 0,
     }
 }
 
@@ -135,15 +165,35 @@ pub fn validate(conn: &Connection, deck: &SlideDeck) -> AppResult<SlideDeck> {
     }
     let mut out = SlideDeck { theme: deck.theme, slides: Vec::with_capacity(deck.slides.len()) };
     for s in &deck.slides {
+        // Si la imagen o el PDF se envió a la papelera, la diapositiva lo conserva (se ve
+        // un aviso y vuelve a verse al restaurarlo): así la presentación se sigue guardando.
         let image_id = match (&s.image_id, s.layout) {
-            (Some(id), SlideLayout::ImageText) if !id.is_empty() => {
-                let r = get_resource(conn, id).map_err(|_| AppError::user("Una de las imágenes ya no está en la biblioteca."))?;
-                if r.kind != crate::models::ResourceKind::Image {
-                    return Err(AppError::user("Solo se pueden usar imágenes en las diapositivas."));
+            (Some(id), SlideLayout::ImageText) if !id.is_empty() && id.len() <= 64 => {
+                if let Ok(r) = get_resource(conn, id) {
+                    if r.kind != crate::models::ResourceKind::Image {
+                        return Err(AppError::user("Solo se pueden usar imágenes en las diapositivas."));
+                    }
                 }
                 Some(id.clone())
             }
             _ => None,
+        };
+        let (pdf_id, pdf_page) = if s.layout == SlideLayout::Page {
+            let id = s
+                .pdf_id
+                .as_deref()
+                .filter(|id| !id.is_empty() && id.len() <= 64)
+                .ok_or_else(|| AppError::user("Falta elegir la página de la presentación."))?;
+            let last = match get_resource(conn, id) {
+                Ok(r) if r.kind != crate::models::ResourceKind::Pdf => {
+                    return Err(AppError::user("Solo se pueden traer páginas de un PDF o de un PowerPoint."));
+                }
+                Ok(r) => r.page_count.filter(|n| *n > 0).map(|n| n as u32).unwrap_or(u32::MAX),
+                Err(_) => u32::MAX,
+            };
+            (Some(id.to_string()), s.pdf_page.clamp(1, last))
+        } else {
+            (None, 0)
         };
         out.slides.push(Slide {
             id: if s.id.is_empty() || s.id.len() > 64 { new_id() } else { s.id.clone() },
@@ -156,6 +206,8 @@ pub fn validate(conn: &Connection, deck: &SlideDeck) -> AppResult<SlideDeck> {
             right_title: clean_text(&s.right_title, 120),
             right: clean_text(&s.right, 1500),
             notes: clean_text(&s.notes, 4000),
+            pdf_id,
+            pdf_page,
         });
     }
     Ok(out)
@@ -238,10 +290,17 @@ mod tests {
         assert_eq!(r.page_count, Some(2));
         assert_eq!(r.title, "Señales viales");
         assert_eq!(get(&conn, &r.id).unwrap().slides[1].notes, "Recordar ejemplo");
-        // Una imagen inexistente se rechaza con un mensaje claro.
+        // Una imagen que ya no está (por ejemplo, en la papelera) no impide guardar.
+        let mut gone = deck.clone();
+        gone.slides[1].layout = SlideLayout::ImageText;
+        gone.slides[1].image_id = Some("en-la-papelera".into());
+        save(&conn, &r.id, None, &gone).unwrap();
+        assert_eq!(get(&conn, &r.id).unwrap().slides[1].image_id.as_deref(), Some("en-la-papelera"));
+        // Pero un material que no es imagen se rechaza con un mensaje claro.
+        let pdf = crate::slides::create(&conn, "Otra", None).unwrap();
         let mut bad = deck.clone();
         bad.slides[1].layout = SlideLayout::ImageText;
-        bad.slides[1].image_id = Some("no-existe".into());
+        bad.slides[1].image_id = Some(pdf.id.clone());
         assert!(save(&conn, &r.id, None, &bad).is_err());
         // Demasiadas diapositivas.
         let many = SlideDeck { theme: SlideTheme::Dark, slides: (0..201).map(|_| new_slide(SlideLayout::Title, "x")).collect() };
@@ -250,6 +309,47 @@ mod tests {
         let copy = duplicate(&conn, &r.id).unwrap();
         assert_eq!(copy.title, "Señales viales (copia)");
         assert_ne!(get(&conn, &copy.id).unwrap().slides[0].id, deck.slides[0].id);
+    }
+
+    #[test]
+    fn page_slides_show_a_pdf_page_and_nothing_else() {
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO resources (id, kind, title, page_count, imported_at) VALUES ('pdf1', 'pdf', 'Señales', 6, 0), ('img1', 'image', 'Pare', NULL, 0)",
+            [],
+        )
+        .unwrap();
+        let r = create(&conn, "Importada", None).unwrap();
+        let mut page = new_slide(SlideLayout::Page, "Texto que no se proyecta");
+        page.pdf_id = Some("pdf1".into());
+        page.pdf_page = 99;
+        page.notes = "NOTA_PAGINA".into();
+        let deck = SlideDeck { theme: SlideTheme::Blue, slides: vec![page.clone()] };
+        save(&conn, &r.id, None, &deck).unwrap();
+        let saved = get(&conn, &r.id).unwrap();
+        assert_eq!(saved.slides[0].pdf_page, 6, "la página se ajusta a las que tiene el PDF");
+        let p = PublicSlide::from(&saved.slides[0], SlideTheme::Blue);
+        assert_eq!((p.pdf_id.as_deref(), p.pdf_page), (Some("pdf1"), 6));
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(!json.contains("NOTA_PAGINA") && !json.contains("Texto que no se proyecta"), "solo la página: {json}");
+        // Sin PDF o con una imagen: mensaje claro.
+        for bad in [None, Some("img1")] {
+            let mut s = page.clone();
+            s.pdf_id = bad.map(String::from);
+            assert!(save(&conn, &r.id, None, &SlideDeck { theme: SlideTheme::Blue, slides: vec![s] }).is_err(), "{bad:?}");
+        }
+        // Si el PDF se envió a la papelera, la presentación se sigue guardando con su página.
+        conn.execute("UPDATE resources SET deleted_at = 1 WHERE id = 'pdf1'", []).unwrap();
+        let mut notes = saved.clone();
+        notes.slides[0].notes = "Otra nota".into();
+        save(&conn, &r.id, None, &notes).unwrap();
+        assert_eq!(get(&conn, &r.id).unwrap().slides[0].pdf_id.as_deref(), Some("pdf1"));
+        conn.execute("UPDATE resources SET deleted_at = NULL WHERE id = 'pdf1'", []).unwrap();
+        // Otro diseño no conserva la página.
+        let mut text = page.clone();
+        text.layout = SlideLayout::Bullets;
+        save(&conn, &r.id, None, &SlideDeck { theme: SlideTheme::Blue, slides: vec![text] }).unwrap();
+        assert_eq!(get(&conn, &r.id).unwrap().slides[0].pdf_id, None);
     }
 
     #[test]

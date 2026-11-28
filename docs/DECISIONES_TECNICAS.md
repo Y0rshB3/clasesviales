@@ -189,3 +189,21 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - `resources.list` acepta `tag` y su búsqueda también encuentra por tema. `resources.tags` devuelve cada tema con la cantidad de materiales, sin contar los de la papelera.
   - Con un tema elegido en Materiales, lo que se agrega queda en ese tema.
 - **Consecuencias:** no hay que crear ni administrar los temas aparte: existen mientras algún material los use. Renombrar un tema en todos los materiales a la vez queda para más adelante.
+
+## ADR-20 — Importar un PowerPoint o PDF al editor de diapositivas, y la IA sobre esas diapositivas
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor ya tiene sus clases en PowerPoint. Quiere traerlas al editor de diapositivas, mezclarlas con diapositivas propias y que la IA lo ayude a mejorarlas. Sus diapositivas tienen imágenes (señales) que no deben perderse. La IA no debe agregar datos ni normas.
+- **Decisión:**
+  - **Diseño «Página original»** (`SlideLayout::Page`, con `pdfId` y `pdfPage`):
+    - Muestra una página del PDF (o del PowerPoint convertido) con el mismo visor que la proyección de un PDF.
+    - Al proyector solo llegan esos dos datos; nunca el texto ni las notas.
+    - Si el PDF o una imagen va a la papelera, la diapositiva conserva la referencia, muestra un aviso y la presentación se sigue guardando. Antes, una imagen borrada impedía guardar.
+  - **Importar** (`ImportSlidesDialog`), de tres formas:
+    1. Igual que el original: sin leer texto, funciona sin IA ni Internet.
+    2. Como texto editable (`src/lib/pageSlides.ts`, sin IA): el texto se lee con pdf.js en la interfaz. Se mira todo el documento para quitar encabezados, pies y números de página repetidos. Las páginas sin texto se traen como página original.
+    3. Que la IA las ordene: la acción `slides` recibe el texto por página. El pedido dice «Usa SOLO la información del material del profesor» y no agregar datos, cifras, multas ni normas.
+  - **Mejorar con IA** (acción `improve_slide`): devuelve una sola diapositiva, con el mismo contenido y la ortografía corregida. El profesor ve la propuesta y elige: reemplazar la actual (sus notas se conservan), agregarla como nueva o descartarla.
+  - **Consentimiento:** con la IA en línea (Gemini) se pide antes de enviar. Al importar, con una casilla que nombra las páginas. Al mejorar una diapositiva, con una ventana de confirmación. La IA local no lo pide. `useAi` reúne la comprobación (y elige el modelo si falta), el consentimiento y la cancelación.
+  - Pasar de una presentación o clase a otra con la misma pantalla (por ejemplo, al duplicar) la vuelve a cargar: el `RouterView` usa como clave el identificador de la ruta. Antes, el editor seguía mostrando la anterior.
+- **Consecuencias:** las diapositivas importadas tal cual dependen del PDF de Materiales, que se respalda con la copia de seguridad como cualquier material. Lo que hace la IA siempre es un borrador que el profesor revisa.

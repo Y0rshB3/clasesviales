@@ -78,6 +78,7 @@ const VIEW_IDS: Record<string, string> = {
   asistente: 'assistant',
   ayuda: 'help',
   bienvenida: 'welcome',
+  diapositivas: 'slides-editor',
 }
 
 /**

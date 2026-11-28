@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import type { PublicSlide } from '../types'
 import { platform } from '../platform'
 import { bulletLines } from '../slides'
+import PdfCanvas from './PdfCanvas.vue'
 
 const props = defineProps<{ slide: PublicSlide }>()
 const body = computed(() => bulletLines(props.slide.body))
@@ -14,7 +15,11 @@ const right = computed(() => bulletLines(props.slide.right))
 
 <template>
   <div class="sl" :class="[`sl-${slide.theme}`, `sl-layout-${slide.layout}`]" data-testid="slide-view">
-    <template v-if="slide.layout === 'title'">
+    <template v-if="slide.layout === 'page'">
+      <PdfCanvas v-if="slide.pdfId" :resource-id="slide.pdfId" :page="slide.pdfPage" />
+    </template>
+
+    <template v-else-if="slide.layout === 'title'">
       <div class="sl-cover">
         <span class="sl-accent" />
         <h1 class="sl-cover-title">{{ slide.title }}</h1>

@@ -5,4 +5,4 @@ import type { SlideTheme } from "./SlideTheme";
 /**
  * Lo que se proyecta de una diapositiva (sin notas).
  */
-export type PublicSlide = { layout: SlideLayout, theme: SlideTheme, title: string, body: string, imageId: string | null, leftTitle: string, left: string, rightTitle: string, right: string, };
+export type PublicSlide = { layout: SlideLayout, theme: SlideTheme, title: string, body: string, imageId: string | null, leftTitle: string, left: string, rightTitle: string, right: string, pdfId: string | null, pdfPage: number, };

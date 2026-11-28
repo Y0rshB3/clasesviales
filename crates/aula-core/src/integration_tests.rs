@@ -742,6 +742,53 @@ async fn video_links_play_inside_the_app() {
 }
 
 #[tokio::test]
+async fn ai_turns_the_teachers_presentation_into_slides() {
+    use axum::routing::{get, post};
+    // Ollama simulado: responde según la acción y comprueba lo que se le envía.
+    let app = axum::Router::new().route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) })).route(
+        "/api/chat",
+        post(|axum::Json(body): axum::Json<Value>| async move {
+            let prompt = body["messages"].to_string();
+            assert!(prompt.contains("PALABRA_DEL_PROFESOR"), "se envía el texto del profesor");
+            let content = if prompt.contains("UNA sola diapositiva") {
+                json!({"slides": [
+                    {"layout": "bullets", "title": "Señal de PARE", "body": "Detenerse por completo\nMirar a ambos lados", "notes": "Pregunte por qué"},
+                    {"layout": "bullets", "title": "Sobra", "body": "Esta no se usa"}
+                ]})
+            } else {
+                assert!(prompt.contains("Usa SOLO la información del material del profesor"), "no inventa datos");
+                json!({"slides": [
+                    {"layout": "title", "title": "Señales", "body": "Clase 3"},
+                    {"layout": "page", "title": "Tipos", "body": "Reglamentarias\nPreventivas"}
+                ]})
+            };
+            axum::Json(json!({"message": {"role": "assistant", "content": content.to_string()}}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_dir, core, _) = setup();
+    call(&core, "settings.update", json!({"patch": {"aiProvider": "ollama", "ollamaUrl": base, "ollamaModel": "llama-prueba"}})).await;
+
+    // Toda la presentación del profesor → diapositivas ordenadas (sin tema escrito).
+    let text = "[Página 1] Señales PALABRA_DEL_PROFESOR\n[Página 2] Tipos: reglamentarias y preventivas";
+    let r = call(&core, "ai.run", json!({"request": {"action": "slides", "text": text, "count": 4, "jobId": "d1"}})).await;
+    let slides = r["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), 2);
+    assert_eq!(slides[1]["layout"], "bullets", "la IA no puede elegir «página original»");
+    assert!(slides[1]["pdfId"].is_null());
+
+    // Una diapositiva → una sola versión mejorada.
+    let r = call(&core, "ai.run", json!({"request": {"action": "improve_slide", "text": "pare PALABRA_DEL_PROFESOR detenerse", "jobId": "d2"}})).await;
+    assert_eq!(r["slides"].as_array().unwrap().len(), 1);
+    assert_eq!(r["slides"][0]["title"], "Señal de PARE");
+    assert_eq!(r["slides"][0]["notes"], "Pregunte por qué");
+    let e = dispatch(&core, "ai.run", json!({"request": {"action": "improve_slide", "text": "  ", "jobId": "d3"}})).await.unwrap_err();
+    assert!(e.message.contains("no tiene texto"), "{}", e.message);
+}
+
+#[tokio::test]
 async fn a_link_can_be_corrected_without_rebuilding_the_class() {
     let (dir, core, _) = setup();
     let link = call(&core, "resources.addLink", json!({"title": "Video", "url": "https://ejemplo.org/equivocado"})).await;

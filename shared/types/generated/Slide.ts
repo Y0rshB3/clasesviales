@@ -13,4 +13,12 @@ imageId: string | null, leftTitle: string, left: string, rightTitle: string, rig
 /**
  * Notas privadas del profesor (nunca se proyectan).
  */
-notes: string, };
+notes: string, 
+/**
+ * PDF de la biblioteca (solo en `page`).
+ */
+pdfId: string | null, 
+/**
+ * Página de ese PDF (empieza en 1).
+ */
+pdfPage: number, };

@@ -3,21 +3,28 @@
 // proyector (mismo componente). Se guarda solo.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, Image as ImageIcon, NotebookPen, Plus, Trash2, Upload } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, FileUp, Image as ImageIcon, NotebookPen, Plus, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
 import AudienceStage from '@shared/components/AudienceStage.vue'
 import type { AudienceView, Resource, Slide, SlideDeck, SlideLayout, SlideTheme } from '@shared/types'
 import { toPublic } from '@shared/slides'
 import { platform } from '@shared/platform'
+import { extractPageLines } from '@shared/pdf'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { useImport } from '@/composables/useImport'
+import { useAi } from '@/composables/useAi'
+import { cleanPages, pageToSlide, slideText } from '@/lib/pageSlides'
 import { fileFilters, slideLayouts, slideThemes } from '@/texts/es'
+import ImportSlidesDialog from '@/components/ImportSlidesDialog.vue'
+import Modal from '@/components/Modal.vue'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
 const router = useRouter()
 const ui = useUi()
 const { importPaths } = useImport()
+const ai = useAi()
+const MAX_SLIDES = 200
 
 const title = ref('')
 const deck = ref<SlideDeck | null>(null)
@@ -26,6 +33,13 @@ const images = ref<Resource[]>([])
 const saving = ref<'idle' | 'saving' | 'saved'>('idle')
 const loaded = ref(false)
 const back = computed(() => (typeof route.query.volver === 'string' ? route.query.volver : '/materiales'))
+/** Nombres de los PDF y PowerPoint usados como «Página original». */
+const pdfTitles = ref<Record<string, string>>({})
+
+async function loadPdfTitles() {
+  const list = (await ui.attempt(() => api.resources.list({ kind: 'pdf' }))) ?? []
+  pdfTitles.value = Object.fromEntries(list.map((r) => [r.id, r.title]))
+}
 
 onMounted(async () => {
   const doc = await ui.attempt(() => api.slides.get(props.id))
@@ -34,6 +48,7 @@ onMounted(async () => {
     deck.value = doc.deck
   }
   images.value = (await ui.attempt(() => api.resources.list({ kind: 'image' }))) ?? []
+  await loadPdfTitles()
   loaded.value = true
 })
 
@@ -65,7 +80,7 @@ onBeforeUnmount(() => {
 const current = computed<Slide | null>(() => deck.value?.slides[selected.value] ?? null)
 
 function blank(layout: SlideLayout): Slide {
-  return { id: crypto.randomUUID(), layout, title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', notes: '' }
+  return { id: crypto.randomUUID(), layout, title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', notes: '', pdfId: null, pdfPage: 0 }
 }
 
 function add(layout: SlideLayout) {
@@ -135,7 +150,116 @@ async function duplicateDeck() {
   if (r) router.push(`/diapositivas/${r.id}`)
 }
 
-const layouts = Object.entries(slideLayouts) as [SlideLayout, { label: string; hint: string }][]
+// «Página original» se crea al importar, no desde estos botones.
+const layouts = (Object.entries(slideLayouts) as [SlideLayout, { label: string; hint: string }][]).filter(([l]) => l !== 'page')
+
+// ---------- Importar un PowerPoint o PDF ----------
+const importing = ref(false)
+const room = computed(() => MAX_SLIDES - (untouched() ? 0 : (deck.value?.slides.length ?? 0)))
+
+/** Presentación recién creada: solo la portada sin tocar. Al importar, se reemplaza. */
+function untouched(): boolean {
+  const ss = deck.value?.slides ?? []
+  const s = ss[0]
+  return ss.length === 1 && s.layout === 'title' && !s.body && !s.notes && (!s.title || s.title === title.value || s.title === 'Nueva presentación')
+}
+
+async function onImported(slides: Slide[], sourceTitle: string) {
+  importing.value = false
+  const d = deck.value
+  if (!d || !slides.length) return
+  const before = d.slides.slice()
+  const beforeTitle = title.value
+  const beforeSelected = selected.value
+  if (untouched()) {
+    d.slides.splice(0, 1, ...slides)
+    selected.value = 0
+  } else {
+    d.slides.splice(selected.value + 1, 0, ...slides)
+    selected.value = selected.value + 1
+  }
+  if (!title.value.trim() || title.value === 'Nueva presentación') title.value = sourceTitle
+  await loadPdfTitles()
+  ui.toast(`Se ${slides.length === 1 ? 'agregó 1 diapositiva' : `agregaron ${slides.length} diapositivas`}.`, 'ok', {
+    label: 'Deshacer',
+    run: () => {
+      d.slides.splice(0, d.slides.length, ...before)
+      title.value = beforeTitle
+      selected.value = beforeSelected
+    },
+  })
+}
+
+// ---------- Página original ----------
+/** Texto limpio de cada página por PDF: se mira todo el documento para quitar encabezados y pies repetidos. */
+const pdfText = new Map<string, Promise<string[][] | undefined>>()
+async function pageLines(s: Slide): Promise<string[]> {
+  const id = s.pdfId
+  if (!id) return []
+  if (!pdfText.has(id)) pdfText.set(id, ui.attempt(async () => cleanPages(await extractPageLines(id, 1, MAX_SLIDES * 5))))
+  const pages = await pdfText.get(id)
+  if (!pages) pdfText.delete(id)
+  return pages?.[s.pdfPage - 1] ?? []
+}
+
+async function toEditable() {
+  const s = current.value
+  if (!s || s.layout !== 'page') return
+  const t = pageToSlide(await pageLines(s), { cover: selected.value === 0 })
+  if (!t) return ui.toast('Esta página no tiene texto (solo imágenes). Déjela igual que el original o escriba el texto en una diapositiva nueva.', 'info', undefined, 8000)
+  const old = { ...s }
+  Object.assign(s, { layout: t.layout, title: t.title, body: t.body, notes: [s.notes, t.notes].filter(Boolean).join('\n\n'), pdfId: null, pdfPage: 0 })
+  ui.toast('La página ahora es texto que puede editar.', 'ok', { label: 'Deshacer', run: () => void Object.assign(s, old) })
+}
+
+// ---------- Mejorar con IA ----------
+const proposal = ref<{ slide: Slide; targetId: string } | null>(null)
+
+async function improveWithAi() {
+  const s = current.value
+  if (!s) return
+  const text = s.layout === 'page' ? (await pageLines(s)).join('\n') : slideText(s)
+  if (!text.trim()) {
+    return ui.toast(
+      s.layout === 'page' ? 'Esta página no tiene texto (solo imágenes): la IA no tiene qué mejorar.' : 'Escriba algo en la diapositiva para que la IA lo mejore.',
+      'info',
+    )
+  }
+  if (!(await ai.ready())) return
+  if (!(await ai.consent(`el texto de esta diapositiva (${text.length} caracteres)`))) return
+  const r = await ai.run({ action: 'improve_slide', text })
+  const p = r?.slides[0]
+  if (p) proposal.value = { slide: p, targetId: s.id }
+}
+
+function useProposal(asNew: boolean) {
+  const d = deck.value
+  const p = proposal.value
+  proposal.value = null
+  if (!d || !p) return
+  const i = d.slides.findIndex((x) => x.id === p.targetId)
+  const old = i >= 0 ? d.slides[i] : null
+  const tip = p.slide.notes ? `Sugerencia de la IA: ${p.slide.notes}` : ''
+  const fresh: Slide = { ...p.slide, id: crypto.randomUUID(), imageId: null, pdfId: null, pdfPage: 0, notes: tip }
+  // Si tenía imagen, la conserva.
+  if (old?.layout === 'image_text' && fresh.layout === 'bullets') Object.assign(fresh, { layout: 'image_text', imageId: old.imageId })
+  if (asNew || !old) {
+    const at = (i >= 0 ? i : selected.value) + 1
+    d.slides.splice(at, 0, fresh)
+    selected.value = at
+    return
+  }
+  fresh.id = old.id
+  fresh.notes = [old.notes, tip].filter(Boolean).join('\n\n')
+  d.slides.splice(i, 1, fresh)
+  ui.toast('Se usó la versión de la IA.', 'ok', {
+    label: 'Deshacer',
+    run: () => {
+      const j = d.slides.findIndex((x) => x.id === old.id)
+      if (j >= 0) d.slides.splice(j, 1, old)
+    },
+  })
+}
 </script>
 
 <template>
@@ -150,6 +274,7 @@ const layouts = Object.entries(slideLayouts) as [SlideLayout, { label: string; h
         </button>
       </div>
       <span class="subtle" data-testid="save-state">{{ saving === 'saving' ? 'Guardando…' : saving === 'saved' ? 'Guardado ✓' : 'Se guarda solo' }}</span>
+      <button class="btn btn-sm" data-testid="slides-import" @click="importing = true"><FileUp :size="16" /> Importar PowerPoint o PDF</button>
       <button class="btn btn-sm" @click="duplicateDeck"><Copy :size="16" /> Duplicar</button>
     </header>
 
@@ -193,6 +318,33 @@ const layouts = Object.entries(slideLayouts) as [SlideLayout, { label: string; h
 
       <!-- Contenido -->
       <aside v-if="current" class="se-side card col">
+        <div class="row" style="gap: 8px">
+          <button class="btn btn-ai spacer" data-testid="slide-ai" :disabled="!!ai.running.value" @click="improveWithAi">
+            <Sparkles :size="18" /> {{ ai.running.value ? 'La IA está trabajando…' : 'Mejorar con IA' }}
+          </button>
+          <button v-if="ai.running.value" class="btn btn-sm btn-ghost" @click="ai.cancel">Cancelar</button>
+        </div>
+        <p v-if="ai.running.value" class="hint" style="margin: 0">{{ ai.waitMessage() }}</p>
+
+        <template v-if="current.layout === 'page'">
+          <div class="notice small" data-testid="page-info">
+            <span>
+              Esta diapositiva muestra <strong>la página {{ current.pdfPage }}</strong> de
+              «{{ (current.pdfId && pdfTitles[current.pdfId]) || 'su presentación' }}» tal cual, con sus imágenes.
+            </span>
+          </div>
+          <p v-if="loaded && (!current.pdfId || !pdfTitles[current.pdfId])" class="notice notice-warn small" data-testid="page-missing">
+            <span>No se encuentra la presentación de esta página. Si la envió a la papelera, restáurela y volverá a verse.</span>
+          </p>
+          <label class="field">
+            <span>Página</span>
+            <input v-model.number="current.pdfPage" type="number" min="1" class="input" style="max-width: 120px" data-testid="page-number" />
+          </label>
+          <button class="btn btn-block" data-testid="page-to-text" @click="toEditable"><Type :size="16" /> Convertir en texto editable</button>
+          <p class="hint" style="margin: 0">Así puede cambiar el título y las viñetas. Las imágenes de la página no se conservan.</p>
+        </template>
+
+        <template v-else>
         <div class="field">
           <span>Diseño</span>
           <div class="se-layouts">
@@ -238,6 +390,7 @@ const layouts = Object.entries(slideLayouts) as [SlideLayout, { label: string; h
           </div>
           <small class="hint">Una idea por línea en cada columna.</small>
         </template>
+        </template>
         <div class="divider" />
         <label class="field">
           <span><NotebookPen :size="16" /> Notas privadas</span>
@@ -245,6 +398,30 @@ const layouts = Object.entries(slideLayouts) as [SlideLayout, { label: string; h
         </label>
       </aside>
     </div>
+
+    <ImportSlidesDialog v-if="importing" :room="room" @done="onImported" @close="importing = false" />
+
+    <Modal v-if="proposal" title="Propuesta de la IA" wide @close="proposal = null">
+      <div class="col" style="gap: 12px" data-testid="ai-proposal">
+        <p class="small muted" style="margin: 0">Es un borrador: revíselo antes de usarlo en clase. Puede cambiar cualquier texto después.</p>
+        <div class="se-proposal"><AudienceStage :view="viewOf(proposal.slide, selected)" /></div>
+        <p v-if="proposal.slide.notes" class="hint" style="margin: 0"><NotebookPen :size="14" /> Sugerencia para usted: {{ proposal.slide.notes }}</p>
+      </div>
+      <template #footer>
+        <button class="btn" @click="proposal = null">Descartar</button>
+        <button class="btn" data-testid="ai-proposal-add" @click="useProposal(true)">Agregar como diapositiva nueva</button>
+        <button class="btn btn-primary" data-testid="ai-proposal-use" @click="useProposal(false)">Usar en lugar de la actual</button>
+      </template>
+    </Modal>
+
+    <Modal v-if="ai.pendingRemote.value" title="Enviar a la IA en línea" @close="ai.answerConsent(false)">
+      <p>Se enviará a Google (Gemini): <strong>{{ ai.pendingRemote.value.summary }}</strong>.</p>
+      <p class="small muted">No incluya datos personales de alumnos. Si prefiere que nada salga del equipo, use la IA local (Ollama).</p>
+      <template #footer>
+        <button class="btn" @click="ai.answerConsent(false)">Cancelar</button>
+        <button class="btn btn-primary" data-testid="ai-confirm-send" @click="ai.answerConsent(true)">Enviar</button>
+      </template>
+    </Modal>
   </div>
 </template>
 
@@ -330,6 +507,26 @@ const layouts = Object.entries(slideLayouts) as [SlideLayout, { label: string; h
 .se-side {
   overflow-y: auto;
   align-content: start;
+}
+.se-proposal {
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+.btn-ai {
+  justify-content: center;
+  border-color: #c4b5fd;
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+.btn-ai:hover:not(:disabled) {
+  background: #ede9fe;
+}
+:global([data-theme='dark']) .btn-ai {
+  background: #2e1065;
+  border-color: #5b21b6;
+  color: #ddd6fe;
 }
 .se-layouts {
   display: flex;

@@ -107,6 +107,38 @@ En clase se avanzan igual que una presentación, con las flechas o el presentado
 
 Con el **Asistente IA → Diapositivas** puede pedir un borrador sobre un tema y luego corregirlo en el editor.
 
+### Traer su PowerPoint o PDF al editor
+
+En el editor de diapositivas, pulse **Importar PowerPoint o PDF**:
+
+1. **¿Qué presentación?** Pulse **Elegir un archivo…** (un PowerPoint se convierte solo y queda también en Materiales) o elija una que ya tenga.
+2. **¿Qué páginas?** Por ejemplo, de la 1 a la 12.
+3. **¿Cómo quiere traerlas?**
+   - **Igual que el original:** cada página se ve tal cual, con sus imágenes de señales y sus colores. Puede agregarle **notas privadas** a cada una.
+   - **Como texto que puedo editar:** cada página pasa a título y viñetas, que puede cambiar. La app quita sola los encabezados, pies y números de página que se repiten. Las páginas que solo tienen imágenes se traen igual que el original.
+   - **Que la IA las ordene:** la IA lee el texto de esas páginas y propone diapositivas claras, **usando solo lo que dice su presentación**, sin agregar datos, cifras ni normas. Es un borrador: revíselo.
+
+![Importar un PowerPoint o PDF](capturas/54-importar-powerpoint.jpg)
+
+- Si la presentación era nueva, las páginas reemplazan la portada vacía y la presentación toma el nombre del archivo. Si no, se agregan después de la diapositiva elegida. Si se arrepiente, pulse **Deshacer**.
+- Puede mezclar en una misma presentación páginas originales con diapositivas propias.
+- En una **página original**, **Convertir en texto editable** la pasa a título y viñetas. Las imágenes de esa página no se conservan.
+
+![Página original en el editor](capturas/56-pagina-original.jpg)
+
+### Mejorar una diapositiva con la IA
+
+Elija la diapositiva y pulse **Mejorar con IA**. La IA propone una versión más clara (título corto y 3 a 5 viñetas), con el mismo contenido y la ortografía corregida. También funciona con una página original: la IA usa su texto.
+
+![Propuesta de la IA](capturas/55-mejorar-con-ia.jpg)
+
+Usted decide qué hacer con la propuesta:
+- **Usar en lugar de la actual:** sus notas privadas se conservan.
+- **Agregar como diapositiva nueva.**
+- **Descartar.**
+
+Con la IA en línea (Gemini), antes de enviar nada la app le pregunta si acepta. Con la IA de este equipo (Ollama), nada sale del computador.
+
 ---
 
 ## 3. Cargar preguntas rápido
