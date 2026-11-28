@@ -1,0 +1,207 @@
+//! Materiales (metadatos). Los archivos se gestionan en `library`.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
+use ts_rs::TS;
+
+use crate::error::{AppError, AppResult};
+use crate::models::*;
+use crate::util::{clean_text, new_id, now_ms};
+
+const SELECT: &str = "
+    SELECT r.id, r.kind, r.title, r.original_name, r.size_bytes, r.page_count, r.duration_s, r.url,
+           r.status, r.module_id, r.imported_at,
+           (SELECT count(*) FROM block_items i
+              JOIN class_blocks b ON b.id = i.block_id
+              JOIN classes c ON c.id = b.class_id
+             WHERE i.resource_id = r.id AND c.deleted_at IS NULL)
+    FROM resources r";
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
+    Ok(Resource {
+        id: r.get(0)?,
+        kind: ResourceKind::parse(&r.get::<_, String>(1)?),
+        title: r.get(2)?,
+        original_name: r.get(3)?,
+        size_bytes: r.get(4)?,
+        page_count: r.get(5)?,
+        duration_s: r.get(6)?,
+        url: r.get(7)?,
+        status: ResourceStatus::parse(&r.get::<_, String>(8)?),
+        module_id: r.get(9)?,
+        imported_at: r.get(10)?,
+        usage_count: r.get(11)?,
+    })
+}
+
+pub fn get_resource(conn: &Connection, id: &str) -> AppResult<Resource> {
+    conn.query_row(&format!("{SELECT} WHERE r.id = ?1 AND r.deleted_at IS NULL"), [id], row)
+        .optional()?
+        .ok_or(AppError::NotFound("el material"))
+}
+
+/// Ruta relativa del archivo (solo para uso interno del núcleo).
+pub fn rel_path(conn: &Connection, id: &str) -> AppResult<Option<String>> {
+    conn.query_row("SELECT rel_path FROM resources WHERE id = ?1 AND deleted_at IS NULL", [id], |r| r.get(0))
+        .optional()?
+        .ok_or(AppError::NotFound("el material"))
+}
+
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ResourceFilter {
+    pub kind: Option<ResourceKind>,
+    pub module_id: Option<String>,
+    pub search: Option<String>,
+}
+
+pub fn list_resources(conn: &Connection, f: &ResourceFilter) -> AppResult<Vec<Resource>> {
+    let mut sql = format!("{SELECT} WHERE r.deleted_at IS NULL");
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![];
+    if let Some(k) = f.kind {
+        args.push(Box::new(k.as_str()));
+        sql.push_str(&format!(" AND r.kind = ?{}", args.len()));
+    }
+    if let Some(m) = &f.module_id {
+        args.push(Box::new(m.clone()));
+        sql.push_str(&format!(" AND r.module_id = ?{}", args.len()));
+    }
+    if let Some(s) = f.search.as_ref().filter(|s| !s.trim().is_empty()) {
+        args.push(Box::new(super::classes::like_pattern(s)));
+        let n = args.len();
+        sql.push_str(&format!(" AND (r.title LIKE ?{n} ESCAPE '\\' OR r.original_name LIKE ?{n} ESCAPE '\\')"));
+    }
+    sql.push_str(" ORDER BY r.imported_at DESC");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub struct NewFileResource<'a> {
+    pub kind: ResourceKind,
+    pub title: &'a str,
+    pub original_name: &'a str,
+    pub rel_path: &'a str,
+    pub size_bytes: i64,
+    pub sha256: &'a str,
+    pub module_id: Option<&'a str>,
+}
+
+pub fn insert_file_resource(conn: &Connection, r: &NewFileResource) -> AppResult<Resource> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO resources (id, kind, title, original_name, rel_path, size_bytes, sha256, module_id, imported_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![id, r.kind.as_str(), r.title, r.original_name, r.rel_path, r.size_bytes, r.sha256, r.module_id, now_ms()],
+    )?;
+    get_resource(conn, &id)
+}
+
+/// Busca un material activo con el mismo contenido (para no duplicar archivos).
+pub fn find_by_sha(conn: &Connection, sha: &str) -> AppResult<Option<Resource>> {
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM resources WHERE sha256 = ?1 AND deleted_at IS NULL LIMIT 1",
+            [sha],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match id {
+        Some(id) => Ok(Some(get_resource(conn, &id)?)),
+        None => Ok(None),
+    }
+}
+
+pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&str>) -> AppResult<Resource> {
+    let url = url.trim();
+    let lower = url.to_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) || url.len() > 2000 || url.contains(char::is_whitespace) {
+        return Err(AppError::user("El enlace debe empezar por https:// (cópielo desde la barra del navegador)."));
+    }
+    let title = clean_text(title, 200);
+    let title = if title.is_empty() { url.chars().take(80).collect() } else { title };
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO resources (id, kind, title, url, module_id, imported_at) VALUES (?1, 'link', ?2, ?3, ?4, ?5)",
+        params![id, title, url, module_id, now_ms()],
+    )?;
+    get_resource(conn, &id)
+}
+
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ResourcePatch {
+    pub title: Option<String>,
+    pub module_id: Option<String>,
+    #[serde(default)]
+    pub clear_module: bool,
+}
+
+pub fn update_resource(conn: &Connection, id: &str, p: &ResourcePatch) -> AppResult<Resource> {
+    get_resource(conn, id)?;
+    if let Some(t) = &p.title {
+        let t = clean_text(t, 200);
+        if t.is_empty() {
+            return Err(AppError::user("El material necesita un nombre."));
+        }
+        conn.execute("UPDATE resources SET title = ?2 WHERE id = ?1", params![id, t])?;
+    }
+    if let Some(m) = &p.module_id {
+        conn.execute("UPDATE resources SET module_id = ?2 WHERE id = ?1", params![id, m])?;
+    } else if p.clear_module {
+        conn.execute("UPDATE resources SET module_id = NULL WHERE id = ?1", [id])?;
+    }
+    get_resource(conn, id)
+}
+
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ResourceMeta {
+    pub page_count: Option<i32>,
+    pub duration_s: Option<f64>,
+    /// La interfaz comprobó si el video se puede reproducir.
+    pub playable: Option<bool>,
+}
+
+pub fn set_meta(conn: &Connection, id: &str, m: &ResourceMeta) -> AppResult<Resource> {
+    get_resource(conn, id)?;
+    if let Some(p) = m.page_count {
+        conn.execute("UPDATE resources SET page_count = ?2 WHERE id = ?1", params![id, p.max(0)])?;
+    }
+    if let Some(d) = m.duration_s.filter(|d| d.is_finite() && *d >= 0.0) {
+        conn.execute("UPDATE resources SET duration_s = ?2 WHERE id = ?1", params![id, d])?;
+    }
+    if let Some(p) = m.playable {
+        let status = if p { "ok" } else { "unplayable" };
+        conn.execute("UPDATE resources SET status = ?2 WHERE id = ?1 AND status <> 'missing'", params![id, status])?;
+    }
+    get_resource(conn, id)
+}
+
+pub fn set_status(conn: &Connection, id: &str, status: ResourceStatus) -> AppResult<()> {
+    conn.execute("UPDATE resources SET status = ?2 WHERE id = ?1", params![id, status.as_str()])?;
+    Ok(())
+}
+
+pub fn delete_resource(conn: &Connection, id: &str) -> AppResult<()> {
+    let n = conn.execute(
+        "UPDATE resources SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+        params![id, now_ms()],
+    )?;
+    if n == 0 {
+        return Err(AppError::NotFound("el material"));
+    }
+    Ok(())
+}
+
+/// Todos los materiales con archivo (para verificar si faltan).
+pub fn all_file_paths(conn: &Connection) -> AppResult<Vec<(String, String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, rel_path, status FROM resources WHERE rel_path IS NOT NULL AND deleted_at IS NULL",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}

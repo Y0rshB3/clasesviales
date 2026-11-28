@@ -1,0 +1,969 @@
+//! Punto de entrada único para la interfaz: `dispatch(comando, argumentos)`.
+//!
+//! - Mi pantalla usa [`dispatch`].
+//! - La pantalla de alumnos SOLO puede usar [`dispatch_audience`] (tres acciones
+//!   inofensivas). Así lo exigen también los permisos de Tauri (ADR-04).
+
+use std::path::PathBuf;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use ts_rs::TS;
+
+use crate::classroom::{AudiencePhase, VideoStatus};
+use crate::core::Core;
+use crate::error::{ApiError, AppError, AppResult};
+use crate::models::*;
+use crate::repo::{classes, legal, misc, questions, resources, sessions};
+
+fn args<T: DeserializeOwned>(v: Value) -> AppResult<T> {
+    serde_json::from_value(v).map_err(|e| {
+        eprintln!("[aula-core] argumentos no válidos: {e}");
+        AppError::user("Los datos enviados no son válidos.")
+    })
+}
+
+fn ok<T: Serialize>(v: T) -> AppResult<Value> {
+    Ok(serde_json::to_value(v)?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Id {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PathArg {
+    path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SlidesDoc {
+    pub resource: Resource,
+    pub deck: crate::slides::SlideDeck,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AppInfo {
+    pub version: String,
+    pub data_dir: String,
+    pub library_dir: String,
+    pub backups_dir: String,
+    pub schema_version: i32,
+}
+
+/// Lo que pertenece al profesor (copias de seguridad, la clave de la IA) no se
+/// toca desde la demostración.
+fn not_in_demo(core: &Core, what: &str) -> AppResult<()> {
+    if core.demo_active() {
+        return Err(AppError::user(format!("Salga de la demostración para usar {what}.")));
+    }
+    Ok(())
+}
+
+pub async fn dispatch(core: &Core, cmd: &str, a: Value) -> Result<Value, ApiError> {
+    run(core, cmd, a).await.map_err(ApiError::from)
+}
+
+async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
+    match cmd {
+        // ---------- General ----------
+        "app.info" => ok(AppInfo {
+            version: env!("CARGO_PKG_VERSION").into(),
+            data_dir: core.paths().data_dir.display().to_string(),
+            library_dir: core.paths().library_dir.display().to_string(),
+            backups_dir: core.paths().backups_dir.display().to_string(),
+            schema_version: crate::db::schema_version(),
+        }),
+        "home.summary" => ok(misc::home_summary(&core.db())?),
+
+        // ---------- Demostración (base de datos aparte, se borra al salir) ----------
+        "demo.status" => ok(crate::demo::DemoStatus { active: core.demo_active() }),
+        "demo.start" => {
+            let c = core.clone();
+            tokio::task::spawn_blocking(move || c.demo_start())
+                .await
+                .map_err(|_| AppError::user("No se pudo abrir la demostración."))??;
+            ok(crate::demo::DemoStatus { active: true })
+        }
+        "demo.stop" => {
+            let c = core.clone();
+            tokio::task::spawn_blocking(move || c.demo_stop())
+                .await
+                .map_err(|_| AppError::user("No se pudo cerrar la demostración."))??;
+            ok(crate::demo::DemoStatus { active: false })
+        }
+
+        // ---------- Módulos ----------
+        "modules.list" => ok(classes::list_modules(&core.db())?),
+        "modules.create" => {
+            #[derive(Deserialize)]
+            struct A {
+                name: String,
+                #[serde(default)]
+                description: String,
+            }
+            let x: A = args(a)?;
+            ok(classes::create_module(&core.db(), &x.name, &x.description)?)
+        }
+        "modules.update" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                name: String,
+                #[serde(default)]
+                description: String,
+            }
+            let x: A = args(a)?;
+            ok(classes::update_module(&core.db(), &x.id, &x.name, &x.description)?)
+        }
+        "modules.delete" => {
+            let x: Id = args(a)?;
+            ok(classes::delete_module(&core.db(), &x.id)?)
+        }
+
+        // ---------- Clases ----------
+        "classes.overview" => ok(classes::classes_overview(&core.db())?),
+        "classes.list" => {
+            let f: classes::ClassFilter = args(a)?;
+            ok(classes::list_classes(&core.db(), &f)?)
+        }
+        "classes.get" => {
+            let x: Id = args(a)?;
+            ok(classes::get_class(&core.db(), &x.id)?)
+        }
+        "classes.templates" => ok(classes::list_templates(&core.db())?),
+        "classes.create" => {
+            let x: classes::NewClass = args(a)?;
+            ok(classes::create_class(&mut core.db(), &x)?)
+        }
+        "classes.update" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                patch: classes::ClassPatch,
+            }
+            let x: A = args(a)?;
+            ok(classes::update_class(&core.db(), &x.id, &x.patch)?)
+        }
+        "classes.duplicate" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                id: String,
+                #[serde(default)]
+                as_template: bool,
+                title: Option<String>,
+            }
+            let x: A = args(a)?;
+            ok(classes::duplicate_class(&mut core.db(), &x.id, x.as_template, x.title.as_deref())?)
+        }
+        "classes.delete" => {
+            let x: Id = args(a)?;
+            ok(classes::delete_class(&core.db(), &x.id)?)
+        }
+        "classes.restoreStructure" => {
+            #[derive(Deserialize)]
+            struct A {
+                snapshot: ClassDetail,
+            }
+            let x: A = args(a)?;
+            ok(classes::restore_structure(&mut core.db(), &x.snapshot)?)
+        }
+        "classes.addReview" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                class_id: String,
+                question_ids: Vec<String>,
+            }
+            let x: A = args(a)?;
+            ok(classes::add_questions_to_review(&core.db(), &x.class_id, &x.question_ids)?)
+        }
+        "blocks.add" => {
+            let x: classes::NewBlock = args(a)?;
+            ok(classes::add_block(&core.db(), &x)?)
+        }
+        "blocks.update" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                patch: classes::BlockPatch,
+            }
+            let x: A = args(a)?;
+            ok(classes::update_block(&core.db(), &x.id, &x.patch)?)
+        }
+        "blocks.delete" => {
+            let x: Id = args(a)?;
+            ok(classes::delete_block(&core.db(), &x.id)?)
+        }
+        "blocks.move" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                position: i32,
+            }
+            let x: A = args(a)?;
+            ok(classes::move_block(&core.db(), &x.id, x.position)?)
+        }
+        "items.add" => {
+            let x: classes::NewItem = args(a)?;
+            ok(classes::add_item(&core.db(), &x)?)
+        }
+        "items.setPages" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                id: String,
+                page_from: Option<i32>,
+                page_to: Option<i32>,
+            }
+            let x: A = args(a)?;
+            ok(classes::set_item_pages(&core.db(), &x.id, x.page_from, x.page_to)?)
+        }
+        "items.delete" => {
+            let x: Id = args(a)?;
+            ok(classes::delete_item(&core.db(), &x.id)?)
+        }
+        "items.move" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                id: String,
+                block_id: String,
+                position: i32,
+            }
+            let x: A = args(a)?;
+            ok(classes::move_item(&core.db(), &x.id, &x.block_id, x.position)?)
+        }
+
+        // ---------- Materiales ----------
+        "resources.list" => {
+            let f: resources::ResourceFilter = args(a)?;
+            ok(resources::list_resources(&core.db(), &f)?)
+        }
+        "resources.get" => {
+            let x: Id = args(a)?;
+            ok(resources::get_resource(&core.db(), &x.id)?)
+        }
+        "resources.import" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                paths: Vec<String>,
+                module_id: Option<String>,
+            }
+            let x: A = args(a)?;
+            let c = core.clone();
+            let results = tokio::task::spawn_blocking(move || import_files(&c, &x.paths, x.module_id.as_deref()))
+                .await
+                .map_err(|_| AppError::user("La importación se interrumpió."))?;
+            ok(results)
+        }
+        "resources.addLink" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(default)]
+                title: String,
+                url: String,
+                module_id: Option<String>,
+            }
+            let x: A = args(a)?;
+            ok(resources::add_link(&core.db(), &x.title, &x.url, x.module_id.as_deref())?)
+        }
+        "resources.update" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                patch: resources::ResourcePatch,
+            }
+            let x: A = args(a)?;
+            ok(resources::update_resource(&core.db(), &x.id, &x.patch)?)
+        }
+        "resources.setMeta" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                meta: resources::ResourceMeta,
+            }
+            let x: A = args(a)?;
+            ok(resources::set_meta(&core.db(), &x.id, &x.meta)?)
+        }
+        "resources.delete" => {
+            let x: Id = args(a)?;
+            ok(resources::delete_resource(&core.db(), &x.id)?)
+        }
+        "converters.status" => {
+            #[derive(Deserialize)]
+            struct A {
+                #[serde(default)]
+                refresh: bool,
+            }
+            let x: A = args(a)?;
+            let c = core.clone();
+            let list = tokio::task::spawn_blocking(move || c.converters(x.refresh)).await.map_err(|_| AppError::user("No se pudo comprobar."))?;
+            ok(crate::convert::status(&list))
+        }
+
+        // ---------- Diapositivas propias ----------
+        "slides.create" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                #[serde(default)]
+                title: String,
+                module_id: Option<String>,
+            }
+            let x: A = args(a)?;
+            ok(crate::slides::create(&core.db(), &x.title, x.module_id.as_deref())?)
+        }
+        "slides.get" => {
+            let x: Id = args(a)?;
+            let db = core.db();
+            ok(SlidesDoc { resource: resources::get_resource(&db, &x.id)?, deck: crate::slides::get(&db, &x.id)? })
+        }
+        "slides.save" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                title: Option<String>,
+                deck: crate::slides::SlideDeck,
+            }
+            let x: A = args(a)?;
+            ok(crate::slides::save(&core.db(), &x.id, x.title.as_deref(), &x.deck)?)
+        }
+        "slides.duplicate" => {
+            let x: Id = args(a)?;
+            ok(crate::slides::duplicate(&core.db(), &x.id)?)
+        }
+        "slides.createFromDraft" => {
+            #[derive(Deserialize)]
+            struct A {
+                title: String,
+                deck: crate::slides::SlideDeck,
+            }
+            let x: A = args(a)?;
+            ok(crate::slides::insert(&core.db(), &x.title, None, &x.deck)?)
+        }
+        "resources.checkMissing" => ok(crate::library::check_missing(&core.db(), &core.paths().library_dir)?),
+
+        // ---------- Preguntas ----------
+        "questions.list" => {
+            let f: questions::QuestionFilter = args(a)?;
+            ok(questions::list_questions(&core.db(), &f)?)
+        }
+        "questions.get" => {
+            let x: Id = args(a)?;
+            ok(questions::get_question(&core.db(), &x.id)?)
+        }
+        "questions.categories" => ok(questions::categories(&core.db())?),
+        "questions.create" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: QuestionInput,
+            }
+            let x: A = args(a)?;
+            ok(questions::create_question(&core.db(), &x.input)?)
+        }
+        "questions.createMany" => {
+            #[derive(Deserialize)]
+            struct A {
+                inputs: Vec<QuestionInput>,
+            }
+            let x: A = args(a)?;
+            ok(questions::create_many(&mut core.db(), &x.inputs)?)
+        }
+        "questions.update" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                input: QuestionInput,
+            }
+            let x: A = args(a)?;
+            ok(questions::update_question(&mut core.db(), &x.id, &x.input)?)
+        }
+        "questions.setStatus" => {
+            #[derive(Deserialize)]
+            struct A {
+                ids: Vec<String>,
+                status: QuestionStatus,
+            }
+            let x: A = args(a)?;
+            ok(questions::set_status(&core.db(), &x.ids, x.status)?)
+        }
+        "questions.delete" => {
+            let x: Id = args(a)?;
+            ok(questions::delete_question(&core.db(), &x.id)?)
+        }
+
+        // ---------- Normativa ----------
+        "legal.sources" => ok(legal::list_sources(&core.db())?),
+        "legal.createSource" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: legal::SourceInput,
+            }
+            let x: A = args(a)?;
+            ok(legal::create_source(&core.db(), &x.input)?)
+        }
+        "legal.updateSource" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                input: legal::SourceInput,
+            }
+            let x: A = args(a)?;
+            ok(legal::update_source(&core.db(), &x.id, &x.input)?)
+        }
+        "legal.deleteSource" => {
+            let x: Id = args(a)?;
+            ok(legal::delete_source(&core.db(), &x.id)?)
+        }
+        "legal.articles" => {
+            let f: legal::ArticleFilter = args(a)?;
+            ok(legal::list_articles(&core.db(), &f)?)
+        }
+        "legal.createArticle" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: legal::ArticleInput,
+            }
+            let x: A = args(a)?;
+            ok(legal::create_article(&core.db(), &x.input)?)
+        }
+        "legal.updateArticle" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                input: legal::ArticleInput,
+            }
+            let x: A = args(a)?;
+            ok(legal::update_article(&core.db(), &x.id, &x.input)?)
+        }
+        "legal.deleteArticle" => {
+            let x: Id = args(a)?;
+            ok(legal::delete_article(&core.db(), &x.id)?)
+        }
+
+        // ---------- Clases dictadas ----------
+        "sessions.list" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                class_id: Option<String>,
+            }
+            let x: A = args(a)?;
+            ok(sessions::list_sessions(&core.db(), x.class_id.as_deref(), 200)?)
+        }
+        "sessions.get" => {
+            let x: Id = args(a)?;
+            ok(sessions::get_session(&core.db(), &x.id)?)
+        }
+        "sessions.delete" => {
+            let x: Id = args(a)?;
+            ok(sessions::delete_session(&core.db(), &x.id)?)
+        }
+        "sessions.deleteStudentAnswers" => ok(sessions::delete_all_student_answers(&core.db())?),
+        "sessions.exportCsv" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                path: String,
+            }
+            let x: A = args(a)?;
+            let path = PathBuf::from(&x.path);
+            if path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()) != Some("csv".into()) {
+                return Err(AppError::user("Guarde el archivo con extensión .csv"));
+            }
+            let csv = sessions::results_csv(&core.db(), &x.id)?;
+            std::fs::write(&path, csv)?;
+            ok(x.path)
+        }
+
+        // ---------- Archivos de texto (importar CSV, exportar sugerencias) ----------
+        "files.readText" => {
+            let x: PathArg = args(a)?;
+            let path = PathBuf::from(&x.path);
+            let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).unwrap_or_default();
+            if !["csv", "txt"].contains(&ext.as_str()) {
+                return Err(AppError::user("Elija un archivo .csv o .txt"));
+            }
+            if std::fs::metadata(&path)?.len() > 2 * 1024 * 1024 {
+                return Err(AppError::user("El archivo es demasiado grande (máximo 2 MB)."));
+            }
+            let bytes = std::fs::read(&path)?;
+            // Excel guarda en UTF-8 (con BOM) o en Windows-1252.
+            let text = match String::from_utf8(bytes.clone()) {
+                Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
+                Err(_) => bytes.iter().map(|&b| b as char).collect(),
+            };
+            ok(text)
+        }
+        "files.writeText" => {
+            #[derive(Deserialize)]
+            struct A {
+                path: String,
+                text: String,
+            }
+            let x: A = args(a)?;
+            let path = PathBuf::from(&x.path);
+            let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).unwrap_or_default();
+            if !["csv", "txt"].contains(&ext.as_str()) {
+                return Err(AppError::user("Guarde el archivo como .txt o .csv"));
+            }
+            std::fs::write(&path, x.text.as_bytes())?;
+            ok(x.path)
+        }
+
+        // ---------- Ajustes ----------
+        "settings.get" => ok(core.settings()?),
+        "settings.update" => {
+            #[derive(Deserialize)]
+            struct A {
+                patch: Value,
+            }
+            let x: A = args(a)?;
+            ok(misc::update_settings(&core.db(), &x.patch)?)
+        }
+        "settings.setGeminiKey" => {
+            not_in_demo(core, "la clave de Gemini")?;
+            #[derive(Deserialize)]
+            struct A {
+                key: String,
+            }
+            let x: A = args(a)?;
+            let key = x.key.trim();
+            if key.len() < 20 || key.len() > 200 || key.contains(char::is_whitespace) {
+                return Err(AppError::user("La clave no parece válida. Cópiela completa desde Google AI Studio."));
+            }
+            core.secrets.set(crate::ai::GEMINI_SECRET, key).map_err(|_| {
+                AppError::user("Windows no permitió guardar la clave de forma segura.")
+            })?;
+            let db = core.db();
+            let mut s = misc::load_settings(&db)?;
+            s.gemini_key_set = true;
+            misc::save_settings(&db, &s)?;
+            ok(s)
+        }
+        "settings.clearGeminiKey" => {
+            not_in_demo(core, "la clave de Gemini")?;
+            core.secrets.delete(crate::ai::GEMINI_SECRET);
+            let db = core.db();
+            let mut s = misc::load_settings(&db)?;
+            s.gemini_key_set = false;
+            misc::save_settings(&db, &s)?;
+            ok(s)
+        }
+
+        // ---------- Papelera ----------
+        "trash.list" => ok(misc::list_trash(&core.db())?),
+        "trash.restore" => {
+            #[derive(Deserialize)]
+            struct A {
+                entity: String,
+                id: String,
+            }
+            let x: A = args(a)?;
+            ok(misc::restore(&core.db(), &x.entity, &x.id)?)
+        }
+        "trash.empty" => {
+            let files = misc::purge(&mut core.db(), -1)?;
+            for rel in &files {
+                crate::library::remove_file(&core.paths().library_dir, rel);
+            }
+            ok(files.len())
+        }
+
+        // ---------- Copias de seguridad ----------
+        "backup.create" => {
+            not_in_demo(core, "las copias de seguridad")?;
+            let x: PathArg = args(a)?;
+            let path = PathBuf::from(&x.path);
+            if path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()) != Some("zip".into()) {
+                return Err(AppError::user("Guarde la copia con extensión .zip"));
+            }
+            let c = core.clone();
+            let m = tokio::task::spawn_blocking(move || crate::backup::create(&c, &path))
+                .await
+                .map_err(|_| AppError::user("La copia se interrumpió."))??;
+            ok(m)
+        }
+        "backup.inspect" => {
+            not_in_demo(core, "las copias de seguridad")?;
+            let x: PathArg = args(a)?;
+            ok(crate::backup::inspect(&PathBuf::from(x.path))?)
+        }
+        "backup.restore" => {
+            not_in_demo(core, "las copias de seguridad")?;
+            let x: PathArg = args(a)?;
+            let c = core.clone();
+            let m = tokio::task::spawn_blocking(move || crate::backup::restore(&c, &PathBuf::from(x.path)))
+                .await
+                .map_err(|_| AppError::user("La restauración se interrumpió."))??;
+            ok(m)
+        }
+
+        // ---------- Clase en curso ----------
+        "classroom.state" => ok(core.private_view()),
+        "classroom.start" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                class_id: String,
+                #[serde(default)]
+                group_label: String,
+                #[serde(default)]
+                rehearsal: bool,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_start(&x.class_id, &x.group_label, x.rehearsal)?)
+        }
+        "classroom.show" => ok(core.classroom_show()?),
+        "classroom.next" => ok(core.classroom_next()?),
+        "classroom.prev" => ok(core.classroom_prev()?),
+        "classroom.goto" => {
+            #[derive(Deserialize)]
+            struct A {
+                index: usize,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_goto(x.index)?)
+        }
+        "classroom.setPage" => {
+            #[derive(Deserialize)]
+            struct A {
+                page: i32,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_set_page(x.page)?)
+        }
+        "classroom.blank" => {
+            #[derive(Deserialize)]
+            struct A {
+                blank: Option<bool>,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_blank(x.blank)?)
+        }
+        "classroom.video" => {
+            #[derive(Deserialize)]
+            struct A {
+                action: String,
+                value: Option<f64>,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_video(&x.action, x.value)?)
+        }
+        "classroom.question" => {
+            #[derive(Deserialize)]
+            struct A {
+                action: String,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_question(&x.action)?)
+        }
+        "classroom.countdown" => {
+            #[derive(Deserialize)]
+            struct A {
+                minutes: f64,
+                #[serde(default)]
+                message: String,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_countdown(x.minutes, &x.message)?)
+        }
+        "classroom.countdownStop" => ok(core.classroom_countdown_stop()?),
+        // En un ensayo sin proyector, la copia de Mi pantalla informa el avance del video.
+        "classroom.videoStatus" => {
+            let st: VideoStatus = args(a)?;
+            core.audience_video_status(st);
+            ok(())
+        }
+        "classroom.showJoin" => ok(core.classroom_show_join()?),
+        "classroom.setMinutes" => {
+            #[derive(Deserialize)]
+            struct A {
+                block: usize,
+                minutes: i32,
+            }
+            let x: A = args(a)?;
+            ok(core.classroom_set_minutes(x.block, x.minutes)?)
+        }
+        "classroom.end" => ok(core.classroom_end()?),
+
+        // ---------- Proyección ----------
+        "projection.monitors" => ok(core.monitors()),
+        "projection.open" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                monitor_id: Option<String>,
+            }
+            let x: A = args(a)?;
+            ok(core.projection_open(x.monitor_id.as_deref())?)
+        }
+        "projection.close" => ok(core.projection_close()),
+
+        // ---------- Preguntas con celular ----------
+        "live.start" => {
+            #[derive(Deserialize)]
+            struct A {
+                #[serde(default)]
+                test: bool,
+            }
+            let x: A = args(a)?;
+            core.live_start(x.test).await?;
+            ok(core.private_view())
+        }
+        "live.stop" => ok(core.live_stop()),
+        "live.launch" => {
+            #[derive(Deserialize)]
+            struct A {
+                seconds: Option<u32>,
+            }
+            let x: A = args(a)?;
+            ok(core.live_launch(x.seconds)?)
+        }
+        "live.phase" => {
+            #[derive(Deserialize)]
+            struct A {
+                phase: AudiencePhase,
+            }
+            let x: A = args(a)?;
+            ok(core.live_set_phase(x.phase)?)
+        }
+        "live.setIp" => {
+            #[derive(Deserialize)]
+            struct A {
+                ip: String,
+            }
+            let x: A = args(a)?;
+            ok(core.live_set_ip(&x.ip)?)
+        }
+        "live.remove" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                participant_id: String,
+            }
+            let x: A = args(a)?;
+            ok(core.live_remove(&x.participant_id)?)
+        }
+
+        // ---------- Asistente IA ----------
+        "ai.status" => ok(crate::ai::status(core).await),
+        "ai.ollamaModels" => {
+            let url = core.settings()?.ollama_url;
+            ok(crate::ai::ollama_models(&url).await?)
+        }
+        "ai.run" => {
+            #[derive(Deserialize)]
+            struct A {
+                request: crate::ai::AiRequest,
+            }
+            let x: A = args(a)?;
+            ok(crate::ai::run(core, x.request).await?)
+        }
+        "ai.cancel" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                job_id: String,
+            }
+            let x: A = args(a)?;
+            crate::ai::cancel(core, &x.job_id);
+            ok(())
+        }
+        "ai.saveDrafts" => {
+            #[derive(Deserialize)]
+            struct A {
+                drafts: Vec<crate::ai::DraftQuestion>,
+                #[serde(default)]
+                category: String,
+            }
+            let x: A = args(a)?;
+            let inputs: Vec<QuestionInput> = x
+                .drafts
+                .iter()
+                .map(|d| QuestionInput {
+                    kind: QuestionKind::Single,
+                    text: d.question.clone(),
+                    explanation: d.explanation.clone(),
+                    category: x.category.clone(),
+                    difficulty: String::new(),
+                    source_note: "Generada por IA · Revisar antes de usar".into(),
+                    // Siempre como borrador: el profesor debe aprobarla.
+                    status: Some(QuestionStatus::Draft),
+                    origin: Some("ai".into()),
+                    options: d
+                        .options
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| OptionInput { text: t.clone(), is_correct: i as u32 == d.correct_option_index })
+                        .collect(),
+                    article_ids: d.article_ids.clone(),
+                })
+                .collect();
+            ok(questions::create_many(&mut core.db(), &inputs)?)
+        }
+        "ai.clearHistory" => ok(core.db().execute("DELETE FROM ai_history", [])?),
+
+        other => Err(AppError::UnknownCommand(other.to_string())),
+    }
+}
+
+/// Acciones permitidas a la pantalla de alumnos. No dan acceso a ningún dato privado.
+pub fn dispatch_audience(core: &Core, cmd: &str, a: Value) -> Result<Value, ApiError> {
+    let r: AppResult<Value> = (|| match cmd {
+        "audience.snapshot" => ok(core.audience_view()),
+        "audience.videoStatus" => {
+            let s: VideoStatus = args(a)?;
+            core.audience_video_status(s);
+            ok(())
+        }
+        // Teclas de un presentador (clicker) si la ventana de alumnos tiene el foco.
+        "audience.key" => {
+            #[derive(Deserialize)]
+            struct A {
+                action: String,
+            }
+            let x: A = args(a)?;
+            match x.action.as_str() {
+                "next" => {
+                    core.classroom_next().ok();
+                }
+                "prev" => {
+                    core.classroom_prev().ok();
+                }
+                "blank" => {
+                    core.classroom_blank(None).ok();
+                }
+                _ => return Err(AppError::Forbidden),
+            }
+            ok(())
+        }
+        _ => Err(AppError::Forbidden),
+    })();
+    r.map_err(ApiError::from)
+}
+
+/// Copia archivos a la biblioteca. Cada archivo informa su propio resultado.
+pub fn import_files(core: &Core, paths: &[String], module_id: Option<&str>) -> Vec<ImportResult> {
+    paths
+        .iter()
+        .take(200)
+        .map(|p| {
+            let path = PathBuf::from(p);
+            let path_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+            let mut converted_with = None;
+            let res = (|| -> AppResult<(Resource, bool)> {
+                let ft = crate::library::classify(&path)?;
+                if ft.convert {
+                    let (r, existed, used) = import_presentation(core, &path, &path_name, &ft, module_id)?;
+                    converted_with = used.map(String::from);
+                    return Ok((r, existed));
+                }
+                let copied = crate::library::copy_into_library(&path, &core.paths().library_dir, &ft)?;
+                let db = core.db();
+                if let Some(existing) = resources::find_by_sha(&db, &copied.sha256)? {
+                    crate::library::remove_file(&core.paths().library_dir, &copied.rel_path);
+                    return Ok((existing, true));
+                }
+                let r = resources::insert_file_resource(
+                    &db,
+                    &resources::NewFileResource {
+                        kind: ft.kind,
+                        title: &crate::library::title_from_path(&path),
+                        original_name: &path_name,
+                        rel_path: &copied.rel_path,
+                        size_bytes: copied.size as i64,
+                        sha256: &copied.sha256,
+                        module_id,
+                    },
+                )?;
+                Ok((r, false))
+            })();
+            match res {
+                Ok((r, existed)) => {
+                    ImportResult { path_name, resource: Some(r), already_existed: existed, error: None, converted_with }
+                }
+                Err(e) => ImportResult {
+                    path_name,
+                    resource: None,
+                    already_existed: false,
+                    error: Some(ApiError::from(e).message),
+                    converted_with: None,
+                },
+            }
+        })
+        .collect()
+}
+
+/// PowerPoint → PDF. El hash del archivo ORIGINAL identifica el material, así
+/// volver a agregar la misma presentación no la convierte otra vez.
+fn import_presentation(
+    core: &Core,
+    path: &std::path::Path,
+    path_name: &str,
+    ft: &crate::library::FileType,
+    module_id: Option<&str>,
+) -> AppResult<(Resource, bool, Option<&'static str>)> {
+    crate::library::check_source(path, ft)?;
+    let sha = crate::library::sha256_file(path)?;
+    if let Some(existing) = resources::find_by_sha(&core.db(), &sha)? {
+        return Ok((existing, true, None));
+    }
+    let work = std::path::absolute(core.paths().data_dir.join("convirtiendo").join(crate::util::new_id()))?;
+    std::fs::create_dir_all(&work)?;
+    let result = (|| -> AppResult<(Resource, bool, Option<&'static str>)> {
+        // Se trabaja sobre una copia con nombre simple: el original nunca se toca.
+        let input = work.join(format!("presentacion.{}", ft.ext));
+        std::fs::copy(path, &input)?;
+        let converters = core.converters(false);
+        let (pdf, used) = crate::convert::convert_to_pdf(&converters, &input, &work)?;
+        let pdf_type = crate::library::classify(&pdf)?;
+        let copied = crate::library::copy_into_library(&pdf, &core.paths().library_dir, &pdf_type)?;
+        let r = resources::insert_file_resource(
+            &core.db(),
+            &resources::NewFileResource {
+                kind: crate::models::ResourceKind::Pdf,
+                title: &crate::library::title_from_path(path),
+                original_name: path_name,
+                rel_path: &copied.rel_path,
+                size_bytes: copied.size as i64,
+                sha256: &sha,
+                module_id,
+            },
+        )?;
+        Ok((r, false, Some(used)))
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+/// Sirve un material por su id (protocolo `aula://` en Tauri, `/resource/` en el puente).
+pub fn serve_resource(core: &Core, id: &str, range: Option<&str>) -> crate::library::FileResponse {
+    let rel = {
+        let db = core.db();
+        match resources::rel_path(&db, id) {
+            Ok(Some(rel)) => rel,
+            _ => return crate::library::FileResponse::error(404),
+        }
+    };
+    match crate::library::resolve(&core.paths().library_dir, &rel) {
+        Ok(p) => crate::library::serve(&p, &rel, range),
+        Err(_) => crate::library::FileResponse::error(403),
+    }
+}
+
+pub fn json_null() -> Value {
+    json!(null)
+}

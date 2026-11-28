@@ -1,0 +1,370 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { Archive, CircleCheck, FileInput, Monitor, Moon, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
+import type { AiStatus, AppInfo, BackupManifest, ConverterStatus, MonitorInfo, TrashItem } from '@shared/types'
+import { formatDateTime } from '@shared/format'
+import { platform } from '@shared/platform'
+import { api } from '@/services/api'
+import { useUi } from '@/stores/ui'
+import { useClassroom } from '@/stores/classroom'
+import { fileFilters } from '@/texts/es'
+import Modal from '@/components/Modal.vue'
+
+const route = useRoute()
+const ui = useUi()
+const cr = useClassroom()
+const s = computed(() => ui.settings)
+const monitors = ref<MonitorInfo[]>([])
+const info = ref<AppInfo | null>(null)
+const trash = ref<TrashItem[]>([])
+const aiStatus = ref<AiStatus | null>(null)
+const converter = ref<ConverterStatus | null>(null)
+const geminiKey = ref('')
+const testing = ref(false)
+const restoreCandidate = ref<{ path: string; manifest: BackupManifest } | null>(null)
+const confirmEmpty = ref(false)
+const busy = ref(false)
+
+// Campos de texto con copia local: lo que el profesor escribe no se pierde si la
+// pantalla se actualiza antes de guardar (solo se sincronizan si cambia lo guardado).
+const ollamaUrl = ref('')
+const wifiName = ref('')
+const livePort = ref(47800)
+watch(() => s.value?.ollamaUrl, (v) => (ollamaUrl.value = v ?? ''), { immediate: true })
+watch(() => s.value?.liveWifiName, (v) => (wifiName.value = v ?? ''), { immediate: true })
+watch(() => s.value?.livePort, (v) => (livePort.value = v ?? 47800), { immediate: true })
+
+const entityNames: Record<string, string> = {
+  modules: 'Módulo',
+  classes: 'Clase',
+  resources: 'Material',
+  questions: 'Pregunta',
+  legal_sources: 'Fuente',
+  legal_articles: 'Artículo',
+}
+
+async function load() {
+  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
+  info.value = (await ui.attempt(() => api.appInfo())) ?? null
+  trash.value = (await ui.attempt(() => api.trash.list())) ?? []
+  converter.value = (await ui.attempt(() => api.converters.status())) ?? null
+  if (s.value && s.value.aiProvider !== 'none') aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
+}
+onMounted(async () => {
+  await load()
+  if (route.hash) {
+    await nextTick()
+    document.getElementById(route.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' })
+  }
+})
+
+const update = (patch: Parameters<typeof ui.updateSettings>[0]) => ui.attempt(() => ui.updateSettings(patch))
+
+async function setProvider(p: string) {
+  await update({ aiProvider: p })
+  aiStatus.value = p === 'none' ? null : ((await ui.attempt(() => api.ai.status())) ?? null)
+}
+async function refreshConverter() {
+  converter.value = (await ui.attempt(() => api.converters.status(true))) ?? converter.value
+}
+async function refreshAi() {
+  aiStatus.value = (await ui.attempt(() => api.ai.status())) ?? null
+}
+async function saveKey() {
+  const r = await ui.attempt(() => api.settings.setGeminiKey(geminiKey.value))
+  if (r) {
+    ui.settings = r
+    geminiKey.value = ''
+    ui.toast('Clave guardada en el almacén seguro de Windows.', 'ok')
+    await refreshAi()
+  }
+}
+async function clearKey() {
+  const r = await ui.attempt(() => api.settings.clearGeminiKey())
+  if (r) ui.settings = r
+  await refreshAi()
+}
+
+// Prueba con el celular del profesor
+async function startTest() {
+  testing.value = true
+  await ui.attempt(() => api.live.start(true))
+}
+async function stopTest() {
+  testing.value = false
+  await ui.attempt(() => api.live.stop())
+}
+const testConnected = computed(() => (cr.live?.participants.length ?? 0) > 0)
+
+// Proyector
+async function testProjector(m: MonitorInfo) {
+  await ui.attempt(() => api.projection.open(m.id))
+}
+
+// Copias de seguridad
+async function createBackup() {
+  const date = new Date().toISOString().slice(0, 10)
+  const path = await platform.pickSavePath(`aula-digital-copia-${date}.zip`, fileFilters.backup)
+  if (!path) return
+  busy.value = true
+  const m = await ui.attempt(() => api.backup.create(path))
+  busy.value = false
+  if (m) ui.toast(`Copia guardada: ${m.classes} clases, ${m.questions} preguntas y ${m.files} archivos.`, 'ok', undefined, 8000)
+}
+async function pickRestore() {
+  const path = await platform.pickOpenPath(fileFilters.backup)
+  if (!path) return
+  const manifest = await ui.attempt(() => api.backup.inspect(path))
+  if (manifest) restoreCandidate.value = { path, manifest }
+}
+async function doRestore() {
+  const c = restoreCandidate.value
+  if (!c) return
+  busy.value = true
+  const m = await ui.attempt(() => api.backup.restore(c.path))
+  busy.value = false
+  restoreCandidate.value = null
+  if (m) {
+    await ui.loadSettings()
+    await load()
+    ui.toast('Copia restaurada. Sus datos anteriores se guardaron por seguridad en la carpeta de copias automáticas.', 'ok', undefined, 9000)
+  }
+}
+
+async function restoreItem(t: TrashItem) {
+  await ui.attempt(() => api.trash.restore(t.entity, t.id))
+  trash.value = (await ui.attempt(() => api.trash.list())) ?? []
+}
+async function emptyTrash() {
+  confirmEmpty.value = false
+  await ui.attempt(() => api.trash.empty())
+  trash.value = []
+}
+async function deleteAnswers() {
+  const n = await ui.attempt(() => api.sessions.deleteStudentAnswers())
+  if (n != null) ui.toast(`Se borraron ${n} respuestas guardadas por alumno.`, 'ok')
+}
+async function clearAiHistory() {
+  if ((await ui.attempt(() => api.ai.clearHistory())) != null) ui.toast('Historial del asistente borrado.', 'ok')
+}
+</script>
+
+<template>
+  <div v-if="s" class="page" data-testid="settings" style="max-width: 980px">
+    <h1>Ajustes</h1>
+
+    <section class="card col">
+      <h2>Apariencia</h2>
+      <div class="chips">
+        <button class="chip" :aria-pressed="s.theme === 'light'" @click="update({ theme: 'light' })"><Sun :size="16" /> Claro</button>
+        <button class="chip" :aria-pressed="s.theme === 'dark'" data-testid="theme-dark" @click="update({ theme: 'dark' })"><Moon :size="16" /> Oscuro</button>
+        <button class="chip" :aria-pressed="s.theme === 'system'" @click="update({ theme: 'system' })">Como Windows</button>
+      </div>
+    </section>
+
+    <section id="proyector" class="card col">
+      <div class="row"><Monitor :size="22" /><h2>Proyector</h2></div>
+      <div class="list">
+        <div v-for="m in monitors" :key="m.id" class="list-item">
+          <Monitor :size="20" />
+          <span class="spacer">{{ m.name }} <span v-if="m.id === s.preferredMonitor" class="badge badge-blue">Proyector habitual</span></span>
+          <button v-if="!m.isMainWindow" class="btn btn-sm" @click="testProjector(m)">Probar aquí</button>
+        </div>
+      </div>
+      <button v-if="cr.view?.projector.open" class="btn" style="justify-self: start" @click="ui.attempt(() => api.projection.close())">Cerrar la pantalla de alumnos</button>
+      <p class="hint">
+        Use Windows en modo <strong>Extender</strong> (<span class="kbd">Windows</span> + <span class="kbd">P</span>). Si comparte por Teams o
+        Zoom, comparta solo la ventana «Pantalla de alumnos». <RouterLink to="/ayuda/proyector">Ver guía</RouterLink>
+      </p>
+    </section>
+
+    <section id="powerpoint" class="card col" data-testid="converter-section">
+      <div class="row"><FileInput :size="22" /><h2>Presentaciones de PowerPoint</h2></div>
+      <p class="small muted">
+        Al agregar un archivo de PowerPoint (.pptx), Aula Digital lo convierte en PDF usando un programa instalado en este equipo. Se pierden
+        las animaciones y los videos incrustados (agréguelos aparte).
+      </p>
+      <div class="row">
+        <span class="badge" :class="converter?.available.length ? 'badge-ok' : 'badge-warn'">
+          {{ converter?.available.length ? converter.available[0] : 'Sin convertidor' }}
+        </span>
+        <span class="small spacer">{{ converter?.message }}</span>
+        <button class="btn btn-sm" @click="refreshConverter"><RefreshCw :size="16" /> Volver a buscar</button>
+      </div>
+    </section>
+
+    <section id="celulares" class="card col">
+      <div class="row"><Smartphone :size="22" /><h2>Preguntas con celular</h2></div>
+      <p class="small muted">Los alumnos se conectan al mismo WiFi que este equipo y responden desde el navegador. No necesitan Internet.</p>
+      <div class="grid grid-2">
+        <label class="field">
+          <span>Nombre del WiFi del aula (se muestra a los alumnos)</span>
+          <input v-model="wifiName" class="input" placeholder="Ej.: AulaVial" @change="update({ liveWifiName: wifiName })" />
+        </label>
+        <label class="field">
+          <span>Puerto (avanzado)</span>
+          <input v-model.number="livePort" class="input" type="number" min="1024" max="65535" @change="update({ livePort })" />
+        </label>
+      </div>
+      <label class="check">
+        <input type="checkbox" :checked="s.saveStudentAnswers" @change="update({ saveStudentAnswers: ($event.target as HTMLInputElement).checked })" />
+        Guardar las respuestas de cada alumno (por defecto solo se guardan los porcentajes por pregunta)
+      </label>
+      <button class="btn btn-primary" style="justify-self: start" data-testid="test-phone" @click="startTest"><Wifi :size="18" /> Probar con mi celular</button>
+    </section>
+
+    <section id="ia" class="card col">
+      <div class="row"><Sparkles :size="22" /><h2>Asistente IA (opcional)</h2></div>
+      <div class="chips">
+        <button class="chip" :aria-pressed="s.aiProvider === 'none'" @click="setProvider('none')">Sin IA</button>
+        <button class="chip" :aria-pressed="s.aiProvider === 'ollama'" @click="setProvider('ollama')">Local (Ollama)</button>
+        <button class="chip" :aria-pressed="s.aiProvider === 'gemini'" @click="setProvider('gemini')">En línea (Gemini)</button>
+      </div>
+      <p v-if="s.aiProvider === 'none'" class="small muted">Toda la aplicación funciona sin IA. El asistente ayuda a preparar preguntas y planes, pero usted siempre revisa todo.</p>
+
+      <template v-if="s.aiProvider === 'ollama'">
+        <p class="small muted">
+          La IA local funciona en este equipo: sus documentos no salen de él. Necesita tener instalado Ollama y al menos un modelo. El
+          rendimiento depende de la memoria y el procesador del equipo. Aula Digital no descarga modelos por su cuenta.
+        </p>
+        <label class="field">
+          <span>Dirección de Ollama</span>
+          <input v-model="ollamaUrl" class="input" data-testid="ollama-url" @change="update({ ollamaUrl }).then(refreshAi)" />
+        </label>
+        <label v-if="aiStatus?.models.length" class="field">
+          <span>Modelo</span>
+          <select class="select" :value="s.ollamaModel" @change="update({ ollamaModel: ($event.target as HTMLSelectElement).value }).then(refreshAi)">
+            <option value="">Elija un modelo…</option>
+            <option v-for="m in aiStatus.models" :key="m" :value="m">{{ m }}</option>
+          </select>
+        </label>
+      </template>
+
+      <template v-if="s.aiProvider === 'gemini'">
+        <div class="notice notice-warn">
+          <ShieldCheck :size="20" class="icon" />
+          <div class="small">
+            Con la IA en línea, los textos que usted envíe salen de este equipo hacia Google. La cuota gratuita y los modelos pueden cambiar,
+            y Google indica que los datos del nivel gratuito pueden usarse para mejorar sus productos. No envíe datos personales de alumnos.
+            Antes de cada envío, Aula Digital le mostrará qué se va a enviar.
+          </div>
+        </div>
+        <label class="check">
+          <input type="checkbox" :checked="s.remoteAiConsent" @change="update({ remoteAiConsent: ($event.target as HTMLInputElement).checked }).then(refreshAi)" />
+          Entiendo el aviso y quiero usar la IA en línea
+        </label>
+        <div class="row">
+          <input v-model="geminiKey" class="input spacer" type="password" autocomplete="off" :placeholder="s.geminiKeySet ? 'Clave guardada ✓ (escriba otra para cambiarla)' : 'Pegue su clave de Google AI Studio'" />
+          <button class="btn btn-primary" :disabled="!geminiKey" @click="saveKey">Guardar clave</button>
+          <button v-if="s.geminiKeySet" class="btn" @click="clearKey">Borrar clave</button>
+        </div>
+        <p class="hint">La clave se guarda en el Administrador de credenciales de Windows, nunca en un archivo.</p>
+        <label v-if="aiStatus?.models.length" class="field">
+          <span>Modelo</span>
+          <select class="select" :value="s.geminiModel" @change="update({ geminiModel: ($event.target as HTMLSelectElement).value }).then(refreshAi)">
+            <option value="">Elija un modelo…</option>
+            <option v-for="m in aiStatus.models" :key="m" :value="m">{{ m }}</option>
+          </select>
+        </label>
+      </template>
+
+      <div v-if="s.aiProvider !== 'none'" class="row">
+        <span class="badge" :class="aiStatus?.available ? 'badge-ok' : 'badge-warn'">{{ aiStatus?.available ? 'Listo' : 'No disponible' }}</span>
+        <span class="small spacer">{{ aiStatus?.message }}</span>
+        <button class="btn btn-sm" @click="refreshAi">Probar conexión</button>
+      </div>
+    </section>
+
+    <section id="copias" class="card col">
+      <div class="row"><Archive :size="22" /><h2>Copias de seguridad</h2></div>
+      <p class="small muted">
+        Guarde todo (clases, preguntas, normativa y materiales) en un solo archivo, por ejemplo en una memoria USB. Además, al cerrar la aplicación
+        se guarda una copia automática de los datos (se conservan las últimas 7).
+      </p>
+      <div class="row">
+        <button class="btn btn-primary" :disabled="busy" data-testid="create-backup" @click="createBackup"><Archive :size="18" /> Crear copia de seguridad</button>
+        <button class="btn" :disabled="busy" @click="pickRestore"><Upload :size="18" /> Restaurar una copia</button>
+      </div>
+      <p v-if="info" class="hint mono">Copias automáticas: {{ info.backupsDir }}</p>
+    </section>
+
+    <section class="card col">
+      <div class="row"><Trash2 :size="22" /><h2 class="spacer">Papelera</h2>
+        <button v-if="trash.length" class="btn btn-sm btn-danger" @click="confirmEmpty = true">Vaciar papelera</button></div>
+      <p class="small muted">Lo que elimina queda aquí 30 días por si necesita recuperarlo.</p>
+      <div class="list">
+        <div v-for="t in trash" :key="t.entity + t.id" class="list-item">
+          <span class="badge">{{ entityNames[t.entity] ?? t.entity }}</span>
+          <span class="spacer ellipsis">{{ t.title }}</span>
+          <span class="subtle">{{ formatDateTime(t.deletedAt) }}</span>
+          <button class="btn btn-sm" @click="restoreItem(t)">Recuperar</button>
+        </div>
+        <p v-if="!trash.length" class="subtle">La papelera está vacía.</p>
+      </div>
+    </section>
+
+    <section class="card col">
+      <div class="row"><ShieldCheck :size="22" /><h2>Privacidad y datos</h2></div>
+      <p class="small muted">Todos los datos se guardan solo en este equipo. Aula Digital no envía información a Internet (salvo la IA en línea, si usted la activa).</p>
+      <div class="row">
+        <button class="btn" @click="deleteAnswers">Borrar respuestas guardadas por alumno</button>
+        <button class="btn" @click="clearAiHistory">Borrar historial del asistente</button>
+      </div>
+      <p v-if="info" class="hint mono">Datos: {{ info.dataDir }}</p>
+      <p v-if="info" class="hint">Aula Digital {{ info.version }}</p>
+    </section>
+
+    <Modal v-if="testing" title="Probar con mi celular" @close="stopTest">
+      <div v-if="cr.live" class="row" style="align-items: flex-start; gap: 20px">
+        <div style="width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 6px" v-html="cr.live.qrSvg" />
+        <div class="col spacer">
+          <ol class="small" style="padding-left: 18px; margin: 0; line-height: 1.8">
+            <li>Conecte su celular al mismo WiFi que este equipo.</li>
+            <li>Escanee el código con la cámara del celular.</li>
+            <li>O escriba en el navegador: <strong class="mono">{{ cr.live.url.replace('http://', '') }}</strong> (código {{ cr.live.pin }})</li>
+          </ol>
+          <div v-if="cr.live.noNetwork" class="notice notice-warn small">
+            Este equipo no está conectado a ninguna red WiFi. Conéctelo al WiFi del aula y vuelva a probar.
+          </div>
+          <div v-if="testConnected" class="notice notice-ok" data-testid="test-ok">
+            <CircleCheck :size="20" class="icon" />
+            <span><strong>¡Funciona!</strong> Se conectó «{{ cr.live.participants[0].name }}». Los alumnos podrán responder en esta red.</span>
+          </div>
+          <div v-else class="notice">
+            <span class="small">Esperando la conexión… Si después de un minuto no se conecta, la red del aula puede estar bloqueando los celulares. <RouterLink to="/ayuda/celulares">Qué hacer</RouterLink></span>
+          </div>
+          <label v-if="cr.live.candidates.length > 1" class="field small">
+            <span>Red de este equipo (avanzado)</span>
+            <select class="select" :value="cr.live.ip" @change="ui.attempt(() => api.live.setIp(($event.target as HTMLSelectElement).value))">
+              <option v-for="c in cr.live.candidates" :key="c.ip" :value="c.ip">{{ c.ip }} · {{ c.interface }}</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p v-else class="muted">Activando…</p>
+      <template #footer><button class="btn btn-primary" @click="stopTest">Terminar prueba</button></template>
+    </Modal>
+
+    <Modal v-if="restoreCandidate" title="¿Restaurar esta copia?" @close="restoreCandidate = null">
+      <p>Copia del {{ formatDateTime(restoreCandidate.manifest.createdAt) }}:</p>
+      <ul>
+        <li>{{ restoreCandidate.manifest.modules }} módulos y {{ restoreCandidate.manifest.classes }} clases</li>
+        <li>{{ restoreCandidate.manifest.questions }} preguntas y {{ restoreCandidate.manifest.articles }} artículos</li>
+        <li>{{ restoreCandidate.manifest.resources }} materiales ({{ restoreCandidate.manifest.files }} archivos)</li>
+      </ul>
+      <p class="notice notice-warn small">Los datos actuales se reemplazarán. Antes se guardará una copia automática de ellos por seguridad.</p>
+      <template #footer>
+        <button class="btn" @click="restoreCandidate = null">Cancelar</button>
+        <button class="btn btn-primary" :disabled="busy" @click="doRestore">Restaurar</button>
+      </template>
+    </Modal>
+    <Modal v-if="confirmEmpty" title="¿Vaciar la papelera?" @close="confirmEmpty = false">
+      <p>Los {{ trash.length }} elementos se eliminarán definitivamente. Esta acción no se puede deshacer.</p>
+      <template #footer>
+        <button class="btn" @click="confirmEmpty = false">Cancelar</button>
+        <button class="btn btn-danger" @click="emptyTrash">Vaciar papelera</button>
+      </template>
+    </Modal>
+  </div>
+</template>

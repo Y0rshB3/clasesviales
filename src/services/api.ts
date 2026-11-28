@@ -1,0 +1,169 @@
+// Acciones del núcleo con sus tipos. Las vistas usan solo este módulo.
+import { platform } from '@shared/platform'
+import type * as T from '@shared/types'
+
+const call = <R>(cmd: string, args: object = {}) => platform.invoke<R>(cmd, args)
+
+export const api = {
+  appInfo: () => call<T.AppInfo>('app.info'),
+  home: () => call<T.HomeSummary>('home.summary'),
+  /** Demostración: base de datos aparte que se borra al salir. */
+  demo: {
+    status: () => call<T.DemoStatus>('demo.status'),
+    start: () => call<T.DemoStatus>('demo.start'),
+    stop: () => call<T.DemoStatus>('demo.stop'),
+  },
+
+  modules: {
+    list: () => call<T.Module[]>('modules.list'),
+    create: (name: string, description = '') => call<T.Module>('modules.create', { name, description }),
+    update: (id: string, name: string, description = '') => call<T.Module>('modules.update', { id, name, description }),
+    remove: (id: string) => call<null>('modules.delete', { id }),
+  },
+
+  classes: {
+    overview: () => call<T.ModuleWithClasses[]>('classes.overview'),
+    list: (f: Partial<T.ClassFilter> = {}) => call<T.ClassSummary[]>('classes.list', f),
+    get: (id: string) => call<T.ClassDetail>('classes.get', { id }),
+    templates: () => call<T.ClassTemplate[]>('classes.templates'),
+    create: (input: T.NewClass) => call<T.ClassDetail>('classes.create', input),
+    update: (id: string, patch: Partial<T.ClassPatch>) => call<T.ClassDetail>('classes.update', { id, patch }),
+    duplicate: (id: string, asTemplate = false, title?: string) =>
+      call<T.ClassDetail>('classes.duplicate', { id, asTemplate, title }),
+    remove: (id: string) => call<null>('classes.delete', { id }),
+    restoreStructure: (snapshot: T.ClassDetail) => call<T.ClassDetail>('classes.restoreStructure', { snapshot }),
+    addReview: (classId: string, questionIds: string[]) => call<T.ClassDetail>('classes.addReview', { classId, questionIds }),
+  },
+
+  blocks: {
+    add: (b: T.NewBlock) => call<T.ClassDetail>('blocks.add', b),
+    update: (id: string, patch: Partial<T.BlockPatch>) => call<T.ClassDetail>('blocks.update', { id, patch }),
+    remove: (id: string) => call<T.ClassDetail>('blocks.delete', { id }),
+    move: (id: string, position: number) => call<T.ClassDetail>('blocks.move', { id, position }),
+  },
+
+  items: {
+    add: (i: T.NewItem) => call<T.ClassDetail>('items.add', i),
+    setPages: (id: string, pageFrom: number | null, pageTo: number | null) =>
+      call<T.ClassDetail>('items.setPages', { id, pageFrom, pageTo }),
+    remove: (id: string) => call<T.ClassDetail>('items.delete', { id }),
+    move: (id: string, blockId: string, position: number) => call<T.ClassDetail>('items.move', { id, blockId, position }),
+  },
+
+  resources: {
+    list: (f: Partial<T.ResourceFilter> = {}) => call<T.Resource[]>('resources.list', f),
+    import: (paths: string[], moduleId?: string | null) => call<T.ImportResult[]>('resources.import', { paths, moduleId }),
+    addLink: (title: string, url: string) => call<T.Resource>('resources.addLink', { title, url }),
+    update: (id: string, patch: Partial<T.ResourcePatch>) => call<T.Resource>('resources.update', { id, patch }),
+    setMeta: (id: string, meta: Partial<T.ResourceMeta>) => call<T.Resource>('resources.setMeta', { id, meta }),
+    remove: (id: string) => call<null>('resources.delete', { id }),
+  },
+
+  converters: {
+    status: (refresh = false) => call<T.ConverterStatus>('converters.status', { refresh }),
+  },
+
+  slides: {
+    create: (title: string, moduleId?: string | null) => call<T.Resource>('slides.create', { title, moduleId: moduleId ?? null }),
+    get: (id: string) => call<T.SlidesDoc>('slides.get', { id }),
+    save: (id: string, title: string | null, deck: T.SlideDeck) => call<T.Resource>('slides.save', { id, title, deck }),
+    duplicate: (id: string) => call<T.Resource>('slides.duplicate', { id }),
+    createFromDraft: (title: string, deck: T.SlideDeck) => call<T.Resource>('slides.createFromDraft', { title, deck }),
+  },
+
+  questions: {
+    list: (f: Partial<T.QuestionFilter> = {}) => call<T.Question[]>('questions.list', f),
+    categories: () => call<string[]>('questions.categories'),
+    create: (input: T.QuestionInput) => call<T.Question>('questions.create', { input }),
+    createMany: (inputs: T.QuestionInput[]) => call<T.Question[]>('questions.createMany', { inputs }),
+    update: (id: string, input: T.QuestionInput) => call<T.Question>('questions.update', { id, input }),
+    setStatus: (ids: string[], status: T.QuestionStatus) => call<number>('questions.setStatus', { ids, status }),
+    remove: (id: string) => call<null>('questions.delete', { id }),
+  },
+
+  legal: {
+    sources: () => call<T.LegalSource[]>('legal.sources'),
+    createSource: (input: T.SourceInput) => call<T.LegalSource>('legal.createSource', { input }),
+    updateSource: (id: string, input: T.SourceInput) => call<T.LegalSource>('legal.updateSource', { id, input }),
+    removeSource: (id: string) => call<null>('legal.deleteSource', { id }),
+    articles: (f: Partial<T.ArticleFilter> = {}) => call<T.LegalArticle[]>('legal.articles', f),
+    createArticle: (input: T.ArticleInput) => call<T.LegalArticle>('legal.createArticle', { input }),
+    updateArticle: (id: string, input: T.ArticleInput) => call<T.LegalArticle>('legal.updateArticle', { id, input }),
+    removeArticle: (id: string) => call<null>('legal.deleteArticle', { id }),
+  },
+
+  sessions: {
+    list: (classId?: string) => call<T.SessionSummary[]>('sessions.list', { classId }),
+    get: (id: string) => call<T.SessionDetail>('sessions.get', { id }),
+    remove: (id: string) => call<null>('sessions.delete', { id }),
+    exportCsv: (id: string, path: string) => call<string>('sessions.exportCsv', { id, path }),
+    deleteStudentAnswers: () => call<number>('sessions.deleteStudentAnswers'),
+  },
+
+  files: {
+    readText: (path: string) => call<string>('files.readText', { path }),
+    writeText: (path: string, text: string) => call<string>('files.writeText', { path, text }),
+  },
+
+  settings: {
+    get: () => call<T.Settings>('settings.get'),
+    update: (patch: Partial<T.Settings>) => call<T.Settings>('settings.update', { patch }),
+    setGeminiKey: (key: string) => call<T.Settings>('settings.setGeminiKey', { key }),
+    clearGeminiKey: () => call<T.Settings>('settings.clearGeminiKey'),
+  },
+
+  trash: {
+    list: () => call<T.TrashItem[]>('trash.list'),
+    restore: (entity: string, id: string) => call<null>('trash.restore', { entity, id }),
+    empty: () => call<number>('trash.empty'),
+  },
+
+  backup: {
+    create: (path: string) => call<T.BackupManifest>('backup.create', { path }),
+    inspect: (path: string) => call<T.BackupManifest>('backup.inspect', { path }),
+    restore: (path: string) => call<T.BackupManifest>('backup.restore', { path }),
+  },
+
+  classroom: {
+    state: () => call<T.PrivateView>('classroom.state'),
+    start: (classId: string, groupLabel = '', rehearsal = false) =>
+      call<T.PrivateView>('classroom.start', { classId, groupLabel, rehearsal }),
+    show: () => call<null>('classroom.show'),
+    next: () => call<boolean>('classroom.next'),
+    prev: () => call<boolean>('classroom.prev'),
+    goto: (index: number) => call<null>('classroom.goto', { index }),
+    setPage: (page: number) => call<null>('classroom.setPage', { page }),
+    blank: (blank?: boolean) => call<boolean>('classroom.blank', { blank: blank ?? null }),
+    video: (action: string, value?: number) => call<null>('classroom.video', { action, value: value ?? null }),
+    question: (action: 'show' | 'close' | 'results' | 'reveal') => call<null>('classroom.question', { action }),
+    countdown: (minutes: number, message = '') => call<null>('classroom.countdown', { minutes, message }),
+    countdownStop: () => call<null>('classroom.countdownStop'),
+    videoStatus: (st: T.VideoStatus) => call<null>('classroom.videoStatus', st),
+    showJoin: () => call<null>('classroom.showJoin'),
+    setMinutes: (block: number, minutes: number) => call<null>('classroom.setMinutes', { block, minutes }),
+    end: () => call<null>('classroom.end'),
+  },
+
+  projection: {
+    monitors: () => call<T.MonitorInfo[]>('projection.monitors'),
+    open: (monitorId?: string) => call<null>('projection.open', { monitorId: monitorId ?? null }),
+    close: () => call<null>('projection.close'),
+  },
+
+  live: {
+    start: (test = false) => call<T.PrivateView>('live.start', { test }),
+    stop: () => call<null>('live.stop'),
+    launch: (seconds?: number) => call<null>('live.launch', { seconds: seconds ?? null }),
+    phase: (phase: T.AudiencePhase) => call<null>('live.phase', { phase }),
+    setIp: (ip: string) => call<null>('live.setIp', { ip }),
+    remove: (participantId: string) => call<null>('live.remove', { participantId }),
+  },
+
+  ai: {
+    status: () => call<T.AiStatus>('ai.status'),
+    run: (request: T.AiRequest) => call<T.AiResult>('ai.run', { request }),
+    cancel: (jobId: string) => call<null>('ai.cancel', { jobId }),
+    saveDrafts: (drafts: T.DraftQuestion[], category = '') => call<T.Question[]>('ai.saveDrafts', { drafts, category }),
+    clearHistory: () => call<number>('ai.clearHistory'),
+  },
+}

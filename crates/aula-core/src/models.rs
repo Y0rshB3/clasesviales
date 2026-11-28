@@ -1,0 +1,561 @@
+//! Tipos de datos compartidos con la interfaz. `cargo test` genera sus
+//! equivalentes TypeScript en `shared/types/generated` (ts-rs).
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+// ---------- Módulos y clases ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Module {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub position: i32,
+    pub class_count: i32,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClassSummary {
+    pub id: String,
+    pub module_id: Option<String>,
+    pub module_name: Option<String>,
+    pub title: String,
+    pub target_minutes: i32,
+    pub is_template: bool,
+    pub block_count: i32,
+    pub planned_minutes: i32,
+    pub item_count: i32,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+    #[ts(type = "number | null")]
+    pub last_opened_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BlockKind {
+    Intro,
+    Content,
+    Video,
+    Break,
+    Quiz,
+    Closing,
+    Free,
+}
+
+impl BlockKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BlockKind::Intro => "intro",
+            BlockKind::Content => "content",
+            BlockKind::Video => "video",
+            BlockKind::Break => "break",
+            BlockKind::Quiz => "quiz",
+            BlockKind::Closing => "closing",
+            BlockKind::Free => "free",
+        }
+    }
+    pub fn parse(s: &str) -> BlockKind {
+        match s {
+            "intro" => BlockKind::Intro,
+            "content" => BlockKind::Content,
+            "video" => BlockKind::Video,
+            "break" => BlockKind::Break,
+            "quiz" => BlockKind::Quiz,
+            "closing" => BlockKind::Closing,
+            _ => BlockKind::Free,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ItemType {
+    Resource,
+    Question,
+    Article,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockItem {
+    pub id: String,
+    pub item_type: ItemType,
+    pub position: i32,
+    pub page_from: Option<i32>,
+    pub page_to: Option<i32>,
+    pub resource: Option<Resource>,
+    pub question: Option<Question>,
+    pub article: Option<LegalArticle>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Block {
+    pub id: String,
+    pub title: String,
+    pub kind: BlockKind,
+    pub planned_minutes: i32,
+    pub notes: String,
+    pub position: i32,
+    pub items: Vec<BlockItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClassDetail {
+    pub id: String,
+    pub module_id: Option<String>,
+    pub module_name: Option<String>,
+    pub title: String,
+    pub target_minutes: i32,
+    pub is_template: bool,
+    pub notes: String,
+    pub blocks: Vec<Block>,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+}
+
+/// Plantilla de clase (incorporada o creada por el profesor).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClassTemplate {
+    /// `builtin:90`, `builtin:60`, `builtin:empty` o el id de una clase plantilla.
+    pub id: String,
+    pub name: String,
+    pub target_minutes: i32,
+    pub blocks: Vec<TemplateBlock>,
+    pub builtin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TemplateBlock {
+    pub title: String,
+    pub kind: BlockKind,
+    pub planned_minutes: i32,
+}
+
+// ---------- Materiales ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ResourceKind {
+    Pdf,
+    Video,
+    Image,
+    Link,
+    /// Diapositivas creadas dentro de Aula Digital.
+    Slides,
+}
+
+impl ResourceKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ResourceKind::Pdf => "pdf",
+            ResourceKind::Video => "video",
+            ResourceKind::Image => "image",
+            ResourceKind::Link => "link",
+            ResourceKind::Slides => "slides",
+        }
+    }
+    pub fn parse(s: &str) -> ResourceKind {
+        match s {
+            "pdf" => ResourceKind::Pdf,
+            "video" => ResourceKind::Video,
+            "image" => ResourceKind::Image,
+            "slides" => ResourceKind::Slides,
+            _ => ResourceKind::Link,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ResourceStatus {
+    Ok,
+    Missing,
+    Unplayable,
+}
+
+impl ResourceStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ResourceStatus::Ok => "ok",
+            ResourceStatus::Missing => "missing",
+            ResourceStatus::Unplayable => "unplayable",
+        }
+    }
+    pub fn parse(s: &str) -> ResourceStatus {
+        match s {
+            "missing" => ResourceStatus::Missing,
+            "unplayable" => ResourceStatus::Unplayable,
+            _ => ResourceStatus::Ok,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Resource {
+    pub id: String,
+    pub kind: ResourceKind,
+    pub title: String,
+    pub original_name: Option<String>,
+    #[ts(type = "number | null")]
+    pub size_bytes: Option<i64>,
+    pub page_count: Option<i32>,
+    pub duration_s: Option<f64>,
+    pub url: Option<String>,
+    pub status: ResourceStatus,
+    pub module_id: Option<String>,
+    #[ts(type = "number")]
+    pub imported_at: i64,
+    pub usage_count: i32,
+}
+
+/// Resultado de agregar un archivo a la biblioteca.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ImportResult {
+    pub path_name: String,
+    pub resource: Option<Resource>,
+    /// El mismo archivo ya estaba en la biblioteca (no se copió de nuevo).
+    pub already_existed: bool,
+    pub error: Option<String>,
+    /// Programa con el que se convirtió una presentación de PowerPoint.
+    pub converted_with: Option<String>,
+}
+
+// ---------- Preguntas ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuestionKind {
+    Single,
+    TrueFalse,
+    Poll,
+}
+
+impl QuestionKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            QuestionKind::Single => "single",
+            QuestionKind::TrueFalse => "true_false",
+            QuestionKind::Poll => "poll",
+        }
+    }
+    pub fn parse(s: &str) -> QuestionKind {
+        match s {
+            "true_false" => QuestionKind::TrueFalse,
+            "poll" => QuestionKind::Poll,
+            _ => QuestionKind::Single,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuestionStatus {
+    Draft,
+    Approved,
+    Inactive,
+}
+
+impl QuestionStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            QuestionStatus::Draft => "draft",
+            QuestionStatus::Approved => "approved",
+            QuestionStatus::Inactive => "inactive",
+        }
+    }
+    pub fn parse(s: &str) -> QuestionStatus {
+        match s {
+            "draft" => QuestionStatus::Draft,
+            "inactive" => QuestionStatus::Inactive,
+            _ => QuestionStatus::Approved,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QuestionOption {
+    pub id: String,
+    pub text: String,
+    pub is_correct: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Question {
+    pub id: String,
+    pub kind: QuestionKind,
+    pub text: String,
+    pub explanation: String,
+    pub category: String,
+    pub difficulty: String,
+    pub source_note: String,
+    pub status: QuestionStatus,
+    /// manual, pasted, csv, ai
+    pub origin: String,
+    pub options: Vec<QuestionOption>,
+    pub article_ids: Vec<String>,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+}
+
+impl Question {
+    pub fn correct_index(&self) -> Option<usize> {
+        if self.kind == QuestionKind::Poll {
+            return None;
+        }
+        self.options.iter().position(|o| o.is_correct)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OptionInput {
+    pub text: String,
+    pub is_correct: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QuestionInput {
+    pub kind: QuestionKind,
+    pub text: String,
+    #[serde(default)]
+    pub explanation: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub difficulty: String,
+    #[serde(default)]
+    pub source_note: String,
+    #[serde(default)]
+    pub status: Option<QuestionStatus>,
+    #[serde(default)]
+    pub origin: Option<String>,
+    pub options: Vec<OptionInput>,
+    #[serde(default)]
+    pub article_ids: Vec<String>,
+}
+
+// ---------- Normativa ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ValidationStatus {
+    Pending,
+    Validated,
+}
+
+impl ValidationStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ValidationStatus::Pending => "pending",
+            ValidationStatus::Validated => "validated",
+        }
+    }
+    pub fn parse(s: &str) -> ValidationStatus {
+        if s == "validated" {
+            ValidationStatus::Validated
+        } else {
+            ValidationStatus::Pending
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LegalSource {
+    pub id: String,
+    pub name: String,
+    pub issuer: String,
+    pub url: String,
+    /// Fecha de consulta (AAAA-MM-DD), si se conoce.
+    pub consulted_at: String,
+    pub notes: String,
+    pub validation_status: ValidationStatus,
+    pub article_count: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LegalArticle {
+    pub id: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub number: String,
+    pub title: String,
+    pub text: String,
+    pub category: String,
+    /// Pendiente si el artículo o su fuente no están validados.
+    pub validation_status: ValidationStatus,
+    pub question_count: i32,
+}
+
+// ---------- Clases dictadas y resultados ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SessionSummary {
+    pub id: String,
+    pub class_id: Option<String>,
+    pub class_title: String,
+    pub group_label: String,
+    #[ts(type = "number")]
+    pub started_at: i64,
+    #[ts(type = "number | null")]
+    pub ended_at: Option<i64>,
+    pub activity_count: i32,
+    /// Promedio de aciertos (0–100) de las preguntas con respuesta correcta.
+    pub avg_correct_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ActivityResult {
+    pub id: String,
+    pub question_id: Option<String>,
+    pub question_text: String,
+    pub options: Vec<String>,
+    pub correct_index: Option<i32>,
+    pub counts: Vec<i32>,
+    pub participants: i32,
+    pub answered: i32,
+    pub correct_pct: Option<f64>,
+    #[ts(type = "number")]
+    pub launched_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SessionDetail {
+    pub summary: SessionSummary,
+    pub activities: Vec<ActivityResult>,
+    /// Respuestas por alumno (solo si el profesor activó guardarlas).
+    pub student_answers: Vec<StudentAnswer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StudentAnswer {
+    pub activity_id: String,
+    pub alias: String,
+    pub option_index: i32,
+}
+
+// ---------- Inicio ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HomeSummary {
+    pub module_count: i32,
+    pub class_count: i32,
+    pub question_count: i32,
+    pub draft_question_count: i32,
+    pub resource_count: i32,
+    pub missing_resource_count: i32,
+    pub online_resource_count: i32,
+    pub next_class: Option<ClassSummary>,
+    pub recent_classes: Vec<ClassSummary>,
+    pub recent_sessions: Vec<SessionSummary>,
+}
+
+// ---------- Papelera ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TrashItem {
+    /// modules, classes, resources, questions, legal_sources, legal_articles
+    pub entity: String,
+    pub id: String,
+    pub title: String,
+    #[ts(type = "number")]
+    pub deleted_at: i64,
+}
+
+// ---------- Ajustes ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Settings {
+    /// light, dark o system
+    pub theme: String,
+    pub preferred_monitor: Option<String>,
+    pub live_port: u16,
+    /// Nombre del WiFi que se muestra a los alumnos (opcional).
+    pub live_wifi_name: String,
+    /// IP elegida a mano en "Opciones avanzadas" (si no, automática).
+    pub live_ip_override: Option<String>,
+    /// Guardar las respuestas por alumno (desactivado por defecto).
+    pub save_student_answers: bool,
+    pub first_run_done: bool,
+    /// none, ollama o gemini
+    pub ai_provider: String,
+    pub ollama_url: String,
+    pub ollama_model: String,
+    pub gemini_model: String,
+    /// Solo informa si hay una clave guardada; la clave nunca sale del almacén seguro.
+    pub gemini_key_set: bool,
+    /// El profesor aceptó el aviso de privacidad de la IA en línea.
+    pub remote_ai_consent: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            theme: "light".into(),
+            preferred_monitor: None,
+            live_port: 47800,
+            live_wifi_name: String::new(),
+            live_ip_override: None,
+            save_student_answers: false,
+            first_run_done: false,
+            ai_provider: "none".into(),
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ollama_model: String::new(),
+            gemini_model: String::new(),
+            gemini_key_set: false,
+            remote_ai_consent: false,
+        }
+    }
+}

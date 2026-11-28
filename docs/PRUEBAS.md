@@ -1,0 +1,186 @@
+# Informe de pruebas
+
+**Fecha:** 28 de noviembre de 2026
+**Entorno:** contenedor Linux (Ubuntu 24.04) con Rust 1.97, Node 22, Chromium (Playwright 1.63) y WebKitGTK 2.52.
+**Resultado general:** todas las pruebas automáticas pasan.
+
+| Nivel | Herramienta | Pruebas | Resultado |
+|---|---|---|---|
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración) | `cargo test -p aula-core` | 132 | ✅ 132 de 132 |
+| Lógica de la interfaz | Vitest | 17 | ✅ 17 de 17 |
+| Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
+| Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas y demostración | Playwright + `aula-bridge` | 20 | ✅ 20 de 20 |
+| Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
+| Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
+
+Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `.github/workflows/ci.yml`). Ese mismo workflow ejecuta las pruebas del núcleo **en Windows** y compila el **instalador NSIS**.
+
+---
+
+## 1. Núcleo en Rust (132 pruebas)
+
+`cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
+
+**Privacidad de la pantalla de alumnos** (`classroom.rs`)
+- La clase empieza en espera, sin mostrar contenido.
+- La respuesta correcta y la explicación no aparecen en ninguna fase anterior a «Revelar». Se prueba con cada posición posible de la respuesta correcta.
+- Las notas privadas y los nombres de archivo (rutas de Windows) nunca llegan al proyector, en ningún punto de la clase.
+- El botón de emergencia oculta todo, incluso una respuesta ya revelada.
+- Las barras de resultados solo aparecen en la fase «Resultados».
+
+**Preguntas con celular** (`live.rs` y pruebas de integración)
+- Solo se aceptan conexiones de la red local: se rechazan, por ejemplo, 8.8.8.8 y 2001:4860::8888.
+- El código de clase es obligatorio. Los nombres se limpian (sin `<`, máximo 24 caracteres) y los repetidos se distinguen («Ana», «ana 2»).
+- Una respuesta por alumno. Se rechazan las respuestas a una actividad cerrada, a otra actividad o a una opción inexistente.
+- **Prueba real con WebSocket**: 3 celulares simulados se conectan al servidor, uno con un código equivocado. Responden, el profesor ve el reparto con nombres, el proyector solo cifras y cada celular recibe su resultado personal. Además se comprueba:
+  - Ningún mensaje enviado a un celular antes de revelar contiene la respuesta correcta ni la explicación.
+  - Un celular que se desconecta vuelve con su ficha y recupera su resultado.
+  - Al terminar la clase, los celulares reciben «La actividad terminó» y el servidor se apaga.
+  - Los resultados quedan guardados (50 % de aciertos), y las respuestas por alumno solo si el profesor lo activa.
+
+**Proyección**
+- Se elige automáticamente la pantalla que no es la del profesor.
+- Si se desconecta el proyector, se cierra la ventana de alumnos (para que no tape Mi pantalla) y la clase sigue.
+- Con una sola pantalla, el mensaje explica «Windows + P → Extender».
+- La pantalla de alumnos no puede pedir datos: cualquier comando distinto de sus tres acciones se rechaza.
+
+**Biblioteca de archivos**
+- Se rechazan los archivos renombrados (por ejemplo, un ejecutable con extensión `.pdf`) y los intentos de salir de la biblioteca (`../`, rutas absolutas, `C:`).
+- Hay mensajes útiles para PowerPoint, Word y formatos de video no admitidos.
+- Funcionan los rangos de bytes para videos (206/416), la detección de duplicados por SHA-256 y el título a partir del nombre del archivo.
+
+**Datos**
+- Las migraciones se aplican una sola vez. Una base creada con una versión más nueva se rechaza.
+- Validación de preguntas: exactamente una correcta, de 2 a 6 opciones; las encuestas no tienen respuesta correcta.
+- Pegar 2 preguntas con una inválida no guarda ninguna, e indica cuál falló.
+- La búsqueda incluye las opciones y escapa `%`.
+- Normativa: un artículo se considera «pendiente» si su fuente no está validada, y para validar una fuente hace falta una referencia.
+- Papelera: un módulo se restaura con sus clases, la purga es definitiva y no se aceptan tablas arbitrarias.
+- Ajustes: valores por defecto, la interfaz no puede marcar la clave de Gemini como guardada, y Ollama solo funciona en `127.0.0.1`.
+- CSV: separador `;` con BOM y neutralización de fórmulas de Excel (`=`, `+`, `-`, `@`).
+
+**Copias de seguridad**
+- Crear una copia y restaurarla en otra instalación vacía.
+- Se rechaza un `.zip` que no sea de Aula Digital, y se ignora una entrada maliciosa `biblioteca/../../fuera.txt` («zip slip»).
+- La copia automática conserva solo las últimas 7.
+
+**IA**
+- **Ollama simulado** (un servidor HTTP real): la primera respuesta no es JSON y el sistema reintenta una vez. Las referencias normativas inventadas se descartan y las preguntas se guardan como **borrador** con origen «ai».
+- Se descartan las preguntas mal formadas: sin respuesta correcta, con opciones repetidas o sin texto.
+- Gemini exige aceptar el aviso de privacidad, y la clave nunca aparece en los ajustes.
+
+**PowerPoint** (`convert.rs`, integración)
+- **Conversión real con LibreOffice** de una presentación `.pptx` de 4 diapositivas (en CI se instala LibreOffice).
+- Si el primer programa falla, se prueba el siguiente; sin programas, el mensaje explica la alternativa «Archivo → Exportar → PDF».
+- El original no se modifica, la misma presentación no se convierte dos veces (se identifica por el hash del archivo original), no quedan archivos temporales y un ejecutable renombrado a `.pptx` se rechaza antes de convertir.
+- Las rutas con espacios y eñes se codifican bien para LibreOffice.
+
+**Diapositivas propias** (`slides.rs`, `classroom.rs`, integración)
+- **Migración v1 → v2** con datos reales: la tabla de materiales se reconstruye sin perder datos ni referencias, se guarda una copia antes y las claves foráneas siguen activas.
+- Crear, guardar, duplicar y validar: máximo 200 diapositivas, imágenes existentes y solo de tipo imagen.
+- **Las notas de las diapositivas nunca llegan al proyector**; Mi pantalla sí las recibe.
+- Se navega por las diapositivas como por las páginas de un PDF y, al terminar, se pasa a la parte siguiente.
+- Las diapositivas propuestas por la IA se limpian: se descartan las vacías y el diseño «imagen» se convierte en «viñetas» porque la IA no elige imágenes.
+
+**Demostración** (`demo.rs`, `core.rs` y pruebas de integración)
+- Los archivos incluidos en el programa son válidos (PNG, PDF y WebM reales) y livianos (menos de 600 KB). Las 8 preguntas pasan la misma validación que las del profesor.
+- Con datos reales del profesor ya cargados, se abre la demostración: muestra **solo** su contenido (2 clases, 8 preguntas, 5 materiales, 2 clases dictadas con aciertos, normativa «Pendiente de validación») y no pide la bienvenida.
+- La clase principal queda completa: 60 minutos en 5 partes con 1, 2, 1, 5 y 1 elementos y rangos de diapositivas. Cada material se puede abrir sin Internet.
+- Desde la demostración no se pueden usar las copias de seguridad («Salga de la demostración…»).
+- Al dictarla completa se muestran diapositivas, PDF, video y preguntas, y **ninguna nota privada llega al proyector**.
+- **Al salir** (incluso con la clase en curso): la carpeta de la demostración desaparece, y las clases, materiales, preguntas, clases dictadas, normativa y ajustes del profesor son **exactamente los de antes**. El material real se sigue abriendo.
+- Se puede volver a abrir y empieza de cero (no acumula). Con una clase real en curso no se abre.
+- Si la aplicación se cerró en plena demostración, los restos se borran al volver a abrirla.
+
+## 2. Interfaz: Vitest (17 pruebas)
+
+- **Pegar desde Word**:
+  - varias preguntas, con o sin línea en blanco entre ellas;
+  - correcta marcada con `*` al inicio o al final, o con «Respuesta: c»;
+  - Verdadero/Falso;
+  - errores explicados en español.
+- **CSV de Excel**: plantilla con `;`, correcta indicada por letra, número o texto, comillas escapadas y saltos de línea, aviso si faltan columnas.
+- **Reloj de clase**:
+  - formatos;
+  - «A tiempo», «Vas 6 min atrasado» y «Vas 6 min adelantado»;
+  - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
+  - sin avisos antes de empezar.
+
+## 3. Extremo a extremo: Playwright (20 pruebas, 46 capturas)
+
+`npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
+
+| # | Recorrido | Qué se comprueba |
+|---|---|---|
+| 1 | Bienvenida | Detecta 2 pantallas y crea un módulo y una clase de 90 min con 7 partes que suman 90 |
+| 2 | Armar la clase | Agrega un PDF (6 páginas, usa 1 a 3), un video, el mismo PDF (páginas 4 a 6) desde la biblioteca, una imagen, 3 preguntas pegadas desde Word y una nota privada |
+| 3 | Normativa, materiales, preguntas, inicio | Fuente y artículo «Pendiente de validación»; 3 materiales; 3 preguntas; «Continuar» |
+| 4 | Iniciar clase | El proyector abre en la pantalla 2 y muestra la espera con el título y el grupo |
+| 5 | Presentación | Páginas 1 a 3 con las flechas; la nota privada se ve en Mi pantalla y **no** en el proyector |
+| 6 | Emergencia | La tecla B oculta todo y vuelve a mostrar |
+| 7 | Video y pausa | El video se reproduce en el proyector y la pausa muestra la cuenta regresiva |
+| 8 | Unirse | QR y código de 4 dígitos; 3 celulares se unen; «3 conectados» |
+| 9 | Pregunta | Llega a los celulares; Ana y Beto aciertan y Carla no; **sin nombres ni correcta** en el proyector antes de revelar; barras; revelar; «¡Correcto!» y «Esta vez no» |
+| 10 | Desconexión | Se quita el monitor: aviso, la clase sigue; «Volver a proyectar» empieza oculto |
+| 11 | Terminar | Resultados con 67 %, celulares con «Gracias por participar», exportación CSV |
+| 12 | Respaldo | Se crea el `.zip` (más de 10 KB) y se prueba el tema oscuro |
+| 13 | IA | Ollama simulado, conexión probada, borradores generados y guardados como «Generada por IA · Revisar» |
+| 14 | PowerPoint | Se arrastra un `.pptx` real: LibreOffice lo convierte, aparece como «Desde PowerPoint · 4 págs.» |
+| 15 | Diapositivas | Se crean en una parte de la clase: portada, viñetas con nota privada, comparar e idea clave; se cambia el estilo; «Guardado ✓» |
+| 16 | Dictar con diapositivas | Se navegan con las flechas; la nota se ve en Mi pantalla y **no** en el proyector |
+| 17 | IA de diapositivas | Ollama simulado propone 4 diapositivas, se crea la presentación y se abre el editor con las notas |
+| 18 | Abrir la demostración | Desde el menú: diálogo, franja azul, Inicio con «Señales de tránsito», solo las 2 clases de la demostración y clases dictadas con resultados |
+| 19 | Dictar la demostración | Portada en el proyector, nota privada solo en Mi pantalla, imagen de la señal de PARE y el video WebM se reproduce |
+| 20 | Salir de la demostración | Confirmación, la franja desaparece, «Demostración borrada» y las clases y clases dictadas del profesor son las de antes |
+
+Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
+
+**Video de demostración.** `npm run demo:video` recorre la demostración completa, hasta salir de ella, grabando cuatro ventanas a la vez y las une en [`docs/demo/demo-aula-digital.mp4`](demo/demo-aula-digital.mp4). Funciona también como prueba: si un paso falla, no se genera el video.
+
+## 4. Aplicación de escritorio real (Tauri)
+
+`npx tauri build --debug --no-bundle` en Linux (WebKitGTK). La app se manejó con WebDriver (`tauri-driver`) sobre una pantalla virtual (Xvfb), con los datos generados por la prueba anterior:
+
+- Abre en Inicio con la clase y empieza la clase desde «Iniciar clase».
+- La **ventana de alumnos** se crea como una ventana real aparte (2 ventanas) y recibe la vista pública por su propio canal.
+- El PDF se sirve por el protocolo `aula://` y se dibuja en ambas ventanas.
+- Se activan las preguntas con celular: **4 celulares** se conectan al servidor real de la app, responden y se revela la respuesta.
+
+Capturas: `docs/capturas/app-escritorio-*.jpg`.
+
+> La pantalla virtual de este entorno no permite simular un segundo monitor físico, así que la ventana de alumnos se abrió en modo ventana. La elección de monitor y la desconexión del proyector se prueban con monitores simulados (secciones 1 y 3).
+
+---
+
+## Lista de verificación en Windows
+
+Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
+
+- [ ] Descargar el instalador desde GitHub Actions e instalar sin permisos de administrador.
+- [ ] Ver y aceptar el aviso de SmartScreen («Más información → Ejecutar de todas formas»).
+- [ ] La aplicación abre **sin Internet** (desconectar el WiFi antes).
+- [ ] Agregar un PDF real (exportado desde PowerPoint) y un **video MP4** real; el video se reproduce y permite adelantar y retroceder.
+- [ ] Conectar el proyector en modo **Extender**: la pantalla de alumnos aparece a pantalla completa en el proyector y Mi pantalla conserva el foco.
+- [ ] La tecla **B** y un presentador inalámbrico funcionan.
+- [ ] Desconectar el cable HDMI en plena clase: la clase sigue; al reconectar, «Volver a proyectar».
+- [ ] En modo **Duplicar**, la app avisa que solo se detecta una pantalla.
+- [ ] Ajustes → «Probar con mi celular» en la red del aula; aceptar el aviso del Firewall de Windows (**Redes privadas**).
+- [ ] Clase con al menos 5 celulares reales (Android e iPhone).
+- [ ] Compartir por Teams o Zoom solo la ventana «Pantalla de alumnos».
+- [ ] Crear una copia de seguridad, desinstalar, reinstalar y restaurarla.
+- [ ] Cerrar y volver a abrir: todo sigue ahí.
+- [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
+- [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
+- [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
+- [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
+- [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
+
+## Cómo repetir las pruebas
+
+```bash
+cargo test -p aula-core
+npm test && npm run typecheck
+npx vite build && node scripts/check-audience-bundle.mjs dist
+npm run build:bridge && cargo build -p aula-bridge && npx playwright test
+```

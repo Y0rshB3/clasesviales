@@ -1,0 +1,39 @@
+{
+  "name": "aula-digital",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Aula Digital del Profesor",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "build:bridge": "vite build --mode bridge --outDir dist-bridge",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "types": "cargo test -p aula-core export_bindings && node scripts/gen-types-index.mjs",
+    "tauri": "tauri",
+    "demo": "node scripts/demo.mjs",
+    "demo:video": "npm run build:bridge && cargo build -p aula-bridge && playwright test -c playwright.demo.config.ts",
+    "demo:archivos": "node scripts/make-demo-assets.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "lucide-vue-next": "^1.0.0",
+    "pdfjs-dist": "^6.5.438",
+    "pinia": "^4.1.0",
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@tauri-apps/cli": "^2.12.6",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "typescript": "6.0.3",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.3.14"
+  }
+}

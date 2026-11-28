@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-capability",
+  "description": "Mi pantalla (profesor). Accede al núcleo solo a través del comando `api`, elige archivos con el diálogo de Windows y abre enlaces en el navegador.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-api",
+    "allow-subscribe",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "opener:default"
+  ]
+}

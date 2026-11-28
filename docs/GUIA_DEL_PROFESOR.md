@@ -1,0 +1,211 @@
+# Guía del profesor · Aula Digital
+
+Esta guía explica, paso a paso, cómo preparar y dictar una clase. No hace falta saber de tecnología.
+
+---
+
+## 1. La primera vez
+
+Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
+
+1. Comprobar si el computador detecta el proyector.
+2. Crear su primer módulo (por ejemplo, «Normas de tránsito») y su primera clase.
+3. Conocer lo básico.
+
+![Bienvenida](capturas/01-bienvenida.jpg)
+
+> **Importante:** todo se guarda solo. No existe un botón «Guardar».
+
+### ¿Quiere verla funcionando primero? La demostración
+
+La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre Aula Digital con clases, materiales, preguntas y resultados de ejemplo. Puede iniciar una clase, proyectarla y responder con su celular, sin preparar nada.
+
+![Demostración](capturas/39-demostracion-inicio.jpg)
+
+- Mientras la ve, una franja azul arriba se lo recuerda. Sus clases no se ven ni se modifican.
+- Cuando termine, pulse **Salir de la demostración**: todo lo de la demostración se borra y la aplicación queda como estaba.
+- Su contenido es genérico y de ejemplo: no reproduce la normativa de ningún país.
+- Hay un video de toda la demostración en [`DEMO.md`](DEMO.md).
+
+---
+
+## 2. Preparar una clase (5 minutos)
+
+1. En **Inicio** o en **Mis clases**, pulse **Nueva clase**.
+2. Escriba el nombre, elija el módulo y la duración (**1 h**, **1 h 15 min** o **1 h 30 min**) y una plantilla.
+3. La clase queda dividida en partes con minutos sugeridos (repaso, tema, video, pausa, preguntas y cierre). Cámbielos con **−** y **+**.
+4. En cada parte:
+   - **Material**: agregue un PDF, un video MP4 o una imagen. También puede **arrastrarlos** desde el Explorador de Windows.
+   - **Pregunta**: elija del banco, cree una o **pegue varias desde Word**.
+   - **Notas privadas**: recordatorios que solo verá usted.
+5. La barra de arriba indica si el contenido cabe en el tiempo («Cuadra justo», «Sobran 5 min de contenido»…).
+
+![Editor de clase](capturas/03-editor-clase.jpg)
+
+**Consejos**
+
+- ¿Tiene un PowerPoint? Arrástrelo tal cual: se convierte solo (ver la sección siguiente).
+- Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).
+- **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
+
+---
+
+## 2 bis. PowerPoint y diapositivas propias
+
+### Agregar un PowerPoint
+
+Arrastre el archivo `.pptx` a la clase o a **Materiales**. Aula Digital lo convierte en PDF usando **Microsoft PowerPoint** o **LibreOffice** (gratuito), si alguno está instalado en el computador. Para comprobarlo, vaya a **Ajustes → Presentaciones de PowerPoint**.
+
+![PowerPoint convertido](capturas/31-powerpoint-convertido.jpg)
+
+- Su archivo original no se modifica.
+- Las animaciones, las transiciones y los videos incrustados no se conservan: agregue los videos aparte.
+- Si no tiene ninguno de los dos programas: en PowerPoint use **Archivo → Exportar → PDF** y agregue ese PDF.
+
+### Crear diapositivas aquí mismo
+
+Pulse **Diapositivas** en cualquier parte de la clase (o **Materiales → Crear diapositivas**):
+
+1. Elija un diseño: **Portada**, **Título y viñetas**, **Imagen y texto**, **Idea clave** o **Comparar**.
+2. Escriba una idea por línea. La vista previa es exactamente lo que verán los alumnos.
+3. Escriba **notas privadas** para cada diapositiva: durante la clase aparecen solo en Mi pantalla.
+4. Elija el estilo (Azul, Claro u Oscuro). Todo se guarda solo.
+
+![Editor de diapositivas](capturas/32-editor-diapositivas.jpg)
+
+En clase se avanzan igual que una presentación, con las flechas o el presentador inalámbrico:
+
+| Mi pantalla (con la nota) | Pantalla de alumnos |
+|---|---|
+| ![Modo clase](capturas/34-modo-clase-diapositivas.jpg) | ![Proyector](capturas/35-alumnos-diapositiva.jpg) |
+
+Con el **Asistente IA → Diapositivas** puede pedir un borrador sobre un tema y luego corregirlo en el editor.
+
+---
+
+## 3. Cargar preguntas rápido
+
+### Pegar desde Word
+
+Escriba o copie sus preguntas con este formato y péguelas en **Preguntas → Pegar desde Word**:
+
+```text
+1. ¿Pregunta?
+a) Opción
+*b) Opción correcta      ← el asterisco marca la correcta
+c) Opción
+Explicación: (opcional)
+```
+
+La vista previa le muestra cuáles están listas y cuáles tienen algún error.
+
+![Pegar preguntas](capturas/04-pegar-preguntas.jpg)
+
+### Desde Excel
+
+Pulse **Plantilla Excel**, complétela, guárdela como CSV y use **Importar Excel**.
+
+---
+
+## 4. Normativa
+
+En **Normativa** cargue las normas y artículos copiándolos de la **fuente oficial**. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta.
+
+![Normativa](capturas/05-normativa.jpg)
+
+---
+
+## 5. Conectar el proyector
+
+1. Conecte el cable HDMI.
+2. Pulse **Windows + P** y elija **Extender**. No use «Duplicar»: los alumnos verían también su pantalla.
+3. Al pulsar **Iniciar clase**, elija la pantalla del proyector.
+
+Si comparte la clase por Teams o Zoom, comparta **solo la ventana «Aula Digital · Pantalla de alumnos»**.
+
+---
+
+## 6. Dictar la clase
+
+Pulse **Iniciar clase**. El proyector empieza en **pantalla de espera** y nada se muestra hasta que usted pulse **Mostrar**.
+
+![Modo clase](capturas/10-modo-clase-presentacion.jpg)
+
+- **Siguiente / Anterior** (o las flechas, o su presentador inalámbrico) avanzan por diapositivas y partes.
+- **Ocultar pantalla** (tecla **B**) deja el proyector en negro al instante. Vuelva a pulsar para mostrar.
+- El **reloj** y los avisos («Quedan 10 minutos…») solo los ve usted.
+- En la **pausa**, el proyector muestra «Volvemos en 05:00».
+- Puede salir a **Inicio** sin cortar la clase: el botón **Volver a la clase** lo trae de regreso.
+- Si se desconecta el proyector, la clase sigue. Pulse **Volver a proyectar** al reconectarlo.
+
+Así lo ven los alumnos:
+
+![Pantalla de alumnos](capturas/11-alumnos-presentacion.jpg)
+
+---
+
+## 7. Preguntas con celular
+
+1. En la clase, en el panel **Preguntas con celular**, pulse **Activar**. El proyector muestra un **código QR** y un **código de 4 números**.
+2. Los alumnos, conectados **al mismo WiFi**, escanean el QR, escriben su nombre y quedan esperando.
+3. Vaya a una pregunta y pulse **Enviar a los celulares**. Puede poner un tiempo límite.
+4. Usted ve quién respondió y qué. El proyector solo muestra «18 de 22 respondieron».
+5. **Cerrar respuestas** → **Mostrar resultados** (barras sin nombres) → **Revelar respuesta**.
+6. Cada alumno ve en su celular si acertó.
+
+| Proyector | Celular | Resultado |
+|---|---|---|
+| ![QR](capturas/15-alumnos-codigo-qr.jpg) | ![Pregunta](capturas/18-celular-pregunta.jpg) | ![Correcto](capturas/23-celular-correcto.jpg) |
+
+**Antes de la primera clase**, pruebe en **Ajustes → Probar con mi celular**.
+
+**Si los celulares no se conectan:**
+
+- Muchas redes de instituciones o «de invitados» bloquean la comunicación entre equipos. Lo más seguro es un **router WiFi propio** y económico (no necesita Internet).
+- La primera vez, Windows pregunta si permite el acceso a la red: marque **Redes privadas** y pulse **Permitir**.
+- Si un celular dice «sin Internet», que elija **Mantener conexión** o apague un momento los datos móviles.
+
+---
+
+## 8. Después de la clase
+
+En **Clases dictadas** verá el porcentaje de aciertos de cada pregunta.
+
+- **Exportar a Excel** guarda los resultados.
+- **Repasar las falladas** agrega las preguntas con menos del 60 % de aciertos al repaso de la próxima clase.
+
+![Resultados](capturas/26-resultados.jpg)
+
+Por privacidad, solo se guardan los porcentajes. Si quiere guardar las respuestas de cada alumno, actívelo en **Ajustes**.
+
+---
+
+## 9. Copias de seguridad
+
+En **Ajustes → Crear copia de seguridad** se guarda todo en un archivo `.zip`, por ejemplo en una memoria USB. Para pasar a otro computador, instale Aula Digital y use **Restaurar una copia**.
+
+Además, al cerrar la aplicación se guarda una copia automática. Lo que elimine queda **30 días en la papelera**.
+
+---
+
+## 10. Asistente IA (opcional)
+
+En **Ajustes → Asistente IA** puede elegir:
+
+- **Local (Ollama)**: funciona en el mismo computador y sus documentos no salen de él. Requiere instalar Ollama y un modelo.
+- **En línea (Gemini)**: necesita su propia clave e Internet. Antes de cada envío se muestra qué datos salen del equipo.
+
+El asistente propone preguntas, planes de clase, ejemplos y mejoras. Todo queda como **borrador** que usted revisa y aprueba: **no es una fuente legal**.
+
+![Asistente IA](capturas/30-asistente-ia.jpg)
+
+---
+
+## Atajos de teclado en clase
+
+| Tecla | Acción |
+|---|---|
+| → · AvPág | Siguiente |
+| ← · RePág | Anterior |
+| B · . | Ocultar o mostrar la pantalla de alumnos |
+| Espacio | Reproducir o pausar el video |

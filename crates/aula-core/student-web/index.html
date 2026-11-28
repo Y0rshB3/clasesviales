@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<title>Aula Digital · Responder</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top"><span class="brand">Aula Digital</span><span id="who" class="who"></span></header>
+<main id="app" aria-live="polite">
+  <section id="v-join" class="card" hidden>
+    <h1>Únete a la clase</h1>
+    <form id="join-form" autocomplete="off">
+      <label for="pin">Código de la clase</label>
+      <input id="pin" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="1234" required>
+      <label for="name">Tu nombre o apodo</label>
+      <input id="name" name="name" maxlength="24" placeholder="Ej.: Ana" required>
+      <button type="submit" class="primary">Entrar</button>
+      <p id="join-error" class="error" role="alert"></p>
+    </form>
+  </section>
+  <section id="v-wait" class="card center" hidden>
+    <div class="pulse" aria-hidden="true"></div>
+    <h1>¡Listo, <span id="wait-name"></span>!</h1>
+    <p>Espera a que el profesor muestre una pregunta.</p>
+  </section>
+  <section id="v-question" class="card" hidden>
+    <p id="q-timer" class="timer" hidden></p>
+    <h1 id="q-text"></h1>
+    <div id="q-options" class="options"></div>
+    <p id="q-status" class="status"></p>
+  </section>
+  <section id="v-result" class="card center" hidden>
+    <div id="r-icon" class="big-icon" aria-hidden="true"></div>
+    <h1 id="r-title"></h1>
+    <p id="r-detail"></p>
+    <p id="r-explanation" class="explanation"></p>
+  </section>
+  <section id="v-bye" class="card center" hidden>
+    <h1>Gracias por participar</h1>
+    <p id="bye-text"></p>
+  </section>
+  <section id="v-offline" class="card center" hidden>
+    <h1>Reconectando…</h1>
+    <p>Comprueba que sigues conectado al WiFi del aula.</p>
+    <p class="hint">Si tu celular dice «sin Internet», elige «Mantener conexión» o apaga un momento los datos móviles.</p>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

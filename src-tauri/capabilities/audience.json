@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "audience-capability",
+  "description": "Pantalla de alumnos. Solo recibe la vista pública por su propio canal (`subscribe`) y usa el comando `audience` (instantánea de lo proyectado, avance del video y teclas del presentador). No puede leer la base de datos, archivos, ajustes ni eventos.",
+  "windows": [
+    "audience"
+  ],
+  "permissions": [
+    "allow-audience",
+    "allow-subscribe"
+  ]
+}
