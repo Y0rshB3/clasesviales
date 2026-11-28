@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (147 pruebas)
+## 1. Núcleo en Rust (149 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -107,7 +107,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - No reconoce como video: canales, identificadores inválidos, `javascript:`, `file:` ni dominios que solo contienen «youtube.com» en la ruta.
 - En clase, el enlace de YouTube se proyecta como `online_video` y empieza en `?t=90`. Se controla con los mismos comandos que un video propio (reproducir, avanzar 10 s). Un enlace que no es video sigue siendo «Abrir en el navegador».
 
-## 2. Interfaz: Vitest (24 pruebas)
+**Temas de los materiales** (`repo/resources.rs` y pruebas de integración)
+- Los temas se limpian (espacios, `#`, repetidos) y se guardan ordenados; un tema escrito distinto («SEÑALES», «tecnica 1») reusa el que ya existe («Señales», «Técnica 1»). Se comparan sin mayúsculas ni tildes, incluida la Ñ (SQLite solo ignora mayúsculas en letras sin tilde).
+- La lista de temas cuenta los materiales de cada uno y no cuenta los que están en la papelera. Se filtra por tema y el buscador encuentra por tema sin tildes.
+- Máximo 12 temas por material; quitar todos deja el material sin temas.
+
+## 2. Interfaz: Vitest (26 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -122,9 +127,10 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
 - **Enlaces de video**: la interfaz reconoce los mismos que el núcleo (para las etiquetas y los controles).
+- **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (35 pruebas, 55 capturas)
+## 3. Extremo a extremo: Playwright (41 pruebas, 57 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -164,6 +170,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 33 | Asistente: artículos | «Buscar y guardar artículos» abre «Traer artículos» en Normativa con la búsqueda escrita |
 | 34 | Agregar un enlace de video | Al pegar un enlace de YouTube avisa «se verá dentro de la aplicación»; en Materiales queda «Video de YouTube · se ve en la app» |
 | 35 | Video en línea en clase | Un archivo de video servido por HTTP se reproduce en el proyector y se pausa desde Mi pantalla. YouTube se incrusta con su reproductor sin cookies; Mi pantalla no lo reproduce otra vez (miniatura «se reproduce en el proyector») y tiene Reproducir/Pausar |
+| 36 | Poner temas | «Poner tema» en un material: se escriben con Enter o separados por comas (sin `#`), Retroceso quita el último; quedan en la tarjeta y en la lista de temas con su cantidad |
+| 37 | Reusar y filtrar | Se ofrece «Técnica 1» al escribir; «TECNICA 1» queda como «Técnica 1» (2 materiales); al tocar un tema se ven solo sus materiales |
+| 38 | Agregar con un tema elegido | Un enlace nuevo queda solo en el tema elegido («Quedó en el tema…»); tocar el tema de una tarjeta lo elige |
+| 39 | Buscar por tema | «tecnica» encuentra los 2 materiales de «Técnica 1» |
+| 40 | Elegir por tema al armar la clase | En «Material» de una parte, el tema muestra solo sus 2 materiales |
+| 41 | Quitar temas | Sin temas, la tarjeta ya no los muestra y la cantidad del tema baja |
 
 Las pruebas llegan a cada pantalla con `goTo` (`tests/e2e/fixtures.ts`): navega, comprueba que la pantalla se ve y, si el enrutador aún estaba ocupado, lo intenta de nuevo. Antes, cambiar solo el `#` de la dirección y recargar al instante fallaba de vez en cuando en las corridas largas.
 
@@ -206,6 +218,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
 - [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
 - [ ] Agregar un enlace de YouTube y reproducirlo en el proyector durante una clase (con Internet): Reproducir, Pausar, ±10 s y volumen desde Mi pantalla.
+- [ ] Poner temas a varios materiales reales y encontrarlos por tema, en Materiales y al armar una clase.
 - [ ] Traer artículos desde la página o el PDF oficial de la ley de tránsito vigente y revisar que se separen bien.
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.

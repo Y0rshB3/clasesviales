@@ -722,6 +722,7 @@ mod tests {
                 module_id: None,
                 imported_at: 0,
                 usage_count: 1,
+                tags: vec![],
             }),
             question: None,
             article: None,

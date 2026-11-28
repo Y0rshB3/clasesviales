@@ -85,6 +85,16 @@ pub fn populate(core: &Core) -> AppResult<()> {
     resources::set_meta(&db, &lectura, &resources::ResourceMeta { page_count: Some(3), duration_s: None, playable: None })?;
     resources::set_meta(&db, &video, &resources::ResourceMeta { page_count: None, duration_s: Some(12.0), playable: Some(true) })?;
     let deck = slides::insert(&db, DECK_TITLE, Some(&signs), &deck(&pare, &ceda))?.id;
+    // Temas, para encontrar los materiales rápido.
+    for (id, tags) in [
+        (&pare, &["Señales"][..]),
+        (&ceda, &["Señales"][..]),
+        (&lectura, &["Señales", "Semáforo", "Lecturas"][..]),
+        (&video, &["Señales", "Videos"][..]),
+        (&deck, &["Señales", "Semáforo"][..]),
+    ] {
+        resources::set_tags(&mut db, id, &tags.iter().map(|t| t.to_string()).collect::<Vec<_>>())?;
+    }
     let mut q = vec![];
     for input in demo_questions() {
         q.push(questions::create_question(&db, &input)?);

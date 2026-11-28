@@ -57,6 +57,9 @@ export const api = {
     update: (id: string, patch: Partial<T.ResourcePatch>) => call<T.Resource>('resources.update', { id, patch }),
     setMeta: (id: string, meta: Partial<T.ResourceMeta>) => call<T.Resource>('resources.setMeta', { id, meta }),
     remove: (id: string) => call<null>('resources.delete', { id }),
+    /** Temas en uso, con cuántos materiales tiene cada uno. */
+    tags: () => call<T.TagCount[]>('resources.tags'),
+    setTags: (id: string, tags: string[]) => call<T.Resource>('resources.setTags', { id, tags }),
   },
 
   converters: {

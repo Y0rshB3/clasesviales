@@ -740,3 +740,43 @@ async fn video_links_play_inside_the_app() {
     assert!(rec.audience.lock().unwrap().iter().any(|s| s.contains("online_video")));
     call(&core, "classroom.end", json!({})).await;
 }
+
+#[tokio::test]
+async fn materials_can_be_grouped_by_topic() {
+    let (dir, core, _) = setup();
+    let mut ids = vec![];
+    for name in ["Señales.pdf", "Semáforo.pdf", "Glorietas.pdf"] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, format!("%PDF-1.4\n% {name}")).unwrap();
+        let r = call(&core, "resources.import", json!({"paths": [p.to_string_lossy()]})).await;
+        ids.push(r[0]["resource"]["id"].as_str().unwrap().to_string());
+    }
+    let r = call(&core, "resources.setTags", json!({"id": ids[0], "tags": ["Señales", " Técnica  1 ", "#Repaso", "señales"]})).await;
+    assert_eq!(r["tags"], json!(["Repaso", "Señales", "Técnica 1"]), "limpios, sin repetir y en orden");
+    // La misma palabra con otras mayúsculas usa la forma que ya existe.
+    let r = call(&core, "resources.setTags", json!({"id": ids[1], "tags": ["SEÑALES", "semáforo"]})).await;
+    assert_eq!(r["tags"], json!(["semáforo", "Señales"]));
+    call(&core, "resources.setTags", json!({"id": ids[2], "tags": ["técnica 1"]})).await;
+
+    let tags = call(&core, "resources.tags", json!({})).await;
+    let pairs: Vec<(String, i64)> = tags.as_array().unwrap().iter().map(|t| (t["tag"].as_str().unwrap().into(), t["count"].as_i64().unwrap())).collect();
+    assert_eq!(pairs, vec![("Repaso".into(), 1), ("semáforo".into(), 1), ("Señales".into(), 2), ("Técnica 1".into(), 2)]);
+
+    // Filtrar por tema y buscar por tema.
+    let f = call(&core, "resources.list", json!({"tag": "señales"})).await;
+    assert_eq!(f.as_array().unwrap().len(), 2);
+    let f = call(&core, "resources.list", json!({"search": "tecnica"})).await;
+    assert_eq!(f.as_array().unwrap().len(), 2, "la búsqueda también mira los temas, aunque se escriba sin tilde");
+    let f = call(&core, "resources.list", json!({"tag": "TÉCNICA 1"})).await;
+    assert_eq!(f.as_array().unwrap().len(), 2);
+    // Lo que está en la papelera no cuenta.
+    call(&core, "resources.delete", json!({"id": ids[0]})).await;
+    let tags = call(&core, "resources.tags", json!({})).await;
+    assert!(tags.as_array().unwrap().iter().all(|t| t["tag"] != "Repaso"));
+    // Quitar todos los temas.
+    let r = call(&core, "resources.setTags", json!({"id": ids[1], "tags": []})).await;
+    assert_eq!(r["tags"], json!([]));
+    // Máximo 12.
+    let many: Vec<String> = (0..13).map(|i| format!("Tema {i}")).collect();
+    assert!(dispatch(&core, "resources.setTags", json!({"id": ids[2], "tags": many})).await.is_err());
+}

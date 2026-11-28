@@ -177,3 +177,15 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
     - El texto oficial no se modifica.
 - **Consecuencias:** la IA nunca es la fuente del texto legal, solo resume lo que el profesor trajo. La separación depende del formato de la norma. Si no encuentra artículos, se puede pegar el texto o recortarlo a mano.
 
+
+## ADR-19 — Temas de los materiales en una tabla aparte, comparados sin tildes
+
+- **Estado:** Aceptada
+- **Contexto:** con muchos materiales, el profesor necesita agruparlos por tema («Señales», «Técnica 1») para encontrarlos rápido en Materiales y al armar una clase. Escribirá el mismo tema de formas distintas («SEÑALES», «tecnica 1»).
+- **Decisión:**
+  - **Migración v4:** tabla `resource_tags (resource_id, tag, tag_key)`, con `ON DELETE CASCADE` y un índice por `tag_key`. Un material tiene hasta 12 temas de hasta 40 caracteres.
+  - `tag_key` se calcula en Rust: minúsculas y vocales sin tilde, conservando la Ñ. No se usa `COLLATE NOCASE` porque SQLite solo ignora mayúsculas en letras sin tilde («SEÑALES» ≠ «Señales»).
+  - Si un tema ya existe con otra escritura, se reusa la que ya tiene (`resources.setTags`). La interfaz aplica la misma regla (`src/lib/tags.ts`) para sugerir y para no repetir.
+  - `resources.list` acepta `tag` y su búsqueda también encuentra por tema. `resources.tags` devuelve cada tema con la cantidad de materiales, sin contar los de la papelera.
+  - Con un tema elegido en Materiales, lo que se agrega queda en ese tema.
+- **Consecuencias:** no hay que crear ni administrar los temas aparte: existen mientras algún material los use. Renombrar un tema en todos los materiales a la vez queda para más adelante.

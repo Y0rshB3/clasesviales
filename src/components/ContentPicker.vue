@@ -2,7 +2,7 @@
 // Elegir materiales, preguntas o artículos para agregar a una parte de la clase.
 import { computed, onMounted, ref, watch } from 'vue'
 import { ClipboardPaste, FileText, Image, Link, Plus, Presentation, Upload, Video } from 'lucide-vue-next'
-import type { ItemType, LegalArticle, Question, Resource } from '@shared/types'
+import type { ItemType, LegalArticle, Question, Resource, TagCount } from '@shared/types'
 import { formatDuration } from '@shared/format'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
@@ -21,6 +21,8 @@ const tab = ref<ItemType>(props.initialTab)
 const search = ref('')
 const selected = ref<string[]>([])
 const resources = ref<Resource[]>([])
+const tags = ref<TagCount[]>([])
+const tag = ref<string | null>(null)
 const questions = ref<Question[]>([])
 const articles = ref<LegalArticle[]>([])
 const creating = ref(false)
@@ -28,7 +30,10 @@ const pasting = ref(false)
 
 async function load() {
   const s = search.value || undefined
-  if (tab.value === 'resource') resources.value = (await ui.attempt(() => api.resources.list({ search: s }))) ?? []
+  if (tab.value === 'resource') {
+    resources.value = (await ui.attempt(() => api.resources.list({ search: s, tag: tag.value }))) ?? []
+    if (!tags.value.length) tags.value = (await ui.attempt(() => api.resources.tags())) ?? []
+  }
   if (tab.value === 'question') questions.value = (await ui.attempt(() => api.questions.list({ search: s, status: 'approved' }))) ?? []
   if (tab.value === 'article') articles.value = (await ui.attempt(() => api.legal.articles({ search: s }))) ?? []
 }
@@ -37,6 +42,7 @@ watch(tab, () => {
   selected.value = []
   load()
 })
+watch(tag, load)
 let timer: number | undefined
 watch(search, () => {
   window.clearTimeout(timer)
@@ -78,6 +84,11 @@ const count = computed(() => selected.value.length)
       </template>
     </div>
 
+    <div v-if="tab === 'resource' && tags.length" class="chips" data-testid="picker-tags">
+      <span class="subtle">Temas:</span>
+      <button class="chip" :aria-pressed="tag === null" @click="tag = null">Todos los temas</button>
+      <button v-for="t in tags" :key="t.tag" class="chip" :aria-pressed="tag === t.tag" @click="tag = tag === t.tag ? null : t.tag">{{ t.tag }}</button>
+    </div>
     <div class="list" style="max-height: 46vh; overflow: auto">
       <template v-if="tab === 'resource'">
         <label v-for="r in resources" :key="r.id" class="list-item clickable check">
@@ -89,10 +100,11 @@ const count = computed(() => selected.value.length)
               · {{ resourceKinds[r.kind] }}<span v-if="r.pageCount"> · {{ r.pageCount }} páginas</span
               ><span v-if="r.durationS"> · {{ formatDuration(r.durationS) }}</span>
             </span>
+            <span v-for="t in r.tags" :key="t" class="badge badge-blue" style="margin-left: 6px">{{ t }}</span>
           </span>
           <span v-if="r.status !== 'ok'" class="badge badge-danger">{{ r.status === 'missing' ? 'Falta el archivo' : 'No se reproduce' }}</span>
         </label>
-        <p v-if="!resources.length" class="empty">No hay materiales. Use «Agregar archivos nuevos».</p>
+        <p v-if="!resources.length" class="empty">{{ tag ? `No hay materiales en el tema «${tag}».` : 'No hay materiales. Use «Agregar archivos nuevos».' }}</p>
       </template>
       <template v-if="tab === 'question'">
         <label v-for="q in questions" :key="q.id" class="list-item clickable check" :data-testid="`pick-question`">

@@ -14,7 +14,9 @@ const SELECT: &str = "
            (SELECT count(*) FROM block_items i
               JOIN class_blocks b ON b.id = i.block_id
               JOIN classes c ON c.id = b.class_id
-             WHERE i.resource_id = r.id AND c.deleted_at IS NULL)
+             WHERE i.resource_id = r.id AND c.deleted_at IS NULL),
+           (SELECT group_concat(tag, char(31)) FROM
+              (SELECT tag FROM resource_tags WHERE resource_id = r.id ORDER BY tag_key))
     FROM resources r";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
@@ -31,7 +33,75 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
         module_id: r.get(9)?,
         imported_at: r.get(10)?,
         usage_count: r.get(11)?,
+        tags: r
+            .get::<_, Option<String>>(12)?
+            .map(|t| t.split('\u{1f}').map(String::from).collect())
+            .unwrap_or_default(),
     })
+}
+
+pub const MAX_TAGS: usize = 12;
+
+/// Limpia un tema: sin «#», sin espacios de más, máximo 40 letras.
+pub fn clean_tag(t: &str) -> String {
+    let t = clean_text(t, 60).trim_start_matches('#').split_whitespace().collect::<Vec<_>>().join(" ");
+    t.chars().take(40).collect()
+}
+
+/// Clave para comparar temas: minúsculas y vocales sin tilde (la ñ se conserva).
+pub fn tag_key(t: &str) -> String {
+    t.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            c => c,
+        })
+        .collect()
+}
+
+/// Cambia los temas de un material. Si el tema ya existe con otras mayúsculas
+/// («señales» y «Señales»), se usa la forma que ya tenía.
+pub fn set_tags(conn: &mut Connection, id: &str, tags: &[String]) -> AppResult<Resource> {
+    get_resource(conn, id)?;
+    let mut clean: Vec<String> = vec![];
+    for t in tags {
+        let t = clean_tag(t);
+        if t.is_empty() || clean.iter().any(|c| tag_key(c) == tag_key(&t)) {
+            continue;
+        }
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT tag FROM resource_tags WHERE tag_key = ?1 AND resource_id <> ?2 LIMIT 1",
+                params![tag_key(&t), id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        clean.push(existing.unwrap_or(t));
+    }
+    if clean.len() > MAX_TAGS {
+        return Err(AppError::user(format!("Un material puede tener como máximo {MAX_TAGS} temas.")));
+    }
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM resource_tags WHERE resource_id = ?1", [id])?;
+    for t in &clean {
+        tx.execute("INSERT INTO resource_tags (resource_id, tag, tag_key) VALUES (?1, ?2, ?3)", params![id, t, tag_key(t)])?;
+    }
+    tx.commit()?;
+    get_resource(conn, id)
+}
+
+/// Todos los temas en uso, con cuántos materiales (de los que no están en la papelera) tiene cada uno.
+pub fn list_tags(conn: &Connection) -> AppResult<Vec<TagCount>> {
+    let mut stmt = conn.prepare(
+        "SELECT min(t.tag), count(*) FROM resource_tags t JOIN resources r ON r.id = t.resource_id
+         WHERE r.deleted_at IS NULL GROUP BY t.tag_key ORDER BY t.tag_key",
+    )?;
+    let rows = stmt.query_map([], |r| Ok(TagCount { tag: r.get(0)?, count: r.get(1)? }))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub fn get_resource(conn: &Connection, id: &str) -> AppResult<Resource> {
@@ -54,6 +124,8 @@ pub struct ResourceFilter {
     pub kind: Option<ResourceKind>,
     pub module_id: Option<String>,
     pub search: Option<String>,
+    /// Solo los materiales con este tema.
+    pub tag: Option<String>,
 }
 
 pub fn list_resources(conn: &Connection, f: &ResourceFilter) -> AppResult<Vec<Resource>> {
@@ -70,7 +142,19 @@ pub fn list_resources(conn: &Connection, f: &ResourceFilter) -> AppResult<Vec<Re
     if let Some(s) = f.search.as_ref().filter(|s| !s.trim().is_empty()) {
         args.push(Box::new(super::classes::like_pattern(s)));
         let n = args.len();
-        sql.push_str(&format!(" AND (r.title LIKE ?{n} ESCAPE '\\' OR r.original_name LIKE ?{n} ESCAPE '\\')"));
+        sql.push_str(&format!(
+            " AND (r.title LIKE ?{n} ESCAPE '\\' OR r.original_name LIKE ?{n} ESCAPE '\\'
+               OR EXISTS (SELECT 1 FROM resource_tags t WHERE t.resource_id = r.id AND t.tag_key LIKE ?{} ESCAPE '\\'))",
+            n + 1
+        ));
+        args.push(Box::new(super::classes::like_pattern(&tag_key(s))));
+    }
+    if let Some(tag) = f.tag.as_ref().filter(|t| !t.trim().is_empty()) {
+        args.push(Box::new(tag_key(&clean_tag(tag))));
+        sql.push_str(&format!(
+            " AND EXISTS (SELECT 1 FROM resource_tags t WHERE t.resource_id = r.id AND t.tag_key = ?{})",
+            args.len()
+        ));
     }
     sql.push_str(" ORDER BY r.imported_at DESC");
     let mut stmt = conn.prepare(&sql)?;

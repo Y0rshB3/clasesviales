@@ -54,6 +54,16 @@ const guides = [
     ],
   },
   {
+    id: 'temas',
+    title: 'Ordenar los materiales por tema',
+    steps: [
+      'En Materiales, pulse «Poner tema» debajo de un material, escriba el tema (por ejemplo, «Señales» o «Técnica 1») y pulse Enter. Puede poner varios.',
+      'Toque un tema en la fila «Temas» para ver solo esos materiales. «Todos los temas» vuelve a mostrar todo.',
+      'Con un tema elegido, lo que agregue (archivos, enlaces o diapositivas) queda en ese tema.',
+      'El buscador también encuentra por tema, sin importar mayúsculas ni tildes. Al armar una clase, en «Material» también puede elegir el tema.',
+    ],
+  },
+  {
     id: 'diapositivas',
     title: 'Crear diapositivas en Aula Digital',
     steps: [

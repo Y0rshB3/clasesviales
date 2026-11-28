@@ -229,6 +229,17 @@ pub struct Resource {
     #[ts(type = "number")]
     pub imported_at: i64,
     pub usage_count: i32,
+    /// Temas del material (por ejemplo, «Señales», «Técnica 1»).
+    pub tags: Vec<String>,
+}
+
+/// Un tema y cuántos materiales lo tienen.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TagCount {
+    pub tag: String,
+    pub count: i32,
 }
 
 /// Resultado de agregar un archivo a la biblioteca.

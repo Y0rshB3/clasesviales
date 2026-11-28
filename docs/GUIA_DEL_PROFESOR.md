@@ -54,6 +54,23 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
   ![Enlace de video](capturas/50-enlace-video.jpg)
 - **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
 
+### Ordenar los materiales por tema
+
+Cuando tenga muchos materiales, póngales **temas** (por ejemplo, «Señales», «Técnica 1» o «Prioridad de paso») para encontrarlos rápido:
+
+1. En **Materiales**, pulse **Poner tema** debajo del material.
+2. Escriba el tema y pulse **Enter**. Puede poner varios (hasta 12). Debajo aparecen los temas que ya usa: tóquelos para no escribirlos de nuevo.
+3. Pulse **Guardar**.
+
+![Temas de un material](capturas/51-temas-de-un-material.jpg)
+
+- Arriba de la lista aparecen todos sus temas con cuántos materiales tiene cada uno. Toque uno para ver **solo esos materiales**; **Todos los temas** vuelve a mostrar todo. También puede tocar el tema de una tarjeta.
+- Con un tema elegido, **lo que agregue** (archivos, enlaces o diapositivas) **queda en ese tema** sin hacer nada más.
+- El buscador también encuentra por tema, sin importar mayúsculas ni tildes: «tecnica» encuentra «Técnica 1».
+- Al armar una clase, en **Material** también puede elegir el tema para ver solo esos materiales.
+
+![Materiales por tema](capturas/52-materiales-por-tema.jpg)
+
 ---
 
 ## 2 bis. PowerPoint y diapositivas propias

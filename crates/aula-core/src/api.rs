@@ -353,6 +353,16 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let x: A = args(a)?;
             ok(crate::slides::insert(&core.db(), &x.title, None, &x.deck)?)
         }
+        "resources.tags" => ok(resources::list_tags(&core.db())?),
+        "resources.setTags" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                tags: Vec<String>,
+            }
+            let x: A = args(a)?;
+            ok(resources::set_tags(&mut core.db(), &x.id, &x.tags)?)
+        }
         "resources.checkMissing" => ok(crate::library::check_missing(&core.db(), &core.paths().library_dir)?),
 
         // ---------- Preguntas ----------
