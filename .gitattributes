@@ -1,0 +1,9 @@
+# Archivos binarios: Git nunca debe convertir sus finales de línea (en Windows
+# los corrompería, y la clase de ejemplo se incluye dentro del programa).
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary
+*.webm binary
+*.mp4 binary
+*.pptx binary

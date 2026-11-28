@@ -498,3 +498,74 @@ async fn own_slides_in_a_class_keep_notes_private() {
     }
     call(&core, "classroom.end", json!({})).await;
 }
+
+#[tokio::test]
+async fn demo_class_is_complete_private_and_not_duplicated() {
+    let (_dir, core, rec) = setup();
+    let r = call(&core, "demo.load", json!({})).await;
+    assert_eq!(r["created"], true);
+    let class_id = r["classId"].as_str().unwrap().to_string();
+    let class = call(&core, "classes.get", json!({"id": class_id})).await;
+    assert_eq!(class["title"], crate::demo::CLASS_TITLE);
+    assert_eq!(class["moduleName"], crate::demo::MODULE_NAME);
+    assert_eq!(class["targetMinutes"], 60);
+    let blocks = class["blocks"].as_array().unwrap();
+    let counts: Vec<usize> = blocks.iter().map(|b| b["items"].as_array().unwrap().len()).collect();
+    assert_eq!(counts, vec![1, 2, 1, 5, 1]);
+    let total: i64 = blocks.iter().map(|b| b["plannedMinutes"].as_i64().unwrap()).sum();
+    assert_eq!(total, 60);
+    let kinds: Vec<&str> = blocks[1]["items"].as_array().unwrap().iter().map(|i| i["resource"]["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["slides", "pdf"]);
+    assert_eq!(blocks[1]["items"][0]["pageFrom"], 3);
+    assert_eq!(blocks[1]["items"][0]["pageTo"], 7);
+    assert_eq!(blocks[2]["items"][0]["resource"]["kind"], "video");
+    assert_eq!(blocks[2]["items"][0]["resource"]["title"], "Video: detenerse en el PARE");
+    assert_eq!(blocks[1]["items"][1]["resource"]["title"], "Lectura: señales y semáforo");
+
+    // Los archivos vienen dentro del programa y se sirven sin Internet.
+    let res = call(&core, "resources.list", json!({})).await;
+    let res = res.as_array().unwrap();
+    assert!(res.len() >= 5, "imágenes, PDF, video y diapositivas: {res:?}");
+    for r in res.iter().filter(|r| r["kind"] != "slides") {
+        let f = crate::api::serve_resource(&core, r["id"].as_str().unwrap(), None);
+        assert_eq!(f.status, 200, "{} se puede abrir", r["title"]);
+    }
+    let sources = call(&core, "legal.sources", json!({})).await;
+    assert_eq!(sources[0]["validationStatus"], "pending", "el ejemplo de normativa queda pendiente");
+
+    // Una segunda vez no duplica nada.
+    let again = call(&core, "demo.load", json!({})).await;
+    assert_eq!(again["created"], false);
+    assert_eq!(again["classId"], class_id.as_str());
+    let qs = call(&core, "questions.list", json!({})).await;
+    assert_eq!(qs.as_array().unwrap().len(), 5);
+
+    // Si el profesor la borra y la vuelve a pedir, se arma de nuevo reutilizando materiales y preguntas.
+    call(&core, "classes.delete", json!({"id": class_id})).await;
+    let third = call(&core, "demo.load", json!({})).await;
+    assert_eq!(third["created"], true);
+    assert_eq!(call(&core, "questions.list", json!({})).await.as_array().unwrap().len(), 5);
+    assert_eq!(call(&core, "resources.list", json!({})).await.as_array().unwrap().len(), res.len());
+    assert_eq!(call(&core, "modules.list", json!({})).await.as_array().unwrap().len(), 1);
+
+    // Dictarla completa: las notas privadas nunca llegan al proyector.
+    call(&core, "classroom.start", json!({"classId": third["classId"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "slide");
+    assert!(v["session"]["slideNotes"].as_str().unwrap().contains("nota privada"));
+    let mut types = vec![];
+    for _ in 0..40 {
+        let v = call(&core, "classroom.state", json!({})).await;
+        types.push(v["audience"]["stage"]["type"].as_str().unwrap().to_string());
+        call(&core, "classroom.next", json!({})).await;
+    }
+    for t in ["slide", "pdf", "video", "question"] {
+        assert!(types.iter().any(|x| x == t), "la clase de ejemplo muestra {t}: {types:?}");
+    }
+    for s in rec.audience.lock().unwrap().iter() {
+        assert!(!s.contains("nota privada"), "nota privada en el proyector: {s}");
+        assert!(!s.contains("Mi pantalla"), "notas del profesor en el proyector: {s}");
+    }
+    call(&core, "classroom.end", json!({})).await;
+}

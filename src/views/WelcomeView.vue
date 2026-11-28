@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, Monitor, Sparkles } from 'lucide-vue-next'
+import { BookOpen, GraduationCap, Monitor, Sparkles } from 'lucide-vue-next'
 import type { MonitorInfo } from '@shared/types'
 import { formatMinutes } from '@shared/time'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
+import { useDemo } from '@/composables/useDemo'
 
 const router = useRouter()
 const ui = useUi()
@@ -14,10 +15,16 @@ const monitors = ref<MonitorInfo[]>([])
 const moduleName = ref('Normas de tránsito')
 const className = ref('')
 const minutes = ref(90)
+const demo = useDemo()
 
 onMounted(async () => {
   monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
 })
+
+async function tryDemo() {
+  await ui.attempt(() => ui.updateSettings({ firstRunDone: true }))
+  await demo.openDemo({ replace: true })
+}
 
 async function finish(createClass: boolean) {
   await ui.attempt(() => ui.updateSettings({ firstRunDone: true }))
@@ -90,6 +97,12 @@ async function finish(createClass: boolean) {
         </div>
       </template>
 
+      <div class="notice demo-offer">
+        <GraduationCap :size="22" class="icon" />
+        <span class="spacer"><strong>¿Quiere verla funcionando primero?</strong> Abra una clase de ejemplo ya armada, con diapositivas, video y preguntas.</span>
+        <button class="btn" data-testid="welcome-demo" :disabled="demo.loading.value" @click="tryDemo">Probar con una clase de ejemplo</button>
+      </div>
+
       <div class="row" style="margin-top: 24px">
         <button class="btn btn-ghost" @click="finish(false)">Saltar</button>
         <span class="spacer" />
@@ -112,5 +125,9 @@ async function finish(createClass: boolean) {
 .welcome-card {
   width: min(760px, 100%);
   padding: 32px;
+}
+.demo-offer {
+  margin-top: 22px;
+  align-items: center;
 }
 </style>

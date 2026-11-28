@@ -16,6 +16,16 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 > **Importante:** todo se guarda solo. No existe un botón «Guardar».
 
+### ¿Quiere verla funcionando primero? La clase de ejemplo
+
+El botón **«Probar con una clase de ejemplo»** (en la bienvenida, en Inicio y en Ayuda) arma una clase de 1 hora lista para dictar: diapositivas con notas privadas, un PDF de lectura, un video corto y preguntas para responder con el celular. Pulse **Iniciar clase** y pruebe todo sin preparar nada.
+
+![Clase de ejemplo](capturas/38-clase-ejemplo.jpg)
+
+- Puede editarla o borrarla como cualquier otra clase. Está en el módulo «Ejemplo».
+- Su contenido es genérico y está marcado como ejemplo: revíselo con la normativa vigente antes de usarlo con alumnos.
+- Hay un video de toda la clase en [`DEMO.md`](DEMO.md).
+
 ---
 
 ## 2. Preparar una clase (5 minutos)

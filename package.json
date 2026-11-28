@@ -12,7 +12,10 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "types": "cargo test -p aula-core export_bindings && node scripts/gen-types-index.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "demo": "node scripts/demo.mjs",
+    "demo:video": "npm run build:bridge && cargo build -p aula-bridge && playwright test -c playwright.demo.config.ts",
+    "demo:archivos": "node scripts/make-demo-assets.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",

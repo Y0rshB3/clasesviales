@@ -6,6 +6,14 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 
 *La aplicación de escritorio real: a la izquierda, **Mi pantalla** (el profesor ve la respuesta correcta y quién respondió qué); a la derecha, la **Pantalla de alumnos** (solo totales, sin nombres).*
 
+## Demostración
+
+[![Demostración: Mi pantalla, proyector y dos celulares respondiendo](docs/demo/demo-preguntas.gif)](docs/demo/demo-aula-digital.mp4)
+
+- **[Ver el video completo](docs/demo/demo-aula-digital.mp4)** (1 min 40 s, con subtítulos): una clase de principio a fin, con el proyector y dos celulares.
+- **Dentro de la aplicación:** el botón **«Probar con una clase de ejemplo»** arma una clase de 60 minutos lista para dictar, con diapositivas, PDF, video y preguntas. Funciona sin Internet.
+- **[Probar en 10 minutos](docs/DEMO.md)**: pasos para comprobar todo en Windows con un proyector y un celular. Sin Windows, `npm run demo` la abre en el navegador.
+
 ## Qué hace
 
 | | |
@@ -17,6 +25,7 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 | **Normativa**: fuentes y artículos cargados por el profesor, con estado «Pendiente de validación» | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
 | **Clases dictadas**: porcentaje de aciertos, exportar a Excel y repasar las falladas | **Copias de seguridad** (.zip), copia automática al cerrar y papelera de 30 días |
 | **Asistente IA opcional** (Ollama local o Gemini): genera borradores que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
+| **Clase de ejemplo** con un botón, para aprender a usarla sin preparar nada | Funciona **sin Internet**: la red local del aula basta para los celulares |
 
 ## Capturas
 
@@ -33,15 +42,15 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 ## Estado
 
-**MVP completo (Hitos 1 a 8 del [plan](docs/PLAN_MAESTRO.md)) más PowerPoint y diapositivas propias, con pruebas automáticas en verde.** Falta probarlo en un Windows real con un proyector físico (ver la [lista de verificación](docs/PRUEBAS.md#lista-de-verificación-en-windows)).
+**MVP completo (Hitos 1 a 8 del [plan](docs/PLAN_MAESTRO.md)) más PowerPoint, diapositivas propias y clase de ejemplo, con pruebas automáticas en verde.** Falta probarlo en un Windows real con un proyector físico (ver la [lista de verificación](docs/PRUEBAS.md#lista-de-verificación-en-windows)).
 
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 127 de 127 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 131 de 131 |
 | Interfaz, unitarias (`npm test`) | 17 de 17 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint y diapositivas (`npx playwright test`) | 17 de 17 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas y clase de ejemplo (`npx playwright test`) | 19 de 19 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
@@ -76,6 +85,9 @@ npm run typecheck         # vue-tsc
 npm test                  # Vitest
 npm run build:bridge && cargo build -p aula-bridge
 npx playwright test       # extremo a extremo + capturas en docs/capturas
+
+npm run demo              # probar la app en el navegador (sin Windows)
+npm run demo:video        # volver a grabar el video de docs/demo
 ```
 
 En Linux también hacen falta `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev` y, para los archivos de prueba, `ffmpeg` y `libreoffice-impress` (conversión real de PowerPoint).
@@ -86,13 +98,14 @@ En Linux también hacen falta `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2
 crates/aula-core/     Núcleo en Rust (sin Tauri): SQLite, biblioteca, clase en curso,
                       vistas privada y pública, servidor de celulares, respaldo, IA, API
 crates/aula-core/student-web/   Página de los celulares (HTML/JS sin librerías, embebida)
+crates/aula-core/demo/          Archivos de la clase de ejemplo (incluidos en el programa)
 crates/aula-bridge/   Puente de pruebas: el mismo núcleo por HTTP para Playwright
 src-tauri/            App de escritorio: ventanas, monitores, protocolo aula://, permisos
 src/                  Mi pantalla (Vue 3 + TypeScript + Pinia)
 audience/             Pantalla de alumnos (paquete mínimo, sin código de src/)
 shared/               Plataforma, tipos generados, visor PDF y componentes de proyección
 tests/                Vitest (unitarias) y Playwright (extremo a extremo)
-docs/                 Plan, decisiones, guía, pruebas y capturas
+docs/                 Plan, decisiones, guía, pruebas, capturas y demostración (docs/demo)
 ```
 
 ## Documentación
@@ -100,6 +113,7 @@ docs/                 Plan, decisiones, guía, pruebas y capturas
 | Documento | Contenido |
 |---|---|
 | [`docs/GUIA_DEL_PROFESOR.md`](docs/GUIA_DEL_PROFESOR.md) | Guía de uso en lenguaje sencillo |
+| [`docs/DEMO.md`](docs/DEMO.md) | Video, clase de ejemplo y prueba en 10 minutos |
 | [`docs/PRUEBAS.md`](docs/PRUEBAS.md) | Qué se probó, cómo y con qué resultado; lista de verificación en Windows |
 | [`docs/PLAN_MAESTRO.md`](docs/PLAN_MAESTRO.md) | Producto, flujos, arquitectura, hitos y riesgos |
 | [`docs/DECISIONES_TECNICAS.md`](docs/DECISIONES_TECNICAS.md) | Decisiones de arquitectura (ADR) |

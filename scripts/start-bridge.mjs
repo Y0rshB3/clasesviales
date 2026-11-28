@@ -6,7 +6,8 @@ const data = 'tmp-e2e/datos'
 rmSync(data, { recursive: true, force: true })
 mkdirSync('tmp-e2e', { recursive: true })
 const exe = process.platform === 'win32' ? 'target/debug/aula-bridge.exe' : 'target/debug/aula-bridge'
-const child = spawn(exe, ['--port', '5199', '--data', data, '--dist', 'dist-bridge'], { stdio: 'inherit' })
+// Argumentos extra (por ejemplo --wifi-simulado 192.168.1.20) se pasan al puente.
+const child = spawn(exe, ['--port', '5199', '--data', data, '--dist', 'dist-bridge', ...process.argv.slice(2)], { stdio: 'inherit' })
 const stop = () => child.kill()
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)

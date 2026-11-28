@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, Monitor, Play, Plus, Smartphone, Sparkles, TriangleAlert, Pencil, Wifi } from 'lucide-vue-next'
+import { BookOpen, GraduationCap, Monitor, Play, Plus, Smartphone, Sparkles, TriangleAlert, Pencil, Wifi } from 'lucide-vue-next'
 import type { AiStatus, HomeSummary, MonitorInfo } from '@shared/types'
 import { formatDate, pct } from '@shared/format'
 import { formatMinutes } from '@shared/time'
@@ -9,6 +9,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import { greeting } from '@/texts/es'
+import { useDemo } from '@/composables/useDemo'
 import NewClassDialog from '@/components/NewClassDialog.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 
@@ -20,6 +21,7 @@ const monitors = ref<MonitorInfo[]>([])
 const ai = ref<AiStatus | null>(null)
 const showNew = ref(false)
 const startId = ref<string | null>(null)
+const demo = useDemo()
 
 const todayRaw = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
 const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1)
@@ -74,7 +76,12 @@ const projectorOk = computed(() => monitors.value.some((m) => !m.isMainWindow))
       <BookOpen :size="40" />
       <h3>Todavía no tiene clases</h3>
       <p>Cree su primera clase: elija una plantilla de 60 o 90 minutos y suelte sus archivos.</p>
-      <button class="btn btn-primary btn-lg" @click="showNew = true"><Plus :size="20" /> Crear mi primera clase</button>
+      <div class="row" style="justify-content: center; flex-wrap: wrap">
+        <button class="btn btn-primary btn-lg" @click="showNew = true"><Plus :size="20" /> Crear mi primera clase</button>
+        <button class="btn btn-lg" data-testid="home-demo" :disabled="demo.loading.value" @click="demo.openDemo()">
+          <GraduationCap :size="20" /> Probar con una clase de ejemplo
+        </button>
+      </div>
     </section>
 
     <!-- Estado -->

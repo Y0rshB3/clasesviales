@@ -143,3 +143,15 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - La proyección usa la variante `AudienceStage::Slide` con `PublicSlide`, **sin campo de notas**. Las notas viajan solo en `SessionView.slideNotes`.
   - El editor muestra la vista previa con el mismo componente del proyector.
 - **Migración v2:** SQLite no permite cambiar un `CHECK`, así que se reconstruye la tabla con el procedimiento oficial: claves foráneas desactivadas durante la migración, `foreign_key_check` al final y copia previa automática.
+
+## ADR-17 — Clase de ejemplo incluida en el programa
+
+- **Estado:** Aceptada
+- **Contexto:** El profesor no conoce mucho de tecnología. Para entender la aplicación sirve más ver una clase funcionando que leer una guía, y debe poder hacerlo sin Internet y sin preparar nada.
+- **Decisión:**
+  - El comando `demo.load` (`crates/aula-core/src/demo.rs`) arma una clase de 60 minutos con las mismas funciones que usa el profesor: módulo, materiales (agregados como si se arrastraran), diapositivas, preguntas y partes. Si ya existe, la devuelve; si se borró, la rearma sin duplicar materiales ni preguntas.
+  - Los archivos (dos PNG, un PDF y un video **WebM**, unos 220 KB) se incluyen en el ejecutable con `include_bytes!` y se generan con `scripts/make-demo-assets.mjs`. WebM se reproduce tanto en WebView2 como en el Chromium de las pruebas.
+  - El contenido es genérico (formas universales de PARE, CEDA EL PASO y el semáforo), está marcado como ejemplo y no reproduce normativa de ningún país. El ejemplo de Normativa queda «Pendiente de validación» y su texto aclara que no es un artículo real.
+  - El video de demostración (`npm run demo:video`) se graba con Playwright y se compone con ffmpeg. Para grabarlo en un equipo sin WiFi, el puente de pruebas acepta `--wifi-simulado`; la aplicación de escritorio no tiene esa opción.
+- **Consecuencias:** el instalador crece unos 220 KB. Cambiar el ejemplo exige regenerar los archivos y, si se quiere, el video.
+

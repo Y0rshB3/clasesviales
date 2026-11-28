@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { GraduationCap } from 'lucide-vue-next'
+import { useDemo } from '@/composables/useDemo'
 
 const props = defineProps<{ topic?: string }>()
+const demo = useDemo()
 
 const guides = [
   {
@@ -93,6 +96,14 @@ const list = computed(() => (props.topic ? guides.filter((g) => g.id === props.t
     <div class="chips">
       <RouterLink v-for="g in guides" :key="g.id" :to="`/ayuda/${g.id}`" class="chip" style="display: inline-flex; align-items: center; text-decoration: none" :aria-pressed="topic === g.id">{{ g.title }}</RouterLink>
     </div>
+    <section v-if="!topic" class="card row" style="align-items: center" data-testid="help-demo">
+      <GraduationCap :size="32" color="var(--blue)" style="flex: 0 0 auto" />
+      <div class="spacer col" style="gap: 2px">
+        <h2>Clase de ejemplo</h2>
+        <p class="muted">Una clase de 60 minutos ya armada para practicar: diapositivas con notas, PDF, video y preguntas con celular. Puede borrarla cuando quiera.</p>
+      </div>
+      <button class="btn btn-primary" :disabled="demo.loading.value" @click="demo.openDemo()">Abrir la clase de ejemplo</button>
+    </section>
     <section v-for="g in list" :key="g.id" class="card col">
       <h2>{{ g.title }}</h2>
       <ol style="line-height: 1.8; margin: 0; padding-left: 22px">

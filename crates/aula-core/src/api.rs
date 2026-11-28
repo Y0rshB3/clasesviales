@@ -74,6 +74,13 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             schema_version: crate::db::schema_version(),
         }),
         "home.summary" => ok(misc::home_summary(&core.db())?),
+        "demo.load" => {
+            let c = core.clone();
+            let r = tokio::task::spawn_blocking(move || crate::demo::load(&c))
+                .await
+                .map_err(|_| AppError::user("No se pudo preparar la clase de ejemplo."))??;
+            ok(r)
+        }
 
         // ---------- Módulos ----------
         "modules.list" => ok(classes::list_modules(&core.db())?),

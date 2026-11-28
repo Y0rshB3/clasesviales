@@ -90,7 +90,7 @@ test.describe.serial('PowerPoint y diapositivas propias', () => {
     await expect(teacher.getByTestId('save-state')).toHaveText('Guardado ✓', { timeout: 10_000 })
 
     await teacher.getByTestId('slides-back').click()
-    await expect(teacher.getByTestId('item-1')).toContainText('Diapositivas · 4')
+    await expect(teacher.getByTestId('item-1')).toContainText('4 diapositivas')
   })
 
   test('3. Dictar con las diapositivas: notas solo en Mi pantalla', async () => {

@@ -10,6 +10,7 @@ pub mod classroom;
 pub mod convert;
 pub mod core;
 pub mod db;
+pub mod demo;
 pub mod error;
 pub mod library;
 pub mod live;

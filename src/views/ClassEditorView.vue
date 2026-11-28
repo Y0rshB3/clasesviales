@@ -130,7 +130,7 @@ function itemMeta(it: BlockItem): string {
   if (it.resource?.kind === 'video') return it.resource.durationS ? `Video · ${formatDuration(it.resource.durationS)}` : 'Video'
   if (it.resource?.kind === 'image') return 'Imagen'
   if (it.resource?.kind === 'link') return 'Enlace en línea · necesita Internet'
-  if (it.resource?.kind === 'slides') return `Diapositivas · ${it.resource.pageCount ?? 0}`
+  if (it.resource?.kind === 'slides') return `${it.resource.pageCount ?? 0} diapositivas`
   if (it.question) {
     const c = it.question.options.findIndex((o) => o.isCorrect)
     return it.question.kind === 'poll' ? 'Encuesta' : `Pregunta · correcta: ${c >= 0 ? String.fromCharCode(65 + c) : '—'}`
@@ -309,8 +309,8 @@ async function duplicate(asTemplate: boolean) {
                   <span v-if="it.resource && it.resource.status !== 'ok'" class="badge badge-danger">
                     {{ it.resource.status === 'missing' ? 'Falta el archivo' : 'No se puede reproducir' }}
                   </span>
-                  <template v-if="it.resource?.kind === 'pdf'">
-                    · Páginas
+                  <template v-if="it.resource?.kind === 'pdf' || it.resource?.kind === 'slides'">
+                    {{ it.resource.kind === 'pdf' ? '· Páginas' : '· De la' }}
                     <SyncedInput
                       class="input"
                       style="width: 64px; min-height: 30px; padding: 2px 6px"
@@ -321,7 +321,7 @@ async function duplicate(asTemplate: boolean) {
                       aria-label="Desde la página"
                       @save="(v) => setPages(it, v, String(it.pageTo ?? ''))"
                     />
-                    a
+                    {{ it.resource.kind === 'pdf' ? 'a' : 'a la' }}
                     <SyncedInput
                       class="input"
                       style="width: 64px; min-height: 30px; padding: 2px 6px"

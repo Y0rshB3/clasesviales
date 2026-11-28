@@ -6,6 +6,7 @@
 //! sacar capturas. No forma parte del instalador.
 //!
 //! Uso: aula-bridge --port 5199 --data ./tmp-datos --dist ./dist-bridge
+//!      [--wifi-simulado 192.168.1.20]   (para grabar la demostración sin WiFi)
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -171,6 +172,9 @@ async fn main() {
     let port: u16 = arg("--port").and_then(|p| p.parse().ok()).unwrap_or(5199);
     let data = PathBuf::from(arg("--data").unwrap_or_else(|| "tmp-bridge-data".into()));
     let dist = PathBuf::from(arg("--dist").unwrap_or_else(|| "dist-bridge".into()));
+    if let Some(ip) = arg("--wifi-simulado") {
+        aula_core::live::simulate_network(&ip);
+    }
     let (tx, _) = broadcast::channel(256);
     let host = Arc::new(BridgeHost {
         tx,

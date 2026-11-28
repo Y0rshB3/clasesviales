@@ -357,8 +357,19 @@ fn interface_score(name: &str) -> i32 {
     }
 }
 
+/// Red WiFi simulada (solo el puente de pruebas, para grabar la demostración en
+/// un equipo sin WiFi). La aplicación de escritorio nunca la usa.
+static SIMULATED_NETWORK: std::sync::OnceLock<IpCandidate> = std::sync::OnceLock::new();
+
+pub fn simulate_network(ip: &str) {
+    let _ = SIMULATED_NETWORK.set(IpCandidate { ip: ip.to_string(), interface: "Wi-Fi (simulado)".into() });
+}
+
 /// Direcciones IPv4 privadas del equipo, la más probable (WiFi) primero.
 pub fn ip_candidates() -> Vec<IpCandidate> {
+    if let Some(sim) = SIMULATED_NETWORK.get() {
+        return vec![sim.clone()];
+    }
     let mut list: Vec<(i32, IpCandidate)> = local_ip_address::list_afinet_netifas()
         .unwrap_or_default()
         .into_iter()
