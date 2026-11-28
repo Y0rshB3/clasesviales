@@ -565,6 +565,8 @@ pub struct Settings {
     /// light, dark o system
     pub theme: String,
     pub preferred_monitor: Option<String>,
+    /// Apodos de las pantallas, por identificador («Proyector del aula»).
+    pub monitor_names: std::collections::BTreeMap<String, String>,
     pub live_port: u16,
     /// Nombre del WiFi que se muestra a los alumnos (opcional).
     pub live_wifi_name: String,
@@ -589,6 +591,7 @@ impl Default for Settings {
         Settings {
             theme: "light".into(),
             preferred_monitor: None,
+            monitor_names: Default::default(),
             live_port: 47800,
             live_wifi_name: String::new(),
             live_ip_override: None,

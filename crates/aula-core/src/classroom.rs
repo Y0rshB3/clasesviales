@@ -473,6 +473,10 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
         StageMode::Item => {}
     }
     let Some(s) = &state.session else {
+        // Sin clase (por ejemplo, «Probar aquí» en Ajustes): dice qué pantalla es.
+        if state.projector.open {
+            return AudienceStage::Standby { title: Some("Pantalla de alumnos".into()), subtitle: state.projector.monitor_name.clone() };
+        }
         return neutral;
     };
     if !s.showing {

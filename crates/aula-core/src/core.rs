@@ -54,6 +54,8 @@ pub struct PrivateView {
     pub countdown_ends_at_ms: Option<i64>,
     #[ts(type = "number")]
     pub now_ms: i64,
+    /// Pantallas conectadas (se actualiza al conectar el proyector o mover Mi pantalla).
+    pub monitors: Vec<MonitorInfo>,
 }
 
 /// Carpeta de la demostración, dentro de la carpeta de datos. Se borra al salir
@@ -76,6 +78,8 @@ pub struct Inner {
     pub ai_jobs: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// Programas para convertir PowerPoint (se detectan la primera vez que se usan).
     pub converters: Mutex<Option<Arc<Vec<Box<dyn crate::convert::Converter>>>>>,
+    /// Últimas pantallas conocidas (con sus apodos), para avisar a la interfaz cuando cambian.
+    monitors: Mutex<Vec<MonitorInfo>>,
 }
 
 #[derive(Clone)]
@@ -130,6 +134,7 @@ impl Core {
             secrets,
             ai_jobs: Mutex::new(HashMap::new()),
             converters: Mutex::new(None),
+            monitors: Mutex::new(vec![]),
         })))
     }
 
@@ -258,6 +263,7 @@ impl Core {
             video_status: cs.video_status.clone(),
             countdown_ends_at_ms: cs.countdown.as_ref().map(|c| c.ends_at_ms),
             now_ms: now_ms(),
+            monitors: lock(&self.monitors).clone(),
         };
         (view, changed)
     }
@@ -663,12 +669,59 @@ impl Core {
     // Proyección
     // -----------------------------------------------------------------------
 
+    /// Pantallas conectadas, con los apodos que puso el profesor.
     pub fn monitors(&self) -> Vec<MonitorInfo> {
-        self.windows.monitors()
+        let list = self.with_nicknames(self.windows.monitors());
+        let changed = {
+            let mut cache = lock(&self.monitors);
+            let changed = *cache != list;
+            *cache = list.clone();
+            changed
+        };
+        // Las pantallas abiertas (Ajustes, Inicio…) reciben la lista nueva.
+        if changed {
+            self.emit();
+        }
+        list
+    }
+
+    fn with_nicknames(&self, mut list: Vec<MonitorInfo>) -> Vec<MonitorInfo> {
+        let names = self.settings().map(|s| s.monitor_names).unwrap_or_default();
+        for m in list.iter_mut() {
+            m.nickname = names.get(&m.id).cloned().unwrap_or_default();
+        }
+        list
+    }
+
+    /// Ponerle (o quitarle, con un nombre vacío) un apodo a una pantalla.
+    pub fn monitor_rename(&self, monitor_id: &str, name: &str) -> AppResult<Vec<MonitorInfo>> {
+        let name = crate::util::clean_text(&name.split_whitespace().collect::<Vec<_>>().join(" "), 40);
+        {
+            let db = self.db();
+            let mut s = repo::misc::load_settings(&db)?;
+            if name.is_empty() {
+                s.monitor_names.remove(monitor_id);
+            } else {
+                if !s.monitor_names.contains_key(monitor_id) && s.monitor_names.len() >= 20 {
+                    return Err(AppError::user("Ya hay demasiadas pantallas con nombre. Quítele el nombre a alguna."));
+                }
+                s.monitor_names.insert(monitor_id.chars().take(200).collect(), name);
+            }
+            repo::misc::save_settings(&db, &s)?;
+        }
+        let list = self.monitors();
+        {
+            let mut cs = lock(&self.classroom);
+            if let Some(m) = cs.projector.monitor_id.as_ref().and_then(|id| list.iter().find(|m| &m.id == id)) {
+                cs.projector.monitor_name = Some(m.label());
+            }
+        }
+        self.emit();
+        Ok(list)
     }
 
     pub fn projection_open(&self, monitor_id: Option<&str>) -> AppResult<()> {
-        let monitors = self.windows.monitors();
+        let monitors = self.monitors();
         let preferred = self.settings()?.preferred_monitor;
         let chosen = monitor_id
             .and_then(|id| monitors.iter().find(|m| m.id == id))
@@ -696,7 +749,7 @@ impl Core {
             cs.projector = ProjectorStatus {
                 open: true,
                 monitor_id: Some(monitor.id.clone()),
-                monitor_name: Some(monitor.name.clone()),
+                monitor_name: Some(monitor.label()),
                 disconnected: false,
             };
             // Al abrir, el proyector empieza en espera: nunca muestra contenido de golpe.
@@ -726,22 +779,40 @@ impl Core {
         self.emit();
     }
 
-    /// El anfitrión revisa los monitores cada pocos segundos.
+    /// El anfitrión avisa cuando cambian las pantallas: se conecta o desconecta una,
+    /// o el profesor arrastra Mi pantalla a otra.
     pub fn on_monitors_changed(&self, monitors: &[MonitorInfo]) {
-        let lost = {
+        let monitors = self.with_nicknames(monitors.to_vec());
+        *lock(&self.monitors) = monitors.clone();
+        let (open, on) = {
             let cs = lock(&self.classroom);
-            cs.projector.open
-                && cs.projector.monitor_id.as_ref().map(|id| !monitors.iter().any(|m| &m.id == id)).unwrap_or(false)
+            (cs.projector.open, cs.projector.monitor_id.clone())
         };
-        if lost {
+        let current = on.as_ref().and_then(|id| monitors.iter().find(|m| &m.id == id));
+        if open && on.is_some() && current.is_none() {
+            // Se desconectó el proyector: la clase sigue y no se muestra nada de golpe al volver.
             self.windows.close_audience();
             let mut cs = lock(&self.classroom);
             cs.projector.open = false;
             cs.projector.disconnected = true;
             cs.blank = true;
-            drop(cs);
-            self.emit();
+        } else if open && current.map(|m| m.is_main_window).unwrap_or(false) {
+            // Mi pantalla se movió a la pantalla del proyector: la de alumnos pasa a otra.
+            let preferred = self.settings().ok().and_then(|s| s.preferred_monitor);
+            let other = preferred
+                .as_deref()
+                .and_then(|id| monitors.iter().find(|m| m.id == id && !m.is_main_window))
+                .or_else(|| monitors.iter().find(|m| !m.is_main_window))
+                .cloned();
+            if let Some(m) = other {
+                if self.windows.open_audience(&m).is_ok() {
+                    let mut cs = lock(&self.classroom);
+                    cs.projector.monitor_id = Some(m.id.clone());
+                    cs.projector.monitor_name = Some(m.label());
+                }
+            }
         }
+        self.emit();
     }
 
     // -----------------------------------------------------------------------

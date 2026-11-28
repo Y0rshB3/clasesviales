@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, GraduationCap, Monitor, Play, Plus, Smartphone, Sparkles, TriangleAlert, Pencil, Wifi } from 'lucide-vue-next'
-import type { AiStatus, HomeSummary, MonitorInfo } from '@shared/types'
+import type { AiStatus, HomeSummary } from '@shared/types'
 import { formatDate, pct } from '@shared/format'
 import { formatMinutes } from '@shared/time'
 import { api } from '@/services/api'
+import { useMonitors } from '@/composables/useMonitors'
 import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import { greeting } from '@/texts/es'
@@ -17,7 +18,7 @@ const router = useRouter()
 const ui = useUi()
 const classroom = useClassroom()
 const home = ref<HomeSummary | null>(null)
-const monitors = ref<MonitorInfo[]>([])
+const { monitors, projectors } = useMonitors()
 const ai = ref<AiStatus | null>(null)
 const showNew = ref(false)
 const startId = ref<string | null>(null)
@@ -28,11 +29,10 @@ const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1)
 
 onMounted(async () => {
   home.value = (await ui.attempt(() => api.home())) ?? null
-  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
   if ((ui.settings?.aiProvider ?? 'none') !== 'none') ai.value = (await ui.attempt(() => api.ai.status())) ?? null
 })
 
-const projectorOk = computed(() => monitors.value.some((m) => !m.isMainWindow))
+const projectorOk = computed(() => projectors.value.length > 0)
 </script>
 
 <template>

@@ -18,7 +18,7 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 
 | | |
 |---|---|
-| **Clases por módulos** de la duración que quiera (1 h, 1 h 30 min, 2 h u otra), partes con minutos y una barra de tiempo | **Mi pantalla y Pantalla de alumnos**: el proyector solo muestra lo que el profesor decide |
+| **Clases por módulos** de la duración que quiera (1 h, 1 h 30 min, 2 h u otra), partes con minutos y una barra de tiempo | **Mi pantalla y Pantalla de alumnos**: el proyector solo muestra lo que el profesor decide. Cada pantalla puede tener su nombre («Proyector del aula») |
 | **PowerPoint** (.pptx) convertido solo a PDF, además de **PDF** por rangos de páginas, **videos** e **imágenes** arrastrados desde el Explorador, y videos de **YouTube o Vimeo** que se ven dentro de la app. Materiales ordenados **por temas** para encontrarlos rápido | **Botón de emergencia** (tecla **B**) y pantalla de espera |
 | **Diapositivas propias**: 5 diseños simples, estilo azul, claro u oscuro, notas privadas por diapositiva. **Importe su PowerPoint o PDF** (igual que el original, como texto editable u ordenado por la IA) y **mejore cada diapositiva con IA** | Vista previa idéntica a lo que verán los alumnos |
 | **Banco de preguntas**: pegar desde Word (correcta con `*`) o importar desde Excel | **Preguntas con celular** por el WiFi del aula: QR, código de 4 dígitos, resultados en vivo |
@@ -46,11 +46,11 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 152 de 152 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 153 de 153 |
 | Interfaz, unitarias (`npm test`) | 32 de 32 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor (`npx playwright test`) | 50 de 50 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor y pantallas con nombre (`npx playwright test`) | 56 de 56 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).

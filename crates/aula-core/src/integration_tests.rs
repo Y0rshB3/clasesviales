@@ -57,6 +57,7 @@ fn monitor(id: &str, main: bool) -> MonitorInfo {
         scale: 1.0,
         primary: main,
         is_main_window: main,
+        nickname: String::new(),
     }
 }
 
@@ -739,6 +740,48 @@ async fn video_links_play_inside_the_app() {
     assert_eq!(v["audience"]["stage"]["type"], "link");
     assert!(rec.audience.lock().unwrap().iter().any(|s| s.contains("online_video")));
     call(&core, "classroom.end", json!({})).await;
+}
+
+#[tokio::test]
+async fn screens_have_nicknames_and_follow_my_screen() {
+    let (_dir, core, rec) = setup();
+    let last_private = |rec: &Recorder| -> Value { serde_json::from_str(rec.private.lock().unwrap().last().unwrap()).unwrap() };
+
+    // Apodo: se ve en la lista, se limpia y se quita con un nombre vacío.
+    let list = call(&core, "projection.rename", json!({"monitorId": "Proyector", "name": "  Proyector   del aula "})).await;
+    assert_eq!(list[1]["nickname"], "Proyector del aula");
+    assert_eq!(last_private(&rec)["monitors"][1]["nickname"], "Proyector del aula", "Mi pantalla recibe la lista al momento");
+    call(&core, "projection.rename", json!({"monitorId": "Pantalla del portátil", "name": "Mi portátil"})).await;
+    assert_eq!(call(&core, "settings.get", json!({})).await["monitorNames"]["Pantalla del portátil"], "Mi portátil");
+
+    // «Probar aquí» sin clase: la pantalla de alumnos dice cuál es.
+    call(&core, "projection.open", json!({"monitorId": "Proyector"})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["projector"]["monitorName"], "Proyector del aula (Proyector)");
+    assert_eq!(v["audience"]["stage"]["title"], "Pantalla de alumnos");
+    assert_eq!(v["audience"]["stage"]["subtitle"], "Proyector del aula (Proyector)");
+
+    // El profesor arrastra Mi pantalla a la pantalla del proyector: la de alumnos pasa a la otra.
+    let moved = vec![monitor("Pantalla del portátil", false), monitor("Proyector", true)];
+    *rec.monitors.lock().unwrap() = moved.clone();
+    core.on_monitors_changed(&moved);
+    assert_eq!(rec.open.lock().unwrap().as_deref(), Some("Pantalla del portátil"));
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["projector"]["open"], true);
+    assert_eq!(v["projector"]["monitorId"], "Pantalla del portátil");
+    assert_eq!(v["projector"]["monitorName"], "Mi portátil (Pantalla del portátil)");
+    assert_eq!(v["monitors"][1]["isMainWindow"], true, "la lista ya sabe dónde está Mi pantalla");
+    assert_eq!(v["monitors"][1]["nickname"], "Proyector del aula");
+
+    // Con una sola pantalla no hay a dónde moverla: queda donde está.
+    let single = vec![monitor("Proyector", true)];
+    *rec.monitors.lock().unwrap() = single.clone();
+    core.on_monitors_changed(&single);
+    assert_eq!(call(&core, "classroom.state", json!({})).await["projector"]["disconnected"], true);
+
+    // Quitar el apodo.
+    let list = call(&core, "projection.rename", json!({"monitorId": "Proyector", "name": ""})).await;
+    assert_eq!(list[0]["nickname"], "");
 }
 
 #[tokio::test]

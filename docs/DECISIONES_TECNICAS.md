@@ -207,3 +207,17 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - **Consentimiento:** con la IA en línea (Gemini) se pide antes de enviar. Al importar, con una casilla que nombra las páginas. Al mejorar una diapositiva, con una ventana de confirmación. La IA local no lo pide. `useAi` reúne la comprobación (y elige el modelo si falta), el consentimiento y la cancelación.
   - Pasar de una presentación o clase a otra con la misma pantalla (por ejemplo, al duplicar) la vuelve a cargar: el `RouterView` usa como clave el identificador de la ruta. Antes, el editor seguía mostrando la anterior.
 - **Consecuencias:** las diapositivas importadas tal cual dependen del PDF de Materiales, que se respalda con la copia de seguridad como cualquier material. Lo que hace la IA siempre es un borrador que el profesor revisa.
+
+## ADR-21 — Pantallas al día, con nombre, y ventanas que se cierran
+
+- **Estado:** Aceptada
+- **Contexto:** al arrastrar la ventana de Aula Digital a otra pantalla, Ajustes seguía mostrando la pantalla anterior como «Mi pantalla» hasta cambiar de menú. Las pantallas solo se distinguían por «Pantalla 1 · 1920×1080».
+- **Decisión:**
+  - **Vigilancia de pantallas:** Tauri revisa cada segundo qué pantallas hay y en cuál está Mi pantalla (antes, cada 2 s y solo si se conectaba o desconectaba una).
+  - **Lista en vivo:** el núcleo guarda la última lista y la envía en `PrivateView.monitors`. Todas las pantallas de la interfaz (`useMonitors`) la ven al momento.
+  - **Si Mi pantalla cae en la pantalla del proyector,** `on_monitors_changed` mueve la pantalla de alumnos a otra: la habitual o la primera libre.
+  - **Nombres:** se guardan en `Settings.monitorNames` por identificador, con un máximo de 20 y 40 caracteres cada uno, mediante `projection.rename`. Se muestran como «Proyector del aula (Pantalla 2 · …)».
+  - **«Probar aquí» sin clase:** la pantalla de alumnos muestra «Pantalla de alumnos» y ese nombre.
+  - **Ventanas (`Modal`):** `closable` no tenía valor por defecto, y Vue toma un booleano ausente como `false`. Por eso ninguna ventana mostraba la X ni se cerraba con Esc. Ahora `closable` es verdadero por defecto, y Esc cierra solo la ventana de encima. Un clic afuera no cierra, para no perder lo escrito.
+- **Consecuencias:** el identificador de una pantalla depende de su nombre en Windows y de su posición. Si se reordenan las pantallas en Windows, hay que volver a ponerles nombre.
+

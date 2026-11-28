@@ -4,7 +4,11 @@ export type Settings = {
 /**
  * light, dark o system
  */
-theme: string, preferredMonitor: string | null, livePort: number, 
+theme: string, preferredMonitor: string | null, 
+/**
+ * Apodos de las pantallas, por identificador («Proyector del aula»).
+ */
+monitorNames: { [key in string]: string }, livePort: number, 
 /**
  * Nombre del WiFi que se muestra a los alumnos (opcional).
  */

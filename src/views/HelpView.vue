@@ -18,6 +18,8 @@ const guides = [
       'En Aula Digital pulse «Iniciar clase» y elija la pantalla del proyector. La pantalla de alumnos empieza en espera.',
       'Pulse «Mostrar» o la flecha derecha para empezar. La tecla B oculta todo al instante.',
       'Si se desconecta el cable, la clase sigue en Mi pantalla. Al reconectarlo, pulse «Volver a proyectar».',
+      '¿Cuál es cuál? En Ajustes → Proyector póngale nombre a cada pantalla (por ejemplo, «Proyector del aula») y use «Probar aquí»: muestra ese nombre en grande.',
+      'Si arrastra la ventana de Aula Digital a otra pantalla, Ajustes se actualiza solo y la pantalla de alumnos pasa a la otra.',
     ],
   },
   {

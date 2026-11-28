@@ -760,6 +760,17 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             ok(core.projection_open(x.monitor_id.as_deref())?)
         }
         "projection.close" => ok(core.projection_close()),
+        "projection.rename" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                monitor_id: String,
+                #[serde(default)]
+                name: String,
+            }
+            let x: A = args(a)?;
+            ok(core.monitor_rename(&x.monitor_id, &x.name)?)
+        }
 
         // ---------- Preguntas con celular ----------
         "live.start" => {

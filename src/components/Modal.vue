@@ -2,24 +2,38 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { X } from 'lucide-vue-next'
 
-const props = defineProps<{ title: string; wide?: boolean; closable?: boolean }>()
+// `closable` es true si no se indica (Vue tomaría un booleano ausente como false).
+const props = withDefaults(defineProps<{ title: string; wide?: boolean; closable?: boolean }>(), { wide: false, closable: true })
 const emit = defineEmits<{ close: [] }>()
 
+// Ventanas abiertas, de abajo hacia arriba: Esc cierra solo la de encima.
+const me = Symbol('modal')
+const open = ((globalThis as { __aulaModals?: symbol[] }).__aulaModals ??= [])
+
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.closable !== false) emit('close')
+  if (e.key !== 'Escape' || open[open.length - 1] !== me) return
+  e.stopPropagation()
+  if (props.closable) emit('close')
 }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onMounted(() => {
+  open.push(me)
+  window.addEventListener('keydown', onKey)
+})
+onBeforeUnmount(() => {
+  open.splice(open.indexOf(me), 1)
+  window.removeEventListener('keydown', onKey)
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="modal-backdrop" @mousedown.self="closable !== false && emit('close')">
+    <!-- No se cierra al hacer clic afuera: un clic de más no debe borrar lo que se escribió. -->
+    <div class="modal-backdrop">
       <div class="modal" :class="{ 'modal-wide': wide }" role="dialog" aria-modal="true" :aria-label="title">
         <div class="modal-head">
           <h2>{{ title }}</h2>
           <span class="spacer" />
-          <button v-if="closable !== false" class="btn btn-ghost btn-icon" aria-label="Cerrar" @click="emit('close')">
+          <button v-if="closable" class="btn btn-ghost btn-icon" aria-label="Cerrar" data-testid="modal-close" @click="emit('close')">
             <X :size="22" />
           </button>
         </div>

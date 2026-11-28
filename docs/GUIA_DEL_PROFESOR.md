@@ -209,6 +209,20 @@ El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Rev
 
 Si comparte la clase por Teams o Zoom, comparta **solo la ventana «Aula Digital · Pantalla de alumnos»**.
 
+### ¿Cuál pantalla es cuál? Póngales nombre
+
+En **Ajustes → Proyector** aparecen todas las pantallas conectadas. Cada una indica si **ahí está Mi pantalla** o si **ahí se ve (o se verá) la pantalla de alumnos**.
+
+- **Ponerle nombre:** por ejemplo, «Proyector del aula» o «Mi portátil». El nombre se ve en Ajustes, al iniciar la clase y al elegir dónde proyectar.
+- **Probar aquí:** abre la pantalla de alumnos en esa pantalla y muestra su nombre en grande, para saber cuál es cuál.
+- **Si arrastra la ventana de Aula Digital a otra pantalla**, la lista se actualiza sola, sin cambiar de menú. Si Mi pantalla queda donde estaba la pantalla de alumnos, la de alumnos pasa sola a la otra.
+
+![Nombre de la pantalla](capturas/57-nombre-de-pantalla.jpg)
+
+![Después de arrastrar Mi pantalla](capturas/58-pantallas-al-arrastrar.jpg)
+
+Las ventanas de la aplicación se cierran con la **X** de arriba o con la tecla **Esc**. Un clic afuera no las cierra, para que no se pierda lo que escribió.
+
 ---
 
 ## 6. Dictar la clase

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, GraduationCap, Monitor, Sparkles } from 'lucide-vue-next'
-import type { MonitorInfo } from '@shared/types'
 import { api } from '@/services/api'
+import { useMonitors } from '@/composables/useMonitors'
 import { useUi } from '@/stores/ui'
 import { useDemo } from '@/composables/useDemo'
 import DurationPicker from '@/components/DurationPicker.vue'
@@ -11,15 +11,11 @@ import DurationPicker from '@/components/DurationPicker.vue'
 const router = useRouter()
 const ui = useUi()
 const step = ref(1)
-const monitors = ref<MonitorInfo[]>([])
+const { monitors } = useMonitors()
 const moduleName = ref('Normas de tránsito')
 const className = ref('')
 const minutes = ref(90)
 const demo = useDemo()
-
-onMounted(async () => {
-  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
-})
 
 async function finish(createClass: boolean) {
   await ui.attempt(() => ui.updateSettings({ firstRunDone: true }))

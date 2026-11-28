@@ -156,6 +156,7 @@ export const api = {
 
   projection: {
     monitors: () => call<T.MonitorInfo[]>('projection.monitors'),
+    rename: (monitorId: string, name: string) => call<T.MonitorInfo[]>('projection.rename', { monitorId, name }),
     open: (monitorId?: string) => call<null>('projection.open', { monitorId: monitorId ?? null }),
     close: () => call<null>('projection.close'),
   },

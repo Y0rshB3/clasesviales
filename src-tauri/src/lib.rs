@@ -58,10 +58,7 @@ impl WindowHost for TauriHost {
                 let size = *m.size();
                 let raw = m.name().cloned().unwrap_or_default();
                 let is_main = Some(pos) == main_pos;
-                let mut name = format!("Pantalla {} · {}×{}", i + 1, size.width, size.height);
-                if is_main {
-                    name.push_str(" (Mi pantalla)");
-                }
+                let name = format!("Pantalla {} · {}×{}", i + 1, size.width, size.height);
                 MonitorInfo {
                     id: format!("{raw}@{},{}", pos.x, pos.y),
                     name,
@@ -72,6 +69,7 @@ impl WindowHost for TauriHost {
                     scale: m.scale_factor(),
                     primary: Some(pos) == primary_pos,
                     is_main_window: is_main,
+                    nickname: String::new(),
                 }
             })
             .collect()
@@ -214,13 +212,15 @@ pub fn run() {
             let core = Core::open(&data_dir, host.clone(), host.clone(), Arc::new(KeyringSecrets))
                 .map_err(|e| Box::<dyn std::error::Error>::from(ApiError::from(e).message))?;
             app.manage(core.clone());
-            // Vigila los monitores: si se desconecta el proyector, la clase sigue.
+            // Vigila las pantallas: si se desconecta el proyector, la clase sigue; si el
+            // profesor arrastra Mi pantalla a otra, Ajustes y el proyector se enteran al momento.
             std::thread::spawn(move || {
                 let mut last: Vec<MonitorInfo> = vec![];
                 loop {
-                    std::thread::sleep(Duration::from_secs(2));
+                    std::thread::sleep(Duration::from_secs(1));
                     let now = host.monitors();
-                    if now.iter().map(|m| &m.id).ne(last.iter().map(|m| &m.id)) {
+                    let key = |l: &[MonitorInfo]| l.iter().map(|m| (m.id.clone(), m.is_main_window)).collect::<Vec<_>>();
+                    if key(&now) != key(&last) {
                         core.on_monitors_changed(&now);
                         last = now;
                     }

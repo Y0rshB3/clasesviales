@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (152 pruebas)
+## 1. Núcleo en Rust (153 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -43,6 +43,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Se elige automáticamente la pantalla que no es la del profesor.
 - Si se desconecta el proyector, se cierra la ventana de alumnos (para que no tape Mi pantalla) y la clase sigue.
 - Con una sola pantalla, el mensaje explica «Windows + P → Extender».
+- **Nombres de las pantallas:**
+  - Se limpian y se guardan en los ajustes.
+  - Mi pantalla recibe la lista nueva al momento.
+  - «Probar aquí» sin clase muestra «Pantalla de alumnos» y el nombre de la pantalla.
+  - Un nombre vacío quita el nombre.
+- **Si el profesor arrastra Mi pantalla a la pantalla del proyector**, la pantalla de alumnos pasa a la otra con su nombre. Con una sola pantalla, se trata como desconectada.
 - La pantalla de alumnos no puede pedir datos: cualquier comando distinto de sus tres acciones se rechaza.
 
 **Biblioteca de archivos**
@@ -147,7 +153,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (50 pruebas, 61 capturas)
+## 3. Extremo a extremo: Playwright (56 pruebas, 63 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -202,6 +208,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 47 | Mejorar con IA | La propuesta se ve en grande con su sugerencia; «Usar en lugar de la actual» cambia el texto y suma la sugerencia a las notas. En una página original, la IA usa el texto de la página y la propuesta se agrega como nueva |
 | 48 | PDF en la papelera | La página muestra un aviso y la presentación se sigue guardando; al restaurar el PDF, vuelve a verse |
 | 49 | PowerPoint real | Un .pptx se elige desde el editor, LibreOffice lo convierte y se importan sus 4 diapositivas |
+| 50 | Cada pantalla dice qué es | En Ajustes, «Aquí está Mi pantalla» en el portátil (sin «Probar aquí») y «Aquí se proyectará» en el proyector |
+| 51 | Ponerles nombre | «Proyector del aula» (con espacios de más, se limpia) y «Mi portátil» desde las sugerencias |
+| 52 | Probar aquí | La pantalla de alumnos dice «Pantalla de alumnos · Proyector del aula» y la fila cambia a «Aquí se ve la pantalla de alumnos» |
+| 53 | Arrastrar Mi pantalla | Se simula que Windows ve Mi pantalla en el proyector: sin salir de Ajustes ni recargar, la lista cambia y la pantalla de alumnos pasa sola al portátil. Al volver, se prueba de nuevo en el proyector |
+| 54 | Nombres al iniciar la clase | «Proyector del aula (Pantalla 2 · …)» aparece elegido por defecto |
+| 55 | Ventanas | Con «Crear pregunta» abierta encima del selector, Esc cierra solo la de encima; la X cierra la otra |
 
 Las pruebas llegan a cada pantalla con `goTo` (`tests/e2e/fixtures.ts`): navega, comprueba que la pantalla se ve y, si el enrutador aún estaba ocupado, lo intenta de nuevo. Antes, cambiar solo el `#` de la dirección y recargar al instante fallaba de vez en cuando en las corridas largas.
 
@@ -232,6 +244,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Ver y aceptar el aviso de SmartScreen («Más información → Ejecutar de todas formas»).
 - [ ] La aplicación abre **sin Internet** (desconectar el WiFi antes).
 - [ ] Agregar un PDF real (exportado desde PowerPoint) y un **video MP4** real; el video se reproduce y permite adelantar y retroceder.
+- [ ] En Ajustes → Proyector, ponerle nombre a cada pantalla, usar «Probar aquí» y arrastrar la ventana de Aula Digital a la otra pantalla: la lista y la pantalla de alumnos se cambian solas.
 - [ ] Conectar el proyector en modo **Extender**: la pantalla de alumnos aparece a pantalla completa en el proyector y Mi pantalla conserva el foco.
 - [ ] La tecla **B** y un presentador inalámbrico funcionan.
 - [ ] Desconectar el cable HDMI en plena clase: la clase sigue; al reconectar, «Volver a proyectar».
