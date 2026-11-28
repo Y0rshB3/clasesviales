@@ -94,6 +94,7 @@ const guides = [
       'Aula Digital reproduce videos MP4 (H.264). Algunos formatos como AVI, MKV o WMV no funcionan.',
       'Conviértalos a MP4 con un programa gratuito como HandBrake (perfil «Fast 1080p30»).',
       'Los videos de YouTube y Vimeo (y los enlaces a archivos .mp4 o .webm) se agregan con «Agregar enlace» en Materiales y se ven dentro de Aula Digital, en el proyector: se controlan desde Mi pantalla como cualquier video. Necesitan Internet.',
+      'Si se equivocó de enlace, pulse el lápiz del enlace en Materiales: puede cambiar el nombre y la dirección. Las clases que lo usan toman el cambio solas.',
       'Otras páginas (por ejemplo, Facebook) se abren en el navegador. Si tiene permiso para descargar el video, es más seguro agregarlo como archivo MP4.',
     ],
   },

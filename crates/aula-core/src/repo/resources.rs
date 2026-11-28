@@ -197,12 +197,18 @@ pub fn find_by_sha(conn: &Connection, sha: &str) -> AppResult<Option<Resource>> 
     }
 }
 
-pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&str>) -> AppResult<Resource> {
+/// Dirección de un enlace, limpia y comprobada (solo http y https).
+fn clean_url(url: &str) -> AppResult<&str> {
     let url = url.trim();
     let lower = url.to_lowercase();
     if !(lower.starts_with("https://") || lower.starts_with("http://")) || url.len() > 2000 || url.contains(char::is_whitespace) {
         return Err(AppError::user("El enlace debe empezar por https:// (cópielo desde la barra del navegador)."));
     }
+    Ok(url)
+}
+
+pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&str>) -> AppResult<Resource> {
+    let url = clean_url(url)?;
     let title = clean_text(title, 200);
     let title = if title.is_empty() { url.chars().take(80).collect() } else { title };
     let id = new_id();
@@ -218,19 +224,30 @@ pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&st
 #[ts(export)]
 pub struct ResourcePatch {
     pub title: Option<String>,
+    /// Nueva dirección (solo para enlaces).
+    pub url: Option<String>,
     pub module_id: Option<String>,
     #[serde(default)]
     pub clear_module: bool,
 }
 
 pub fn update_resource(conn: &Connection, id: &str, p: &ResourcePatch) -> AppResult<Resource> {
-    get_resource(conn, id)?;
+    let current = get_resource(conn, id)?;
+    // Se comprueba antes de cambiar nada, para no dejar el cambio a medias.
+    let url = match &p.url {
+        Some(_) if current.kind != ResourceKind::Link => return Err(AppError::user("Solo se puede cambiar la dirección de un enlace.")),
+        Some(u) => Some(clean_url(u)?),
+        None => None,
+    };
     if let Some(t) = &p.title {
         let t = clean_text(t, 200);
         if t.is_empty() {
             return Err(AppError::user("El material necesita un nombre."));
         }
         conn.execute("UPDATE resources SET title = ?2 WHERE id = ?1", params![id, t])?;
+    }
+    if let Some(u) = url {
+        conn.execute("UPDATE resources SET url = ?2 WHERE id = ?1", params![id, u])?;
     }
     if let Some(m) = &p.module_id {
         conn.execute("UPDATE resources SET module_id = ?2 WHERE id = ?1", params![id, m])?;

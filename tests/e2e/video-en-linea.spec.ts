@@ -98,4 +98,38 @@ test.describe.serial('Videos en línea dentro de la aplicación', () => {
     await teacher.getByTestId('end-class').click()
     await teacher.getByTestId('confirm-end').click()
   })
+
+  test('3. Corregir un enlace: el nombre y también la dirección', async () => {
+    const wrong = await invoke(teacher, 'resources.addLink', { title: 'Enlace equivocado', url: 'https://ejemplo.org/pagina-equivocada' })
+    await goTo(teacher, '/materiales', { reload: true })
+    const card = teacher.getByTestId('resource-Enlace equivocado')
+    await card.getByRole('button', { name: 'Editar enlace' }).click()
+    await expect(teacher.getByRole('dialog', { name: 'Editar enlace' })).toBeVisible()
+    await expect(teacher.getByTestId('link-url')).toHaveValue('https://ejemplo.org/pagina-equivocada')
+    await teacher.getByTestId('link-url').fill('https://youtu.be/dQw4w9WgXcQ')
+    await expect(teacher.getByTestId('link-is-video')).toContainText('Video de YouTube')
+    await teacher.getByTestId('link-title').fill('Video corregido')
+    await teacher.waitForTimeout(300)
+    await teacher.screenshot({ path: resolve('docs/capturas/53-editar-enlace.jpg'), type: 'jpeg', quality: 82 })
+    await teacher.getByTestId('link-save').click()
+    const fixed = teacher.getByTestId('resource-Video corregido')
+    await expect(fixed).toContainText('Video de YouTube · se ve en la app')
+    const saved = ((await invoke(teacher, 'resources.list', {})) as { id: string; url: string }[]).find((r) => r.id === wrong.id)!
+    expect(saved.url).toBe('https://youtu.be/dQw4w9WgXcQ')
+
+    // Una dirección inválida se explica y no se guarda nada.
+    await fixed.getByRole('button', { name: 'Editar enlace' }).click()
+    await teacher.getByTestId('link-url').fill('www.sin-https.org')
+    await teacher.getByTestId('link-save').click()
+    await expect(teacher.getByText('El enlace debe empezar por https://').last()).toBeVisible()
+    await teacher.getByRole('button', { name: 'Cancelar' }).click()
+    await expect(fixed).toBeVisible()
+
+    // Los demás materiales solo cambian de nombre.
+    const image = teacher.locator('[data-testid^="resource-"]').filter({ hasText: 'Imagen' }).first()
+    await image.getByRole('button', { name: 'Cambiar nombre' }).click()
+    await expect(teacher.getByRole('dialog', { name: 'Cambiar nombre' })).toBeVisible()
+    await expect(teacher.getByTestId('link-url')).toHaveCount(0)
+    await teacher.getByRole('button', { name: 'Cancelar' }).click()
+  })
 })

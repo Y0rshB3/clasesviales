@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (149 pruebas)
+## 1. Núcleo en Rust (150 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -105,6 +105,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 **Videos en línea** (`online_video.rs` y pruebas de integración)
 - Reconoce YouTube en todas sus formas (`watch?v=`, `youtu.be`, `shorts`, `embed`, `live`, con `?t=90` o `1m30s`), Vimeo y archivos .mp4/.webm/.mov. El reproductor se arma con el identificador del video: YouTube sin cookies (`youtube-nocookie.com`) y Vimeo.
 - No reconoce como video: canales, identificadores inválidos, `javascript:`, `file:` ni dominios que solo contienen «youtube.com» en la ruta.
+- Un enlace se puede corregir (nombre y dirección) y la clase que lo usa toma la nueva dirección. Una dirección inválida no cambia nada, ni siquiera el nombre, y los materiales que no son enlaces no tienen dirección.
 - En clase, el enlace de YouTube se proyecta como `online_video` y empieza en `?t=90`. Se controla con los mismos comandos que un video propio (reproducir, avanzar 10 s). Un enlace que no es video sigue siendo «Abrir en el navegador».
 
 **Temas de los materiales** (`repo/resources.rs` y pruebas de integración)
@@ -130,7 +131,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (41 pruebas, 57 capturas)
+## 3. Extremo a extremo: Playwright (42 pruebas, 58 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -170,6 +171,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 33 | Asistente: artículos | «Buscar y guardar artículos» abre «Traer artículos» en Normativa con la búsqueda escrita |
 | 34 | Agregar un enlace de video | Al pegar un enlace de YouTube avisa «se verá dentro de la aplicación»; en Materiales queda «Video de YouTube · se ve en la app» |
 | 35 | Video en línea en clase | Un archivo de video servido por HTTP se reproduce en el proyector y se pausa desde Mi pantalla. YouTube se incrusta con su reproductor sin cookies; Mi pantalla no lo reproduce otra vez (miniatura «se reproduce en el proyector») y tiene Reproducir/Pausar |
+| 35 bis | Corregir un enlace | El lápiz abre «Editar enlace» con la dirección actual; se pega una de YouTube y se cambia el nombre: queda «Video de YouTube · se ve en la app». Una dirección sin https:// se explica y no se guarda. Los demás materiales solo muestran «Cambiar nombre» |
 | 36 | Poner temas | «Poner tema» en un material: se escriben con Enter o separados por comas (sin `#`), Retroceso quita el último; quedan en la tarjeta y en la lista de temas con su cantidad |
 | 37 | Reusar y filtrar | Se ofrece «Técnica 1» al escribir; «TECNICA 1» queda como «Técnica 1» (2 materiales); al tocar un tema se ven solo sus materiales |
 | 38 | Agregar con un tema elegido | Un enlace nuevo queda solo en el tema elegido («Quedó en el tema…»); tocar el tema de una tarjeta lo elige |

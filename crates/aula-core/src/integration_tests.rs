@@ -742,6 +742,45 @@ async fn video_links_play_inside_the_app() {
 }
 
 #[tokio::test]
+async fn a_link_can_be_corrected_without_rebuilding_the_class() {
+    let (dir, core, _) = setup();
+    let link = call(&core, "resources.addLink", json!({"title": "Video", "url": "https://ejemplo.org/equivocado"})).await;
+    let class = call(&core, "classes.create", json!({"title": "Enlaces", "templateId": "builtin:empty"})).await;
+    call(&core, "items.add", json!({"blockId": class["blocks"][0]["id"], "itemType": "resource", "refId": link["id"]})).await;
+
+    let r = call(
+        &core,
+        "resources.update",
+        json!({"id": link["id"], "patch": {"title": "Video de glorietas", "url": "  https://youtu.be/dQw4w9WgXcQ  "}}),
+    )
+    .await;
+    assert_eq!(r["title"], "Video de glorietas");
+    assert_eq!(r["url"], "https://youtu.be/dQw4w9WgXcQ");
+    // La clase usa el enlace corregido: ahora se proyecta como video.
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["audience"]["stage"]["type"], "online_video");
+    call(&core, "classroom.end", json!({})).await;
+
+    // Una dirección inválida no cambia nada, ni siquiera el nombre.
+    let err = dispatch(&core, "resources.update", json!({"id": link["id"], "patch": {"title": "Otro", "url": "javascript:alert(1)"}}))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("https://"), "{}", err.message);
+    let all = call(&core, "resources.list", json!({})).await;
+    assert_eq!(all[0]["title"], "Video de glorietas");
+    // Solo los enlaces tienen dirección.
+    let p = dir.path().join("Lectura.pdf");
+    std::fs::write(&p, "%PDF-1.4\n% lectura").unwrap();
+    let pdf = call(&core, "resources.import", json!({"paths": [p.to_string_lossy()]})).await;
+    let err = dispatch(&core, "resources.update", json!({"id": pdf[0]["resource"]["id"], "patch": {"url": "https://ejemplo.org"}}))
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("Solo se puede cambiar la dirección de un enlace"));
+}
+
+#[tokio::test]
 async fn materials_can_be_grouped_by_topic() {
     let (dir, core, _) = setup();
     let mut ids = vec![];
