@@ -4,4 +4,9 @@ export type ArticleDraft = { number: string, title: string, text: string,
 /**
  * Capítulo o título de la ley donde está el artículo.
  */
-category: string, };
+category: string, 
+/**
+ * Cómo se actualizó, una nota por línea («Artículo modificado por el artículo 15
+ * de la Ley 1811 de 2016»), tal como lo dice el texto oficial.
+ */
+modifications: string, };

@@ -188,6 +188,40 @@ Aula Digital separa el texto en artículos. Use la búsqueda (por ejemplo, «pea
 
 > Todo lo que se trae así queda **«Pendiente de validación»** hasta que usted lo compare con el texto oficial vigente. Transiteca y otros servicios de suscripción no se pueden copiar: use siempre la fuente oficial.
 
+### El texto vigente, como en un código de consulta
+
+Traiga el texto **vigente** (el consolidado, con sus modificaciones). En Colombia, por ejemplo, lo publican la Secretaría del Senado y Función Pública. Aula Digital ordena lo que trae:
+
+- **Cómo se actualizó cada artículo.** Arriba del texto aparece, por ejemplo, «Artículo modificado por el artículo 15 de la Ley … de 2016, publicada en el Diario Oficial … de 21 de octubre de 2016». Se toma tal como lo dice el texto oficial.
+- **Solo el texto que rige.** Las «Notas de Vigencia», la jurisprudencia y la «Legislación anterior» (el texto viejo) no se mezclan con el artículo.
+- **Numerales y parágrafos en bloques,** fáciles de leer en clase. Cada artículo se muestra plegado con **Ver todo**. El botón **Expandir** de abajo abre todos y **↑** vuelve arriba.
+- **Por capítulo**, como en el índice de la norma.
+- **Favoritos ♥:** toque el corazón de los artículos que más usa y filtre con **Solo favoritos**.
+
+![Normativa como un código de consulta](capturas/59-normativa-como-codigo.jpg)
+
+En el proyector, el artículo se ve igual, con la nota de cómo se actualizó:
+
+![Artículo en el proyector](capturas/61-alumnos-articulo-numerales.jpg)
+
+### Infracciones con su multa
+
+Si el texto trae el artículo de las multas («C. Será sancionado con multa equivalente a quince (15) salarios mínimos…» y luego «C.11. …»), al traerlo aparece también la pestaña **Infracciones**. Cada infracción queda con:
+
+- su código (C11),
+- la multa en salarios mínimos diarios (o en UVB, si el texto la indica),
+- si hay inmovilización del vehículo.
+
+En la pestaña **Infracciones** de Normativa:
+
+1. Abra **Valores para calcular las multas en pesos** y escriba los valores oficiales del año: el de la **UVB** y el del **salario mínimo diario** (salario mínimo mensual ÷ 30). Cambian cada año. Aula Digital no los trae ni los inventa.
+2. Cada infracción muestra la multa en pesos, sus unidades («52,28 UVB • 15 SMLDV») e **Inmovilización** o **No aplica inmovilización**.
+3. Con el **lápiz** puede escribir la multa en UVB, los artículos que la respaldan y una **explicación para los alumnos** (por ejemplo, la lista del equipo de carretera).
+
+La búsqueda encuentra la infracción por su código, escrito de cualquier forma: «c 11», «C.11» o «C11».
+
+![Infracciones](capturas/60-infracciones.jpg)
+
 ### Resumir en palabras simples
 
 En cada artículo, **Resumir** abre el texto oficial y un espacio para el resumen. Puede escribirlo usted o pulsar **Pedir un resumen a la IA**:

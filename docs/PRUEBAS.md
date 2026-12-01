@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (153 pruebas)
+## 1. Núcleo en Rust (159 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -116,6 +116,19 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Guardar los elegidos (con un fragmento recortado) crea la fuente y los artículos **siempre pendientes**, aunque se pida otra cosa. También se pueden agregar a una fuente existente.
 - **Resumen con Ollama simulado:** se envía el texto del artículo y queda como borrador sin tocar el texto oficial. En clase, el borrador **no** llega al proyector; el resumen revisado sí. Un resumen vacío se quita.
 
+**Normativa vigente e infracciones** (`lawtext.rs`, `repo/legal.rs`; textos inventados con el formato de los textos oficiales consolidados)
+- **Notas de cómo se actualizó:**
+  - Se reconocen entre «< >», entre paréntesis o en su propia línea.
+  - Se quedan con la fecha de publicación que traen las «Notas de Vigencia», sin el título de la ley entre comillas.
+  - No se repiten.
+  - Una oración del artículo que menciona una ley no es una nota.
+- **Lo que no rige se deja afuera:** la jurisprudencia y la «Legislación anterior» (el texto viejo, aunque repita el número del artículo y sea más largo) no se mezclan con el artículo. Un artículo derogado queda con su nota.
+- **Infracciones:**
+  - Se separan por grupo («C. … quince (15) salarios mínimos…») y código («C.11.» → C11), con la multa del grupo (en SMLDV o en UVB).
+  - Se marca la inmovilización si el texto la menciona.
+  - El texto anterior no se cuela, y los numerales «1.» de otros artículos no cuentan.
+- **Importar dos veces:** al traer de nuevo una infracción, se actualiza su texto y se conservan su explicación y sus referencias.
+
 **Videos en línea** (`online_video.rs` y pruebas de integración)
 - Reconoce YouTube en todas sus formas (`watch?v=`, `youtu.be`, `shorts`, `embed`, `live`, con `?t=90` o `1m30s`), Vimeo y archivos .mp4/.webm/.mov. El reproductor se arma con el identificador del video: YouTube sin cookies (`youtube-nocookie.com`) y Vimeo.
 - No reconoce como video: canales, identificadores inválidos, `javascript:`, `file:` ni dominios que solo contienen «youtube.com» en la ruta.
@@ -127,7 +140,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - La lista de temas cuenta los materiales de cada uno y no cuenta los que están en la papelera. Se filtra por tema y el buscador encuentra por tema sin tildes.
 - Máximo 12 temas por material; quitar todos deja el material sin temas.
 
-## 2. Interfaz: Vitest (32 pruebas)
+## 2. Interfaz: Vitest (37 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -150,10 +163,16 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - Una página sin texto se trae igual que el original.
   - El texto para la IA marca cada página y respeta el límite.
 - **Página original en el proyector**: solo la página, sin ningún texto ni las notas.
+- **Multas**:
+  - Con la UVB, si la hay; si no, con el salario mínimo diario.
+  - Sin los valores del año no se calcula nada.
+  - Se muestra «$ 633.111» y «52,28 UVB • 15 SMLDV».
+  - Los números se leen como los escribe el profesor («12.110», «52,28»).
+- **Artículos en bloques**: el texto inicial, los numerales («1.», «2)», «a)») y los parágrafos por separado.
 - **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (56 pruebas, 63 capturas)
+## 3. Extremo a extremo: Playwright (58 pruebas, 66 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -208,6 +227,8 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 47 | Mejorar con IA | La propuesta se ve en grande con su sugerencia; «Usar en lugar de la actual» cambia el texto y suma la sugerencia a las notas. En una página original, la IA usa el texto de la página y la propuesta se agrega como nueva |
 | 48 | PDF en la papelera | La página muestra un aviso y la presentación se sigue guardando; al restaurar el PDF, vuelve a verse |
 | 49 | PowerPoint real | Un .pptx se elige desde el editor, LibreOffice lo convierte y se importan sus 4 diapositivas |
+| 27b | Texto vigente | Se trae una página con el formato oficial consolidado: «2 artículos y 2 infracciones». El artículo 76 muestra «modificado por… publicada en el Diario Oficial… de 21 de octubre de 2016», sin el texto anterior. Se ve plegado (2 numerales) y con «Ver todo» los 3 numerales y el parágrafo. Va agrupado por capítulo, se marca como favorito y se filtra «Solo favoritos» |
+| 27c | Infracciones | Sin los valores del año dice «Indique los valores del año». Con valores inventados para la prueba muestra «$ 600.000» (15 SMLDV). Al escribir 52,28 UVB pasa a «$ 522.800» y «52,28 UVB • 15 SMLDV». También muestran la inmovilización, las referencias, la explicación y el favorito, y «c 11» la encuentra. En el proyector, el artículo muestra la nota y los 3 numerales en bloques |
 | 50 | Cada pantalla dice qué es | En Ajustes, «Aquí está Mi pantalla» en el portátil (sin «Probar aquí») y «Aquí se proyectará» en el proyector |
 | 51 | Ponerles nombre | «Proyector del aula» (con espacios de más, se limpia) y «Mi portátil» desde las sugerencias |
 | 52 | Probar aquí | La pantalla de alumnos dice «Pantalla de alumnos · Proyector del aula» y la fila cambia a «Aquí se ve la pantalla de alumnos» |
@@ -259,6 +280,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Agregar un enlace de YouTube y reproducirlo en el proyector durante una clase (con Internet): Reproducir, Pausar, ±10 s y volumen desde Mi pantalla.
 - [ ] En el editor de diapositivas, importar un PowerPoint real del profesor de las tres formas (igual que el original, como texto y con la IA) y proyectarlo.
 - [ ] Poner temas a varios materiales reales y encontrarlos por tema, en Materiales y al armar una clase.
+- [ ] Traer el texto vigente de la ley de tránsito desde la página oficial (por ejemplo, la Secretaría del Senado o Función Pública): revisar que las notas «modificado por…» y las infracciones con su multa salgan bien. Después, escribir los valores oficiales del año (UVB y salario mínimo diario).
 - [ ] Traer artículos desde la página o el PDF oficial de la ley de tránsito vigente y revisar que se separen bien.
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.

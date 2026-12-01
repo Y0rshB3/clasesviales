@@ -80,6 +80,16 @@ const guides = [
     ],
   },
   {
+    id: 'normativa',
+    title: 'Normativa: artículos vigentes e infracciones',
+    steps: [
+      'Traiga el texto vigente (consolidado) desde la página o el PDF oficial con «Traer artículos». Transiteca y otros servicios de suscripción no se copian.',
+      'Cada artículo muestra cómo se actualizó («modificado por…», con la ley y la fecha), sus numerales en bloques y sus parágrafos. Las notas de vigencia y el texto anterior no se mezclan.',
+      'Toque el corazón para guardar favoritos y use «Solo favoritos». «Expandir» abre todos los artículos.',
+      'En Infracciones escriba los valores oficiales del año (UVB y salario mínimo diario): las multas se calculan en pesos. Aula Digital no inventa esos valores.',
+    ],
+  },
+  {
     id: 'ia',
     title: 'Asistente IA gratis',
     steps: [

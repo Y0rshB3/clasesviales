@@ -221,3 +221,20 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - **Ventanas (`Modal`):** `closable` no tenía valor por defecto, y Vue toma un booleano ausente como `false`. Por eso ninguna ventana mostraba la X ni se cerraba con Esc. Ahora `closable` es verdadero por defecto, y Esc cierra solo la ventana de encima. Un clic afuera no cierra, para no perder lo escrito.
 - **Consecuencias:** el identificador de una pantalla depende de su nombre en Windows y de su posición. Si se reordenan las pantallas en Windows, hay que volver a ponerles nombre.
 
+## ADR-22 — Normativa vigente como un código de consulta, sin copiar servicios de suscripción
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor quiere consultar y proyectar la norma como lo hace en Transiteca. Eso incluye ver cómo se actualizó cada artículo («modificado por la Ley … de 2016»), los numerales en bloques, los favoritos y las infracciones con su multa. El documento original prohíbe copiar Transiteca e inventar legislación.
+- **Decisión:**
+  - **La fuente es el texto vigente consolidado que publica la fuente oficial,** que ya trae las notas de modificación. Lo trae el profesor por su dirección, su PDF o pegándolo (ADR-18).
+  - **Notas de modificación:** `lawtext` las reconoce cuando citan una norma con su número y su inicio parece de nota («Artículo…», «Numeral…», «Modificado…»). Pueden venir entre «< >», entre paréntesis o en su propia línea.
+    - Las «Notas de Vigencia» aportan la fecha de publicación.
+    - Se omiten la jurisprudencia, las concordancias y la «Legislación anterior». Un encabezado con el número de un artículo ya visto es el texto viejo.
+  - **Migración v5:**
+    - `legal_articles.modifications` (una nota por línea) y `favorite`.
+    - Tabla `infractions` con código, texto, `smldv`, `uvb`, inmovilización, referencias, explicación del profesor, notas, favorito y validación.
+    - Al traer de nuevo una infracción, se conservan su explicación y sus referencias.
+  - **Multa en pesos:** `smldv` o `uvb`, multiplicado por los valores del año que escribe el profesor (`Settings.fineUvbValue`, `fineSmldvValue`, `fineValuesYear`). Si hay UVB, manda la UVB. Sin esos valores no se muestra ningún monto: la app no trae ni inventa valores que cambian cada año.
+  - **Cómo se dibuja:** `shared/lawFormat.ts` separa el texto inicial, los numerales y los parágrafos. `ArticleBody.vue` los muestra igual en Normativa y en el proyector (`AudienceStage::Article.modifications`).
+- **Consecuencias:** la calidad depende de que el texto oficial marque bien sus notas. Lo traído queda «Pendiente de validación» y se puede corregir a mano (campo «Cómo se actualizó»). Las infracciones todavía no se agregan a una clase como parte proyectable.
+

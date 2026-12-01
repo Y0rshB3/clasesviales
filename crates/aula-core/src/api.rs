@@ -487,6 +487,63 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let (source_id, count) = legal::import_articles(&mut core.db(), &x.target, &x.articles)?;
             ok(json!({ "sourceId": source_id, "count": count }))
         }
+        "legal.setFavorite" => {
+            #[derive(Deserialize)]
+            struct A {
+                entity: String,
+                id: String,
+                favorite: bool,
+            }
+            let x: A = args(a)?;
+            ok(legal::set_favorite(&core.db(), &x.entity, &x.id, x.favorite)?)
+        }
+        "legal.parseInfractions" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+            }
+            let x: A = args(a)?;
+            ok(crate::lawtext::split_infractions(&x.text))
+        }
+        "legal.importInfractions" => {
+            #[derive(Deserialize)]
+            struct A {
+                target: legal::ImportTarget,
+                infractions: Vec<crate::lawtext::InfractionDraft>,
+            }
+            let x: A = args(a)?;
+            let (source_id, count) = legal::import_infractions(&mut core.db(), &x.target, &x.infractions)?;
+            ok(json!({ "sourceId": source_id, "count": count }))
+        }
+        "legal.infractions" => {
+            let f: legal::InfractionFilter = args(a)?;
+            ok(legal::list_infractions(&core.db(), &f)?)
+        }
+        "legal.createInfraction" => {
+            #[derive(Deserialize)]
+            struct A {
+                input: legal::InfractionInput,
+            }
+            let x: A = args(a)?;
+            ok(legal::create_infraction(&core.db(), &x.input)?)
+        }
+        "legal.updateInfraction" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                input: legal::InfractionInput,
+            }
+            let x: A = args(a)?;
+            ok(legal::update_infraction(&core.db(), &x.id, &x.input)?)
+        }
+        "legal.deleteInfraction" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+            }
+            let x: A = args(a)?;
+            ok(legal::delete_infraction(&core.db(), &x.id)?)
+        }
         "legal.setSummary" => {
             #[derive(Deserialize)]
             struct A {

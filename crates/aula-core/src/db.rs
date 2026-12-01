@@ -226,6 +226,32 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_resource_tags_key ON resource_tags(tag_key);
     "#,
+    // v5 — normativa como se consulta en clase: cómo se actualizó cada artículo
+    // («Artículo modificado por el artículo 15 de la Ley … de 2016»), favoritos e
+    // infracciones con su multa (en salarios mínimos diarios o UVB).
+    r#"
+    ALTER TABLE legal_articles ADD COLUMN modifications TEXT NOT NULL DEFAULT '';
+    ALTER TABLE legal_articles ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE infractions (
+        id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL REFERENCES legal_sources(id),
+        code TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL DEFAULT '',
+        smldv REAL,
+        uvb REAL,
+        immobilization INTEGER NOT NULL DEFAULT 0,
+        legal_refs TEXT NOT NULL DEFAULT '',
+        explanation TEXT NOT NULL DEFAULT '',
+        modifications TEXT NOT NULL DEFAULT '',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        validation_status TEXT NOT NULL DEFAULT 'pending' CHECK (validation_status IN ('pending','validated')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+    );
+    CREATE INDEX idx_infractions_source ON infractions(source_id);
+    "#,
 ];
 
 pub fn schema_version() -> i32 {

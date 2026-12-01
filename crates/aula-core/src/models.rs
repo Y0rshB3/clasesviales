@@ -448,6 +448,7 @@ pub struct LegalSource {
     pub notes: String,
     pub validation_status: ValidationStatus,
     pub article_count: i32,
+    pub infraction_count: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -467,6 +468,35 @@ pub struct LegalArticle {
     /// Resumen en palabras simples (el texto oficial no se modifica).
     pub summary: String,
     pub summary_status: SummaryStatus,
+    /// Cómo se actualizó, una nota por línea («Artículo modificado por el artículo 15 de la Ley … de 2016»).
+    pub modifications: String,
+    pub favorite: bool,
+}
+
+/// Una infracción de tránsito con su multa (por ejemplo, «C11»).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Infraction {
+    pub id: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub code: String,
+    /// Descripción corta (primera oración del texto oficial).
+    pub title: String,
+    pub text: String,
+    /// Multa en salarios mínimos legales diarios vigentes.
+    pub smldv: Option<f64>,
+    /// Multa en unidades de valor básico.
+    pub uvb: Option<f64>,
+    pub immobilization: bool,
+    /// Artículos de la ley que la respaldan («Ley 769/2002: Arts. 30-55-131»).
+    pub legal_refs: String,
+    /// Explicación del profesor para los alumnos.
+    pub explanation: String,
+    pub modifications: String,
+    pub favorite: bool,
+    pub validation_status: ValidationStatus,
 }
 
 // ---------- Clases dictadas y resultados ----------
@@ -567,6 +597,10 @@ pub struct Settings {
     pub preferred_monitor: Option<String>,
     /// Apodos de las pantallas, por identificador («Proyector del aula»).
     pub monitor_names: std::collections::BTreeMap<String, String>,
+    /// Valores del año para calcular las multas en pesos (0 = sin indicar).
+    pub fine_uvb_value: f64,
+    pub fine_smldv_value: f64,
+    pub fine_values_year: String,
     pub live_port: u16,
     /// Nombre del WiFi que se muestra a los alumnos (opcional).
     pub live_wifi_name: String,
@@ -592,6 +626,9 @@ impl Default for Settings {
             theme: "light".into(),
             preferred_monitor: None,
             monitor_names: Default::default(),
+            fine_uvb_value: 0.0,
+            fine_smldv_value: 0.0,
+            fine_values_year: String::new(),
             live_port: 47800,
             live_wifi_name: String::new(),
             live_ip_override: None,

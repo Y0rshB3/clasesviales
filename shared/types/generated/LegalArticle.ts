@@ -10,4 +10,8 @@ validationStatus: ValidationStatus, questionCount: number,
 /**
  * Resumen en palabras simples (el texto oficial no se modifica).
  */
-summary: string, summaryStatus: SummaryStatus, };
+summary: string, summaryStatus: SummaryStatus, 
+/**
+ * Cómo se actualizó, una nota por línea («Artículo modificado por el artículo 15 de la Ley … de 2016»).
+ */
+modifications: string, favorite: boolean, };

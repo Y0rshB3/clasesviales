@@ -10,6 +10,7 @@ import PdfCanvas from './PdfCanvas.vue'
 import VideoPlayer from './VideoPlayer.vue'
 import OnlineVideoPlayer from './OnlineVideoPlayer.vue'
 import SlideView from './SlideView.vue'
+import ArticleBody from './ArticleBody.vue'
 
 const props = defineProps<{
   view: AudienceView
@@ -45,6 +46,14 @@ function percent(i: number): number {
   const total = s.counts.reduce((a, b) => a + b, 0)
   return total === 0 ? 0 : Math.round((s.counts[i] * 100) / total)
 }
+
+/** Artículos largos (muchos numerales) con letra más chica, para que quepan. */
+const articleSize = computed(() => {
+  const st = props.view.stage
+  if (st.type !== 'article') return undefined
+  const n = st.text.length + st.modifications.join(' ').length
+  return n > 1400 ? '2cqh' : n > 900 ? '2.4cqh' : n > 500 ? '2.9cqh' : undefined
+})
 </script>
 
 <template>
@@ -130,9 +139,9 @@ function percent(i: number): number {
       <template v-if="stage.summary">
         <p class="article-summary-label">En palabras simples</p>
         <div class="article-summary">{{ stage.summary }}</div>
-        <div class="article-text article-text--official">{{ stage.text }}</div>
+        <div class="article-text article-text--official"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
       </template>
-      <div v-else class="article-text">{{ stage.text }}</div>
+      <div v-else class="article-text" :style="{ fontSize: articleSize }"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
       <p v-if="stage.pendingValidation" class="article-note">Texto pendiente de validación con la fuente oficial.</p>
     </article>
 

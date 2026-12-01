@@ -100,6 +100,15 @@ export const api = {
     importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) =>
       call<{ sourceId: string; count: number }>('legal.importArticles', { target, articles }),
     setSummary: (id: string, summary: string, status: T.SummaryStatus) => call<T.LegalArticle>('legal.setSummary', { id, summary, status }),
+    setFavorite: (entity: 'article' | 'infraction', id: string, favorite: boolean) => call<null>('legal.setFavorite', { entity, id, favorite }),
+    /** Separa las infracciones del texto oficial (no guarda nada). */
+    parseInfractions: (text: string) => call<T.InfractionDraft[]>('legal.parseInfractions', { text }),
+    importInfractions: (target: T.ImportTarget, infractions: T.InfractionDraft[]) =>
+      call<{ sourceId: string; count: number }>('legal.importInfractions', { target, infractions }),
+    infractions: (f: Partial<T.InfractionFilter> = {}) => call<T.Infraction[]>('legal.infractions', f),
+    createInfraction: (input: T.InfractionInput) => call<T.Infraction>('legal.createInfraction', { input }),
+    updateInfraction: (id: string, input: T.InfractionInput) => call<T.Infraction>('legal.updateInfraction', { id, input }),
+    removeInfraction: (id: string) => call<null>('legal.deleteInfraction', { id }),
   },
 
   sessions: {

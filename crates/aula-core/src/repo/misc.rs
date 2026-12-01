@@ -54,6 +54,9 @@ pub fn update_settings(conn: &Connection, patch: &serde_json::Value) -> AppResul
     if !["light", "dark", "system"].contains(&s.theme.as_str()) {
         return Err(AppError::user("Tema no válido."));
     }
+    if !(0.0..=100_000_000.0).contains(&s.fine_uvb_value) || !(0.0..=100_000_000.0).contains(&s.fine_smldv_value) {
+        return Err(AppError::user("Los valores para calcular las multas deben ser números positivos."));
+    }
     if s.live_port < 1024 {
         return Err(AppError::user("El puerto debe ser un número entre 1024 y 65535."));
     }
@@ -83,6 +86,7 @@ const TRASH_TABLES: &[(&str, &str)] = &[
     ("questions", "text"),
     ("legal_sources", "name"),
     ("legal_articles", "coalesce(nullif(number, ''), title)"),
+    ("infractions", "code || ' · ' || title"),
 ];
 
 fn table_for(entity: &str) -> AppResult<&'static str> {
@@ -134,6 +138,7 @@ pub fn restore(conn: &Connection, entity: &str, id: &str) -> AppResult<()> {
                 "UPDATE legal_articles SET deleted_at = NULL WHERE source_id = ?1 AND deleted_at = ?2",
                 params![id, ts],
             )?;
+            conn.execute("UPDATE infractions SET deleted_at = NULL WHERE source_id = ?1 AND deleted_at = ?2", params![id, ts])?;
         }
         "classes" => {
             // Si su módulo está en la papelera, la clase queda sin módulo.
@@ -170,6 +175,10 @@ pub fn purge(conn: &mut Connection, older_than_ms: i64) -> AppResult<Vec<String>
     tx.execute(&format!("DELETE FROM questions WHERE {cond}"), [limit])?;
     tx.execute(
         &format!("DELETE FROM legal_articles WHERE {cond} OR source_id IN (SELECT id FROM legal_sources WHERE {cond})"),
+        [limit],
+    )?;
+    tx.execute(
+        &format!("DELETE FROM infractions WHERE {cond} OR source_id IN (SELECT id FROM legal_sources WHERE {cond})"),
         [limit],
     )?;
     tx.execute(&format!("DELETE FROM legal_sources WHERE {cond}"), [limit])?;
