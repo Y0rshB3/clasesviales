@@ -12,7 +12,8 @@ use crate::util::{clean_text, new_id, now_ms};
 pub fn list_sources(conn: &Connection) -> AppResult<Vec<LegalSource>> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.name, s.issuer, s.url, s.consulted_at, s.notes, s.validation_status,
-                (SELECT count(*) FROM legal_articles a WHERE a.source_id = s.id AND a.deleted_at IS NULL)
+                (SELECT count(*) FROM legal_articles a WHERE a.source_id = s.id AND a.deleted_at IS NULL),
+                (SELECT count(*) FROM infractions i WHERE i.source_id = s.id AND i.deleted_at IS NULL)
          FROM legal_sources s WHERE s.deleted_at IS NULL ORDER BY s.name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -25,6 +26,7 @@ pub fn list_sources(conn: &Connection) -> AppResult<Vec<LegalSource>> {
             notes: r.get(5)?,
             validation_status: ValidationStatus::parse(&r.get::<_, String>(6)?),
             article_count: r.get(7)?,
+            infraction_count: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -120,6 +122,7 @@ pub fn delete_source(conn: &Connection, id: &str) -> AppResult<()> {
         "UPDATE legal_articles SET deleted_at = ?2 WHERE source_id = ?1 AND deleted_at IS NULL",
         params![id, now],
     )?;
+    conn.execute("UPDATE infractions SET deleted_at = ?2 WHERE source_id = ?1 AND deleted_at IS NULL", params![id, now])?;
     Ok(())
 }
 
@@ -128,7 +131,7 @@ const ARTICLE_SELECT: &str = "
            CASE WHEN a.validation_status = 'validated' AND s.validation_status = 'validated' THEN 'validated' ELSE 'pending' END,
            (SELECT count(*) FROM question_articles qa JOIN questions q ON q.id = qa.question_id
              WHERE qa.article_id = a.id AND q.deleted_at IS NULL),
-           a.summary, a.summary_status
+           a.summary, a.summary_status, a.modifications, a.favorite
     FROM legal_articles a JOIN legal_sources s ON s.id = a.source_id
     WHERE a.deleted_at IS NULL AND s.deleted_at IS NULL";
 
@@ -145,7 +148,34 @@ fn article_row(r: &rusqlite::Row) -> rusqlite::Result<LegalArticle> {
         question_count: r.get(8)?,
         summary: r.get(9)?,
         summary_status: SummaryStatus::parse(&r.get::<_, String>(10)?),
+        modifications: r.get(11)?,
+        favorite: r.get::<_, i64>(12)? != 0,
     })
+}
+
+/// Notas de modificación: una por línea, sin repetir ni vacías.
+fn clean_notes(s: &str) -> String {
+    let mut out: Vec<String> = vec![];
+    for l in s.lines().map(|l| clean_text(l, 600)).filter(|l| !l.is_empty()) {
+        if !out.contains(&l) && out.len() < 30 {
+            out.push(l);
+        }
+    }
+    out.join("\n")
+}
+
+/// Marca o desmarca un artículo o una infracción como favorito.
+pub fn set_favorite(conn: &Connection, entity: &str, id: &str, favorite: bool) -> AppResult<()> {
+    let table = match entity {
+        "article" => "legal_articles",
+        "infraction" => "infractions",
+        _ => return Err(AppError::user("Tipo de elemento no válido.")),
+    };
+    let n = conn.execute(&format!("UPDATE {table} SET favorite = ?2 WHERE id = ?1 AND deleted_at IS NULL"), params![id, favorite as i64])?;
+    if n == 0 {
+        return Err(AppError::NotFound("el elemento"));
+    }
+    Ok(())
 }
 
 /// Guarda el resumen de un artículo. Un resumen vacío lo quita.
@@ -195,6 +225,7 @@ pub fn import_articles(conn: &mut Connection, target: &ImportTarget, drafts: &[c
             title: d.title.clone(),
             text: d.text.clone(),
             category: d.category.clone(),
+            modifications: d.modifications.clone(),
             validation_status: Some(ValidationStatus::Pending),
         };
         create_article(&tx, &input).map_err(|e| match e {
@@ -219,6 +250,9 @@ pub fn get_article(conn: &Connection, id: &str) -> AppResult<LegalArticle> {
 pub struct ArticleFilter {
     pub source_id: Option<String>,
     pub search: Option<String>,
+    /// Solo los favoritos.
+    #[serde(default)]
+    pub favorites: bool,
 }
 
 pub fn list_articles(conn: &Connection, f: &ArticleFilter) -> AppResult<Vec<LegalArticle>> {
@@ -232,8 +266,12 @@ pub fn list_articles(conn: &Connection, f: &ArticleFilter) -> AppResult<Vec<Lega
         args.push(Box::new(super::classes::like_pattern(s)));
         let n = args.len();
         sql.push_str(&format!(
-            " AND (a.number LIKE ?{n} ESCAPE '\\' OR a.title LIKE ?{n} ESCAPE '\\' OR a.text LIKE ?{n} ESCAPE '\\' OR a.category LIKE ?{n} ESCAPE '\\')"
+            " AND (a.number LIKE ?{n} ESCAPE '\\' OR a.title LIKE ?{n} ESCAPE '\\' OR a.text LIKE ?{n} ESCAPE '\\' OR a.category LIKE ?{n} ESCAPE '\\'
+                   OR a.modifications LIKE ?{n} ESCAPE '\\')"
         ));
+    }
+    if f.favorites {
+        sql.push_str(" AND a.favorite = 1");
     }
     sql.push_str(" ORDER BY s.name COLLATE NOCASE, CAST(a.number AS INTEGER), a.number");
     let mut stmt = conn.prepare(&sql)?;
@@ -254,6 +292,9 @@ pub struct ArticleInput {
     pub text: String,
     #[serde(default)]
     pub category: String,
+    /// Cómo se actualizó, una nota por línea.
+    #[serde(default)]
+    pub modifications: String,
     pub validation_status: Option<ValidationStatus>,
 }
 
@@ -273,8 +314,8 @@ pub fn create_article(conn: &Connection, a: &ArticleInput) -> AppResult<LegalArt
     let id = new_id();
     let now = now_ms();
     conn.execute(
-        "INSERT INTO legal_articles (id, source_id, number, title, text, category, validation_status, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        "INSERT INTO legal_articles (id, source_id, number, title, text, category, validation_status, created_at, updated_at, modifications)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
         params![
             id,
             a.source_id,
@@ -283,7 +324,8 @@ pub fn create_article(conn: &Connection, a: &ArticleInput) -> AppResult<LegalArt
             clean_text(&a.text, 20_000),
             clean_text(&a.category, 80),
             a.validation_status.unwrap_or(ValidationStatus::Pending).as_str(),
-            now
+            now,
+            clean_notes(&a.modifications)
         ],
     )?;
     get_article(conn, &id)
@@ -294,7 +336,7 @@ pub fn update_article(conn: &Connection, id: &str, a: &ArticleInput) -> AppResul
     get_article(conn, id)?;
     conn.execute(
         "UPDATE legal_articles SET source_id = ?2, number = ?3, title = ?4, text = ?5, category = ?6,
-                validation_status = ?7, updated_at = ?8 WHERE id = ?1",
+                validation_status = ?7, updated_at = ?8, modifications = ?9 WHERE id = ?1",
         params![
             id,
             a.source_id,
@@ -303,7 +345,8 @@ pub fn update_article(conn: &Connection, id: &str, a: &ArticleInput) -> AppResul
             clean_text(&a.text, 20_000),
             clean_text(&a.category, 80),
             a.validation_status.unwrap_or(ValidationStatus::Pending).as_str(),
-            now_ms()
+            now_ms(),
+            clean_notes(&a.modifications)
         ],
     )?;
     get_article(conn, id)
@@ -318,6 +361,221 @@ pub fn delete_article(conn: &Connection, id: &str) -> AppResult<()> {
         return Err(AppError::NotFound("el artículo"));
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Infracciones
+// ---------------------------------------------------------------------------
+
+const INFRACTION_SELECT: &str = "
+    SELECT i.id, i.source_id, s.name, i.code, i.title, i.text, i.smldv, i.uvb, i.immobilization, i.legal_refs,
+           i.explanation, i.modifications, i.favorite,
+           CASE WHEN i.validation_status = 'validated' AND s.validation_status = 'validated' THEN 'validated' ELSE 'pending' END
+    FROM infractions i JOIN legal_sources s ON s.id = i.source_id
+    WHERE i.deleted_at IS NULL AND s.deleted_at IS NULL";
+
+fn infraction_row(r: &rusqlite::Row) -> rusqlite::Result<Infraction> {
+    Ok(Infraction {
+        id: r.get(0)?,
+        source_id: r.get(1)?,
+        source_name: r.get(2)?,
+        code: r.get(3)?,
+        title: r.get(4)?,
+        text: r.get(5)?,
+        smldv: r.get(6)?,
+        uvb: r.get(7)?,
+        immobilization: r.get::<_, i64>(8)? != 0,
+        legal_refs: r.get(9)?,
+        explanation: r.get(10)?,
+        modifications: r.get(11)?,
+        favorite: r.get::<_, i64>(12)? != 0,
+        validation_status: ValidationStatus::parse(&r.get::<_, String>(13)?),
+    })
+}
+
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InfractionFilter {
+    pub source_id: Option<String>,
+    pub search: Option<String>,
+    #[serde(default)]
+    pub favorites: bool,
+}
+
+pub fn list_infractions(conn: &Connection, f: &InfractionFilter) -> AppResult<Vec<Infraction>> {
+    let mut sql = INFRACTION_SELECT.to_string();
+    let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![];
+    if let Some(s) = &f.source_id {
+        args.push(Box::new(s.clone()));
+        sql.push_str(&format!(" AND i.source_id = ?{}", args.len()));
+    }
+    if let Some(s) = f.search.as_ref().filter(|s| !s.trim().is_empty()) {
+        // «C11», «c 11» y «C.11» encuentran la misma infracción.
+        let compact: String = s.chars().filter(|c| c.is_alphanumeric()).collect();
+        args.push(Box::new(super::classes::like_pattern(s)));
+        let n = args.len();
+        args.push(Box::new(compact.to_uppercase()));
+        let m = args.len();
+        sql.push_str(&format!(
+            " AND (i.code = ?{m} OR i.title LIKE ?{n} ESCAPE '\\' OR i.text LIKE ?{n} ESCAPE '\\' OR i.explanation LIKE ?{n} ESCAPE '\\'
+                   OR i.legal_refs LIKE ?{n} ESCAPE '\\')"
+        ));
+    }
+    if f.favorites {
+        sql.push_str(" AND i.favorite = 1");
+    }
+    sql.push_str(" ORDER BY s.name COLLATE NOCASE, substr(i.code, 1, 1), CAST(substr(i.code, 2) AS INTEGER), i.code");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), infraction_row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn get_infraction(conn: &Connection, id: &str) -> AppResult<Infraction> {
+    conn.query_row(&format!("{INFRACTION_SELECT} AND i.id = ?1"), [id], infraction_row)
+        .optional()?
+        .ok_or(AppError::NotFound("la infracción"))
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InfractionInput {
+    pub source_id: String,
+    pub code: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    pub smldv: Option<f64>,
+    pub uvb: Option<f64>,
+    #[serde(default)]
+    pub immobilization: bool,
+    #[serde(default)]
+    pub legal_refs: String,
+    #[serde(default)]
+    pub explanation: String,
+    #[serde(default)]
+    pub modifications: String,
+    pub validation_status: Option<ValidationStatus>,
+}
+
+/// «c.11», «C 11» → «C11».
+fn clean_code(code: &str) -> String {
+    code.chars().filter(|c| c.is_alphanumeric()).take(12).collect::<String>().to_uppercase()
+}
+
+fn check_infraction(conn: &Connection, i: &InfractionInput) -> AppResult<()> {
+    get_source(conn, &i.source_id)?;
+    if clean_code(&i.code).is_empty() {
+        return Err(AppError::user("Indique el código de la infracción (por ejemplo, C11)."));
+    }
+    if i.title.trim().is_empty() && i.text.trim().is_empty() {
+        return Err(AppError::user("Pegue el texto de la infracción, copiado de la fuente oficial."));
+    }
+    for v in [i.smldv, i.uvb].into_iter().flatten() {
+        if !(0.0..=100_000.0).contains(&v) {
+            return Err(AppError::user("La multa debe ser un número positivo."));
+        }
+    }
+    Ok(())
+}
+
+fn infraction_params(i: &InfractionInput) -> (String, String, String, String, String, String, String) {
+    let text = clean_text(&i.text, 20_000);
+    let title = clean_text(&i.title, 400);
+    let title = if title.is_empty() { text.lines().next().unwrap_or("").chars().take(300).collect() } else { title };
+    (
+        clean_code(&i.code),
+        title,
+        text,
+        clean_text(&i.legal_refs, 300),
+        clean_text(&i.explanation, 8000),
+        clean_notes(&i.modifications),
+        i.validation_status.unwrap_or(ValidationStatus::Pending).as_str().to_string(),
+    )
+}
+
+pub fn create_infraction(conn: &Connection, i: &InfractionInput) -> AppResult<Infraction> {
+    check_infraction(conn, i)?;
+    let (code, title, text, refs, explanation, mods, status) = infraction_params(i);
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO infractions (id, source_id, code, title, text, smldv, uvb, immobilization, legal_refs, explanation,
+                                  modifications, validation_status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+        params![id, i.source_id, code, title, text, i.smldv, i.uvb, i.immobilization as i64, refs, explanation, mods, status, now_ms()],
+    )?;
+    get_infraction(conn, &id)
+}
+
+pub fn update_infraction(conn: &Connection, id: &str, i: &InfractionInput) -> AppResult<Infraction> {
+    check_infraction(conn, i)?;
+    get_infraction(conn, id)?;
+    let (code, title, text, refs, explanation, mods, status) = infraction_params(i);
+    conn.execute(
+        "UPDATE infractions SET source_id = ?2, code = ?3, title = ?4, text = ?5, smldv = ?6, uvb = ?7, immobilization = ?8,
+                legal_refs = ?9, explanation = ?10, modifications = ?11, validation_status = ?12, updated_at = ?13 WHERE id = ?1",
+        params![id, i.source_id, code, title, text, i.smldv, i.uvb, i.immobilization as i64, refs, explanation, mods, status, now_ms()],
+    )?;
+    get_infraction(conn, id)
+}
+
+pub fn delete_infraction(conn: &Connection, id: &str) -> AppResult<()> {
+    let n = conn.execute("UPDATE infractions SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL", params![id, now_ms()])?;
+    if n == 0 {
+        return Err(AppError::NotFound("la infracción"));
+    }
+    Ok(())
+}
+
+/// Guarda las infracciones que el profesor eligió. Si el código ya existe en esa
+/// fuente, se actualiza su texto y su multa (se conservan su explicación y favorito).
+/// Todas quedan «Pendiente de validación».
+pub fn import_infractions(conn: &mut Connection, target: &ImportTarget, drafts: &[crate::lawtext::InfractionDraft]) -> AppResult<(String, usize)> {
+    if drafts.is_empty() {
+        return Err(AppError::user("Marque al menos una infracción."));
+    }
+    let tx = conn.transaction()?;
+    let source_id = match (&target.source_id, &target.new_source) {
+        (Some(id), _) => get_source(&tx, id)?.id,
+        (None, Some(s)) => {
+            let mut s = s.clone();
+            s.validation_status = Some(ValidationStatus::Pending);
+            create_source(&tx, &s)?.id
+        }
+        (None, None) => return Err(AppError::user("Elija la fuente o escriba el nombre de la norma.")),
+    };
+    let mut n = 0;
+    for d in drafts.iter().take(crate::lawtext::MAX_DRAFTS) {
+        let existing: Option<(String, String, String)> = tx
+            .query_row(
+                "SELECT id, explanation, legal_refs FROM infractions WHERE source_id = ?1 AND code = ?2 AND deleted_at IS NULL",
+                params![source_id, clean_code(&d.code)],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let input = InfractionInput {
+            source_id: source_id.clone(),
+            code: d.code.clone(),
+            title: d.title.clone(),
+            text: d.text.clone(),
+            smldv: d.smldv,
+            uvb: d.uvb,
+            immobilization: d.immobilization,
+            legal_refs: existing.as_ref().map(|e| e.2.clone()).unwrap_or_default(),
+            explanation: existing.as_ref().map(|e| e.1.clone()).unwrap_or_default(),
+            modifications: d.modifications.clone(),
+            validation_status: Some(ValidationStatus::Pending),
+        };
+        match existing {
+            Some((id, _, _)) => update_infraction(&tx, &id, &input)?,
+            None => create_infraction(&tx, &input)?,
+        };
+        n += 1;
+    }
+    tx.commit()?;
+    Ok((source_id, n))
 }
 
 #[cfg(test)]
@@ -347,6 +605,7 @@ mod tests {
                 title: "Prueba".into(),
                 text: "Texto de prueba".into(),
                 category: String::new(),
+                modifications: String::new(),
                 validation_status: Some(ValidationStatus::Validated),
             },
         )

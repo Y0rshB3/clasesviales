@@ -189,3 +189,79 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - `resources.list` acepta `tag` y su búsqueda también encuentra por tema. `resources.tags` devuelve cada tema con la cantidad de materiales, sin contar los de la papelera.
   - Con un tema elegido en Materiales, lo que se agrega queda en ese tema.
 - **Consecuencias:** no hay que crear ni administrar los temas aparte: existen mientras algún material los use. Renombrar un tema en todos los materiales a la vez queda para más adelante.
+
+## ADR-20 — Importar un PowerPoint o PDF al editor de diapositivas, y la IA sobre esas diapositivas
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor ya tiene sus clases en PowerPoint. Quiere traerlas al editor de diapositivas, mezclarlas con diapositivas propias y que la IA lo ayude a mejorarlas. Sus diapositivas tienen imágenes (señales) que no deben perderse. La IA no debe agregar datos ni normas.
+- **Decisión:**
+  - **Diseño «Página original»** (`SlideLayout::Page`, con `pdfId` y `pdfPage`):
+    - Muestra una página del PDF (o del PowerPoint convertido) con el mismo visor que la proyección de un PDF.
+    - Al proyector solo llegan esos dos datos; nunca el texto ni las notas.
+    - Si el PDF o una imagen va a la papelera, la diapositiva conserva la referencia, muestra un aviso y la presentación se sigue guardando. Antes, una imagen borrada impedía guardar.
+  - **Importar** (`ImportSlidesDialog`), de tres formas:
+    1. Igual que el original: sin leer texto, funciona sin IA ni Internet.
+    2. Como texto editable (`src/lib/pageSlides.ts`, sin IA): el texto se lee con pdf.js en la interfaz. Se mira todo el documento para quitar encabezados, pies y números de página repetidos. Las páginas sin texto se traen como página original.
+    3. Que la IA las ordene: la acción `slides` recibe el texto por página. El pedido dice «Usa SOLO la información del material del profesor» y no agregar datos, cifras, multas ni normas.
+  - **Mejorar con IA** (acción `improve_slide`): devuelve una sola diapositiva, con el mismo contenido y la ortografía corregida. El profesor ve la propuesta y elige: reemplazar la actual (sus notas se conservan), agregarla como nueva o descartarla.
+  - **Consentimiento:** con la IA en línea (Gemini) se pide antes de enviar. Al importar, con una casilla que nombra las páginas. Al mejorar una diapositiva, con una ventana de confirmación. La IA local no lo pide. `useAi` reúne la comprobación (y elige el modelo si falta), el consentimiento y la cancelación.
+  - Pasar de una presentación o clase a otra con la misma pantalla (por ejemplo, al duplicar) la vuelve a cargar: el `RouterView` usa como clave el identificador de la ruta. Antes, el editor seguía mostrando la anterior.
+- **Consecuencias:** las diapositivas importadas tal cual dependen del PDF de Materiales, que se respalda con la copia de seguridad como cualquier material. Lo que hace la IA siempre es un borrador que el profesor revisa.
+
+## ADR-21 — Pantallas al día, con nombre, y ventanas que se cierran
+
+- **Estado:** Aceptada
+- **Contexto:** al arrastrar la ventana de Aula Digital a otra pantalla, Ajustes seguía mostrando la pantalla anterior como «Mi pantalla» hasta cambiar de menú. Las pantallas solo se distinguían por «Pantalla 1 · 1920×1080».
+- **Decisión:**
+  - **Vigilancia de pantallas:** Tauri revisa cada segundo qué pantallas hay y en cuál está Mi pantalla (antes, cada 2 s y solo si se conectaba o desconectaba una).
+  - **Lista en vivo:** el núcleo guarda la última lista y la envía en `PrivateView.monitors`. Todas las pantallas de la interfaz (`useMonitors`) la ven al momento.
+  - **Si Mi pantalla cae en la pantalla del proyector,** `on_monitors_changed` mueve la pantalla de alumnos a otra: la habitual o la primera libre.
+  - **Nombres:** se guardan en `Settings.monitorNames` por identificador, con un máximo de 20 y 40 caracteres cada uno, mediante `projection.rename`. Se muestran como «Proyector del aula (Pantalla 2 · …)».
+  - **«Probar aquí» sin clase:** la pantalla de alumnos muestra «Pantalla de alumnos» y ese nombre.
+  - **Ventanas (`Modal`):** `closable` no tenía valor por defecto, y Vue toma un booleano ausente como `false`. Por eso ninguna ventana mostraba la X ni se cerraba con Esc. Ahora `closable` es verdadero por defecto, y Esc cierra solo la ventana de encima. Un clic afuera no cierra, para no perder lo escrito.
+- **Consecuencias:** el identificador de una pantalla depende de su nombre en Windows y de su posición. Si se reordenan las pantallas en Windows, hay que volver a ponerles nombre.
+
+## ADR-22 — Normativa vigente como un código de consulta, sin copiar servicios de suscripción
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor quiere consultar y proyectar la norma como lo hace en Transiteca. Eso incluye ver cómo se actualizó cada artículo («modificado por la Ley … de 2016»), los numerales en bloques, los favoritos y las infracciones con su multa. El documento original prohíbe copiar Transiteca e inventar legislación.
+- **Decisión:**
+  - **La fuente es el texto vigente consolidado que publica la fuente oficial,** que ya trae las notas de modificación. Lo trae el profesor por su dirección, su PDF o pegándolo (ADR-18).
+  - **Notas de modificación:** `lawtext` las reconoce cuando citan una norma con su número y su inicio parece de nota («Artículo…», «Numeral…», «Modificado…»). Pueden venir entre «< >», entre paréntesis o en su propia línea.
+    - Las «Notas de Vigencia» aportan la fecha de publicación.
+    - Se omiten la jurisprudencia, las concordancias y la «Legislación anterior». Un encabezado con el número de un artículo ya visto es el texto viejo.
+  - **Migración v5:**
+    - `legal_articles.modifications` (una nota por línea) y `favorite`.
+    - Tabla `infractions` con código, texto, `smldv`, `uvb`, inmovilización, referencias, explicación del profesor, notas, favorito y validación.
+    - Al traer de nuevo una infracción, se conservan su explicación y sus referencias.
+  - **Multa en pesos:** `smldv` o `uvb`, multiplicado por los valores del año que escribe el profesor (`Settings.fineUvbValue`, `fineSmldvValue`, `fineValuesYear`). Si hay UVB, manda la UVB. Sin esos valores no se muestra ningún monto: la app no trae ni inventa valores que cambian cada año.
+  - **Cómo se dibuja:** `shared/lawFormat.ts` separa el texto inicial, los numerales y los parágrafos. `ArticleBody.vue` los muestra igual en Normativa y en el proyector (`AudienceStage::Article.modifications`).
+- **Consecuencias:** la calidad depende de que el texto oficial marque bien sus notas. Lo traído queda «Pendiente de validación» y se puede corregir a mano (campo «Cómo se actualizó»). Las infracciones todavía no se agregan a una clase como parte proyectable.
+
+## ADR-23 — Textos de un PowerPoint editables sobre su diseño, y de vuelta a .pptx
+
+- **Estado:** Aceptada
+- **Contexto:** al importar un PowerPoint «igual que el original», sus páginas eran imágenes y no se podían editar. «Que la IA las ordene» sí permitía editar, pero cambiaba todo al diseño de Aula Digital y se perdía el diseño del profesor. El profesor quiere editar como en PowerPoint o LibreOffice Impress, sin perder el diseño.
+- **Decisión:**
+  - **Se guarda el .pptx original** junto al PDF (migración v6: `source_rel_path`). Si ya estaba (mismo archivo), se le agrega al volver a importarlo.
+  - **`pptx.rs`** lee con quick-xml cada cuadro de texto de las diapositivas visibles (las ocultas no salen en el PDF):
+    - posición, giro y rotación de los grupos;
+    - tamaño de letra con el ajuste automático;
+    - color (tema, `clrMap`, brillo y sombra);
+    - fuente (`+mj-lt` y `+mn-lt` del tema), negrita, alineación, anclaje vertical y márgenes.
+
+    Lo que el cuadro no define se toma, en este orden, del diseño, del patrón, de los estilos del patrón y del estilo de la presentación.
+  - **Fondo sin textos:** se convierte con PowerPoint o LibreOffice una copia sin los textos de las formas (`strip_text`). Se guarda en caché (`bg_rel_path`, `layout_json`) y se sirve como `<id>~fondo`.
+  - **Cómo se dibuja (`SlideView`):**
+    - La página original queda debajo, tal cual.
+    - Donde un texto cambió, un recorte del fondo sin textos (un `clipPath` con los rectángulos, que contemplan el giro) borra el original y encima va el texto nuevo, con la letra de la diapositiva en `cqh`.
+    - Lo que no cambió se ve con la tipografía original.
+    - Al proyector solo van los textos cambiados (`PublicSlide.texts`, `bgId`, `aspect`).
+  - **Editor:** cada texto se toca y se escribe ahí mismo (`contenteditable`), o en el panel, donde «Restaurar» vuelve al original.
+  - **IA que conserva el diseño:** la acción `improve_texts` recibe los textos con su `id` y devuelve los mismos `id`. Se descartan los cuadros inventados y los textos mucho más largos. Al importar, «Que la IA mejore los textos» la usa en cada diapositiva. Las opciones que cambian el diseño lo dicen («Cambia el diseño»).
+  - **Descargar como PowerPoint:** `apply_texts` escribe los textos nuevos en una copia del .pptx original. Conserva el formato del primer párrafo y de la primera letra de cada cuadro. Todo lo demás del archivo queda igual (imágenes, animaciones, notas), así que se sigue editando en PowerPoint o Impress.
+- **Consecuencias:**
+  - No es un editor completo de PowerPoint: no se mueven imágenes ni formas, y las tablas, los gráficos y SmartArt quedan como diseño.
+  - Si la letra del PowerPoint no está instalada, el texto cambiado usa una parecida.
+  - La primera vez hay una conversión más, de unos segundos.
+

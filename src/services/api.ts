@@ -72,6 +72,10 @@ export const api = {
     save: (id: string, title: string | null, deck: T.SlideDeck) => call<T.Resource>('slides.save', { id, title, deck }),
     duplicate: (id: string) => call<T.Resource>('slides.duplicate', { id }),
     createFromDraft: (title: string, deck: T.SlideDeck) => call<T.Resource>('slides.createFromDraft', { title, deck }),
+    /** Cuadros de texto de un PowerPoint y su fondo sin textos (la primera vez convierte una copia). */
+    pptxLayout: (resourceId: string) => call<T.PptxEditable>('slides.pptxLayout', { resourceId }),
+    /** Guarda una copia del PowerPoint original con los textos cambiados. */
+    exportPptx: (id: string, path: string) => call<{ path: string; edited: number; others: number }>('slides.exportPptx', { id, path }),
   },
 
   questions: {
@@ -100,6 +104,15 @@ export const api = {
     importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) =>
       call<{ sourceId: string; count: number }>('legal.importArticles', { target, articles }),
     setSummary: (id: string, summary: string, status: T.SummaryStatus) => call<T.LegalArticle>('legal.setSummary', { id, summary, status }),
+    setFavorite: (entity: 'article' | 'infraction', id: string, favorite: boolean) => call<null>('legal.setFavorite', { entity, id, favorite }),
+    /** Separa las infracciones del texto oficial (no guarda nada). */
+    parseInfractions: (text: string) => call<T.InfractionDraft[]>('legal.parseInfractions', { text }),
+    importInfractions: (target: T.ImportTarget, infractions: T.InfractionDraft[]) =>
+      call<{ sourceId: string; count: number }>('legal.importInfractions', { target, infractions }),
+    infractions: (f: Partial<T.InfractionFilter> = {}) => call<T.Infraction[]>('legal.infractions', f),
+    createInfraction: (input: T.InfractionInput) => call<T.Infraction>('legal.createInfraction', { input }),
+    updateInfraction: (id: string, input: T.InfractionInput) => call<T.Infraction>('legal.updateInfraction', { id, input }),
+    removeInfraction: (id: string) => call<null>('legal.deleteInfraction', { id }),
   },
 
   sessions: {
@@ -156,6 +169,7 @@ export const api = {
 
   projection: {
     monitors: () => call<T.MonitorInfo[]>('projection.monitors'),
+    rename: (monitorId: string, name: string) => call<T.MonitorInfo[]>('projection.rename', { monitorId, name }),
     open: (monitorId?: string) => call<null>('projection.open', { monitorId: monitorId ?? null }),
     close: () => call<null>('projection.close'),
   },

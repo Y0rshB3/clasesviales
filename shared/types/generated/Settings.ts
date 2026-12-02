@@ -4,7 +4,15 @@ export type Settings = {
 /**
  * light, dark o system
  */
-theme: string, preferredMonitor: string | null, livePort: number, 
+theme: string, preferredMonitor: string | null, 
+/**
+ * Apodos de las pantallas, por identificador («Proyector del aula»).
+ */
+monitorNames: { [key in string]: string }, 
+/**
+ * Valores del año para calcular las multas en pesos (0 = sin indicar).
+ */
+fineUvbValue: number, fineSmldvValue: number, fineValuesYear: string, livePort: number, 
 /**
  * Nombre del WiFi que se muestra a los alumnos (opcional).
  */

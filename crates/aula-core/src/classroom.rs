@@ -122,6 +122,8 @@ pub enum AudienceStage {
         pending_validation: bool,
         /// Resumen revisado por el profesor (los borradores de la IA no se proyectan).
         summary: Option<String>,
+        /// Cómo se actualizó («Artículo modificado por el artículo 15 de la Ley … de 2016»).
+        modifications: Vec<String>,
     },
     Countdown {
         #[ts(type = "number")]
@@ -473,6 +475,10 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
         StageMode::Item => {}
     }
     let Some(s) = &state.session else {
+        // Sin clase (por ejemplo, «Probar aquí» en Ajustes): dice qué pantalla es.
+        if state.projector.open {
+            return AudienceStage::Standby { title: Some("Pantalla de alumnos".into()), subtitle: state.projector.monitor_name.clone() };
+        }
         return neutral;
     };
     if !s.showing {
@@ -529,6 +535,7 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
             text: a.text.clone(),
             pending_validation: a.validation_status == ValidationStatus::Pending,
             summary: (a.summary_status == SummaryStatus::Approved && !a.summary.is_empty()).then(|| a.summary.clone()),
+            modifications: a.modifications.lines().map(String::from).filter(|l| !l.trim().is_empty()).collect(),
         };
     }
     if let Some(q) = &item.question {
@@ -723,6 +730,7 @@ mod tests {
                 imported_at: 0,
                 usage_count: 1,
                 tags: vec![],
+                editable_texts: false,
             }),
             question: None,
             article: None,

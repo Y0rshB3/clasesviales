@@ -57,6 +57,7 @@ fn monitor(id: &str, main: bool) -> MonitorInfo {
         scale: 1.0,
         primary: main,
         is_main_window: main,
+        nickname: String::new(),
     }
 }
 
@@ -739,6 +740,180 @@ async fn video_links_play_inside_the_app() {
     assert_eq!(v["audience"]["stage"]["type"], "link");
     assert!(rec.audience.lock().unwrap().iter().any(|s| s.contains("online_video")));
     call(&core, "classroom.end", json!({})).await;
+}
+
+#[tokio::test]
+async fn screens_have_nicknames_and_follow_my_screen() {
+    let (_dir, core, rec) = setup();
+    let last_private = |rec: &Recorder| -> Value { serde_json::from_str(rec.private.lock().unwrap().last().unwrap()).unwrap() };
+
+    // Apodo: se ve en la lista, se limpia y se quita con un nombre vacío.
+    let list = call(&core, "projection.rename", json!({"monitorId": "Proyector", "name": "  Proyector   del aula "})).await;
+    assert_eq!(list[1]["nickname"], "Proyector del aula");
+    assert_eq!(last_private(&rec)["monitors"][1]["nickname"], "Proyector del aula", "Mi pantalla recibe la lista al momento");
+    call(&core, "projection.rename", json!({"monitorId": "Pantalla del portátil", "name": "Mi portátil"})).await;
+    assert_eq!(call(&core, "settings.get", json!({})).await["monitorNames"]["Pantalla del portátil"], "Mi portátil");
+
+    // «Probar aquí» sin clase: la pantalla de alumnos dice cuál es.
+    call(&core, "projection.open", json!({"monitorId": "Proyector"})).await;
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["projector"]["monitorName"], "Proyector del aula (Proyector)");
+    assert_eq!(v["audience"]["stage"]["title"], "Pantalla de alumnos");
+    assert_eq!(v["audience"]["stage"]["subtitle"], "Proyector del aula (Proyector)");
+
+    // El profesor arrastra Mi pantalla a la pantalla del proyector: la de alumnos pasa a la otra.
+    let moved = vec![monitor("Pantalla del portátil", false), monitor("Proyector", true)];
+    *rec.monitors.lock().unwrap() = moved.clone();
+    core.on_monitors_changed(&moved);
+    assert_eq!(rec.open.lock().unwrap().as_deref(), Some("Pantalla del portátil"));
+    let v = call(&core, "classroom.state", json!({})).await;
+    assert_eq!(v["projector"]["open"], true);
+    assert_eq!(v["projector"]["monitorId"], "Pantalla del portátil");
+    assert_eq!(v["projector"]["monitorName"], "Mi portátil (Pantalla del portátil)");
+    assert_eq!(v["monitors"][1]["isMainWindow"], true, "la lista ya sabe dónde está Mi pantalla");
+    assert_eq!(v["monitors"][1]["nickname"], "Proyector del aula");
+
+    // Con una sola pantalla no hay a dónde moverla: queda donde está.
+    let single = vec![monitor("Proyector", true)];
+    *rec.monitors.lock().unwrap() = single.clone();
+    core.on_monitors_changed(&single);
+    assert_eq!(call(&core, "classroom.state", json!({})).await["projector"]["disconnected"], true);
+
+    // Quitar el apodo.
+    let list = call(&core, "projection.rename", json!({"monitorId": "Proyector", "name": ""})).await;
+    assert_eq!(list[0]["nickname"], "");
+}
+
+#[tokio::test]
+async fn powerpoint_texts_are_edited_over_the_design_and_saved_back() {
+    if crate::convert::find_soffice().is_none() {
+        eprintln!("LibreOffice no está instalado: se omite");
+        return;
+    }
+    let (dir, core, _) = setup();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/Tarjeta con diseño.pptx");
+    let r = call(&core, "resources.import", json!({"paths": [fixture.to_string_lossy()]})).await;
+    let res = r[0]["resource"].clone();
+    assert_eq!(res["kind"], "pdf");
+    assert_eq!(res["editableTexts"], true, "se guardó el .pptx original");
+    let id = res["id"].as_str().unwrap().to_string();
+
+    // Textos de cada diapositiva visible y el fondo sin textos.
+    let started = std::time::Instant::now();
+    let l = call(&core, "slides.pptxLayout", json!({"resourceId": id})).await;
+    assert_eq!(l["slides"].as_array().unwrap().len(), 3);
+    assert_eq!(l["slides"][0][0]["text"], "SEÑAL DE PARE");
+    assert_eq!(l["bgId"], format!("{id}~fondo"));
+    let bg = crate::api::serve_resource(&core, l["bgId"].as_str().unwrap(), None);
+    assert_eq!(bg.status, 200);
+    assert!(bg.body.starts_with(b"%PDF"));
+    let first = started.elapsed();
+    // La segunda vez ya está preparado.
+    let again = std::time::Instant::now();
+    assert_eq!(call(&core, "slides.pptxLayout", json!({"resourceId": id})).await, l);
+    assert!(again.elapsed() < first, "usa lo ya preparado");
+
+    // Una presentación con la portada y el título cambiado.
+    let deck = call(&core, "slides.create", json!({"title": "Con diseño"})).await;
+    let mut texts = l["slides"][0].clone();
+    texts[0]["text"] = json!("SEÑAL DE PARE: ¡ALTO!");
+    let slide = json!({"id": "a", "layout": "page", "pdfId": id, "pdfPage": 1, "texts": texts, "aspect": l["aspect"], "notes": "Nota"});
+    call(&core, "slides.save", json!({"id": deck["id"], "deck": {"theme": "blue", "slides": [slide]}})).await;
+
+    let out = dir.path().join("descarga");
+    let e = call(&core, "slides.exportPptx", json!({"id": deck["id"], "path": out.to_string_lossy()})).await;
+    assert_eq!(e["edited"], 1);
+    let saved = std::path::PathBuf::from(e["path"].as_str().unwrap());
+    assert_eq!(saved.extension().unwrap(), "pptx");
+    let back = crate::pptx::read_layout(&saved).unwrap();
+    assert_eq!(back.slides[0][0].text, "SEÑAL DE PARE: ¡ALTO!");
+    assert_eq!(back.slides[0][0].color, "#C8102E");
+    assert_eq!(back.slides[0][1].text, "Deténgase por completo\nantes de la línea");
+
+    // Un PDF común no tiene textos editables.
+    let pdf = dir.path().join("Lectura.pdf");
+    std::fs::write(&pdf, include_bytes!("../demo/lectura.pdf")).unwrap();
+    let p = call(&core, "resources.import", json!({"paths": [pdf.to_string_lossy()]})).await;
+    assert_eq!(p[0]["resource"]["editableTexts"], false);
+    let err = dispatch(&core, "slides.pptxLayout", json!({"resourceId": p[0]["resource"]["id"]})).await.unwrap_err();
+    assert!(err.message.contains("PowerPoint original"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn ai_improves_powerpoint_texts_keeping_their_places() {
+    use axum::routing::{get, post};
+    let app = axum::Router::new().route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) })).route(
+        "/api/chat",
+        post(|axum::Json(body): axum::Json<Value>| async move {
+            assert!(body["messages"].to_string().contains("misma cantidad de palabras"));
+            let content = json!({"texts": [
+                {"id": "2", "text": "Señal de PARE"},
+                {"id": "99", "text": "Cuadro inventado"},
+                {"id": "3", "text": "x".repeat(500)}
+            ]});
+            axum::Json(json!({"message": {"role": "assistant", "content": content.to_string()}}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_dir, core, _) = setup();
+    call(&core, "settings.update", json!({"patch": {"aiProvider": "ollama", "ollamaUrl": base, "ollamaModel": "llama-prueba"}})).await;
+    let sent = json!([{"id": "2", "text": "SENAL DE PARE"}, {"id": "3", "text": "Detengase"}]).to_string();
+    let r = call(&core, "ai.run", json!({"request": {"action": "improve_texts", "text": sent, "jobId": "t1"}})).await;
+    let texts = r["texts"].as_array().unwrap();
+    assert_eq!(texts[0], json!({"id": "2", "text": "Señal de PARE"}));
+    assert!(texts.iter().all(|t| t["id"] != "99"), "sin cuadros inventados");
+    assert!(texts[1]["text"].as_str().unwrap().chars().count() <= 69, "no mucho más largo que el original");
+    let err = dispatch(&core, "ai.run", json!({"request": {"action": "improve_texts", "text": "[]", "jobId": "t2"}})).await.unwrap_err();
+    assert!(err.message.contains("no tiene textos"));
+}
+
+#[tokio::test]
+async fn ai_turns_the_teachers_presentation_into_slides() {
+    use axum::routing::{get, post};
+    // Ollama simulado: responde según la acción y comprueba lo que se le envía.
+    let app = axum::Router::new().route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) })).route(
+        "/api/chat",
+        post(|axum::Json(body): axum::Json<Value>| async move {
+            let prompt = body["messages"].to_string();
+            assert!(prompt.contains("PALABRA_DEL_PROFESOR"), "se envía el texto del profesor");
+            let content = if prompt.contains("UNA sola diapositiva") {
+                json!({"slides": [
+                    {"layout": "bullets", "title": "Señal de PARE", "body": "Detenerse por completo\nMirar a ambos lados", "notes": "Pregunte por qué"},
+                    {"layout": "bullets", "title": "Sobra", "body": "Esta no se usa"}
+                ]})
+            } else {
+                assert!(prompt.contains("Usa SOLO la información del material del profesor"), "no inventa datos");
+                json!({"slides": [
+                    {"layout": "title", "title": "Señales", "body": "Clase 3"},
+                    {"layout": "page", "title": "Tipos", "body": "Reglamentarias\nPreventivas"}
+                ]})
+            };
+            axum::Json(json!({"message": {"role": "assistant", "content": content.to_string()}}))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_dir, core, _) = setup();
+    call(&core, "settings.update", json!({"patch": {"aiProvider": "ollama", "ollamaUrl": base, "ollamaModel": "llama-prueba"}})).await;
+
+    // Toda la presentación del profesor → diapositivas ordenadas (sin tema escrito).
+    let text = "[Página 1] Señales PALABRA_DEL_PROFESOR\n[Página 2] Tipos: reglamentarias y preventivas";
+    let r = call(&core, "ai.run", json!({"request": {"action": "slides", "text": text, "count": 4, "jobId": "d1"}})).await;
+    let slides = r["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), 2);
+    assert_eq!(slides[1]["layout"], "bullets", "la IA no puede elegir «página original»");
+    assert!(slides[1]["pdfId"].is_null());
+
+    // Una diapositiva → una sola versión mejorada.
+    let r = call(&core, "ai.run", json!({"request": {"action": "improve_slide", "text": "pare PALABRA_DEL_PROFESOR detenerse", "jobId": "d2"}})).await;
+    assert_eq!(r["slides"].as_array().unwrap().len(), 1);
+    assert_eq!(r["slides"][0]["title"], "Señal de PARE");
+    assert_eq!(r["slides"][0]["notes"], "Pregunte por qué");
+    let e = dispatch(&core, "ai.run", json!({"request": {"action": "improve_slide", "text": "  ", "jobId": "d3"}})).await.unwrap_err();
+    assert!(e.message.contains("no tiene texto"), "{}", e.message);
 }
 
 #[tokio::test]

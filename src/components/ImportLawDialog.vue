@@ -4,7 +4,8 @@
 // «Pendiente de validación» hasta que los compare con el texto oficial.
 import { computed, ref } from 'vue'
 import { ClipboardPaste, FileText, Globe, Search } from 'lucide-vue-next'
-import type { ArticleDraft, LegalSource } from '@shared/types'
+import type { ArticleDraft, InfractionDraft, LegalSource } from '@shared/types'
+import { fineUnits } from '@/lib/fines'
 import { platform } from '@shared/platform'
 import { extractDocumentText } from '@shared/pdf'
 import { api } from '@/services/api'
@@ -28,6 +29,12 @@ const url = ref('')
 const pasted = ref('')
 const busy = ref('')
 const rows = ref<Row[] | null>(null)
+interface InfRow extends InfractionDraft {
+  key: number
+  selected: boolean
+}
+const infRows = ref<InfRow[]>([])
+const tab = ref<'articles' | 'infractions'>('articles')
 const filter = ref('')
 const target = ref<string>('__new')
 const newName = ref('')
@@ -53,7 +60,10 @@ async function withBusy(label: string, fn: () => Promise<void>) {
 
 async function showDrafts(text: string, name: string, sourceUrl = '') {
   const drafts = await api.legal.parse(text)
+  const infs = await api.legal.parseInfractions(text)
+  infRows.value = infs.map((d, i) => ({ ...d, key: i, selected: false }))
   rows.value = drafts.map((d, i) => ({ ...d, key: i, selected: false, editing: false }))
+  tab.value = 'articles'
   newName.value = name
   newUrl.value = sourceUrl
   // Si ya trajo artículos de esta misma dirección, se agregan a esa fuente.
@@ -95,38 +105,73 @@ const filtered = computed(() => {
   const f = filter.value.trim().toLowerCase()
   const list = rows.value ?? []
   if (!f) return list
-  return list.filter((r) => `${r.number} ${r.title} ${r.text} ${r.category}`.toLowerCase().includes(f))
+  return list.filter((r) => `${r.number} ${r.title} ${r.text} ${r.category} ${r.modifications}`.toLowerCase().includes(f))
 })
 const shown = computed(() => filtered.value.slice(0, LIMIT))
-const selectedCount = computed(() => (rows.value ?? []).filter((r) => r.selected).length)
+const infFiltered = computed(() => {
+  const f = filter.value.trim().toLowerCase().replace(/[.\s]/g, '')
+  if (!f) return infRows.value
+  return infRows.value.filter((r) => `${r.code} ${r.text}`.toLowerCase().replace(/[.\s]/g, '').includes(f))
+})
+const selectedArticles = computed(() => (rows.value ?? []).filter((r) => r.selected).length)
+const selectedInfractions = computed(() => infRows.value.filter((r) => r.selected).length)
+const selectedCount = computed(() => selectedArticles.value + selectedInfractions.value)
+const saveLabel = computed(() => {
+  const parts = []
+  if (selectedArticles.value) parts.push(`${selectedArticles.value} artículo${selectedArticles.value === 1 ? '' : 's'}`)
+  if (selectedInfractions.value) parts.push(`${selectedInfractions.value} infracci${selectedInfractions.value === 1 ? 'ón' : 'ones'}`)
+  return parts.length ? `Guardar ${parts.join(' y ')}` : 'Guardar'
+})
 
 function selectAll(value: boolean) {
-  for (const r of filtered.value) r.selected = value
+  if (tab.value === 'infractions') for (const r of infFiltered.value) r.selected = value
+  else for (const r of filtered.value) r.selected = value
 }
 
 function save() {
   const chosen = (rows.value ?? []).filter((r) => r.selected)
-  if (!chosen.length) return ui.toast('Marque los artículos que quiere guardar.', 'error')
+  const chosenInf = infRows.value.filter((r) => r.selected)
+  if (!chosen.length && !chosenInf.length) return ui.toast('Marque lo que quiere guardar.', 'error')
   if (target.value === '__new' && !newName.value.trim()) return ui.toast('Escriba el nombre oficial de la norma.', 'error')
   withBusy('Guardando…', async () => {
-    const r = await api.legal.importArticles(
+    let tgt: { sourceId: string | null; newSource: import('@shared/types').SourceInput | null } =
       target.value === '__new'
         ? {
             sourceId: null,
             newSource: { name: newName.value, issuer: '', url: newUrl.value, consultedAt: new Date().toISOString().slice(0, 10), notes: '', validationStatus: 'pending' },
           }
-        : { sourceId: target.value, newSource: null },
-      chosen.map(({ number, title, text, category }) => ({ number, title, text, category })),
-    )
+        : { sourceId: target.value, newSource: null }
+    let sourceId = target.value
+    let articles = 0
+    let infractions = 0
+    if (chosen.length) {
+      const r = await api.legal.importArticles(
+        tgt,
+        chosen.map(({ number, title, text, category, modifications }) => ({ number, title, text, category, modifications })),
+      )
+      articles = r.count
+      sourceId = r.sourceId
+      tgt = { sourceId: r.sourceId, newSource: null }
+    }
+    if (chosenInf.length) {
+      const r = await api.legal.importInfractions(
+        tgt,
+        chosenInf.map(({ code, title, text, smldv, uvb, immobilization, modifications }) => ({ code, title, text, smldv, uvb, immobilization, modifications })),
+      )
+      infractions = r.count
+      sourceId = r.sourceId
+    }
+    const parts = []
+    if (articles) parts.push(articles === 1 ? '1 artículo' : `${articles} artículos`)
+    if (infractions) parts.push(infractions === 1 ? '1 infracción' : `${infractions} infracciones`)
+    const one = articles + infractions === 1
     ui.toast(
-      r.count === 1
-        ? 'Se guardó 1 artículo. Queda «Pendiente de validación» hasta que lo compare con el texto oficial.'
-        : `Se guardaron ${r.count} artículos. Quedan «Pendiente de validación» hasta que los compare con el texto oficial.`,
+      `Se ${one ? 'guardó' : 'guardaron'} ${parts.join(' y ')}. ${one ? 'Queda' : 'Quedan'} «Pendiente de validación» hasta que ${one ? 'lo' : 'los'} compare con el texto oficial.`,
       'ok',
       undefined,
       6000,
     )
-    emit('saved', r.sourceId)
+    emit('saved', sourceId)
     emit('close')
   })
 }
@@ -184,15 +229,22 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
 
     <!-- Paso 2: elegir -->
     <template v-else>
-      <p v-if="!rows.length" class="notice notice-warn" data-testid="law-none">
+      <p v-if="!rows.length && !infRows.length" class="notice notice-warn" data-testid="law-none">
         No se encontraron artículos («Artículo 1.-», «Art. 2.», …). Pruebe con el PDF oficial o pegue el texto.
       </p>
       <template v-else>
         <div class="row">
           <p class="spacer" data-testid="law-found">
-            Se encontraron <strong>{{ rows.length }}</strong> artículos. Marque los que quiere guardar. Con «Recortar» puede quedarse solo con una parte del
-            texto.
+            Se encontraron <strong>{{ rows.length }}</strong> artículos<template v-if="infRows.length">
+              y <strong>{{ infRows.length }}</strong> infracciones</template
+            >. Marque los que quiere guardar. Con «Recortar» puede quedarse solo con una parte del texto.
           </p>
+        </div>
+        <div v-if="infRows.length" class="chips" role="tablist">
+          <button class="chip" :aria-pressed="tab === 'articles'" data-testid="law-tab-articles" @click="tab = 'articles'">Artículos ({{ rows.length }})</button>
+          <button class="chip" :aria-pressed="tab === 'infractions'" data-testid="law-tab-infractions" @click="tab = 'infractions'">
+            Infracciones ({{ infRows.length }})
+          </button>
         </div>
         <div class="grid grid-2">
           <label class="field">
@@ -212,12 +264,26 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
           <button class="btn btn-sm" data-testid="law-select-all" @click="selectAll(true)">Marcar {{ filter ? 'los encontrados' : 'todos' }}</button>
           <button class="btn btn-sm" @click="selectAll(false)">Ninguno</button>
         </div>
-        <div class="list law-list">
+        <div v-if="tab === 'infractions'" class="list law-list">
+          <label v-for="r in infFiltered" :key="r.key" class="list-item" style="align-items: flex-start" data-testid="law-inf-row">
+            <input v-model="r.selected" type="checkbox" class="law-check" :aria-label="`Elegir ${r.code}`" />
+            <div class="spacer col" style="gap: 4px; min-width: 0">
+              <strong>{{ r.code }} · {{ r.title }}</strong>
+              <span class="row" style="gap: 6px">
+                <span v-if="r.smldv != null || r.uvb != null" class="badge badge-blue">{{ fineUnits(r) }}</span>
+                <span v-if="r.immobilization" class="badge badge-warn">Inmovilización</span>
+              </span>
+              <p v-if="r.text !== r.title" class="small muted law-preview">{{ r.text }}</p>
+            </div>
+          </label>
+        </div>
+        <div v-else class="list law-list">
           <div v-for="r in shown" :key="r.key" class="list-item" style="align-items: flex-start" data-testid="law-row">
             <input v-model="r.selected" type="checkbox" class="law-check" :aria-label="`Elegir ${heading(r)}`" />
             <div class="spacer col" style="gap: 4px; min-width: 0">
               <template v-if="!r.editing">
                 <strong>{{ heading(r) }}</strong>
+                <p v-for="(m, i) in r.modifications.split('\n').filter(Boolean)" :key="i" class="small law-mod" data-testid="law-row-mod">{{ m }}</p>
                 <p class="small muted law-preview">{{ r.text }}</p>
               </template>
               <template v-else>
@@ -240,8 +306,8 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
     <template #footer>
       <button v-if="rows" class="btn" @click="rows = null">Atrás</button>
       <button class="btn" @click="emit('close')">Cancelar</button>
-      <button v-if="rows && rows.length" class="btn btn-primary btn-lg" :disabled="!!busy || !selectedCount" data-testid="law-save" @click="save">
-        Guardar {{ selectedCount }} artículo{{ selectedCount === 1 ? '' : 's' }}
+      <button v-if="rows && (rows.length || infRows.length)" class="btn btn-primary btn-lg" :disabled="!!busy || !selectedCount" data-testid="law-save" @click="save">
+        {{ saveLabel }}
       </button>
     </template>
   </Modal>
@@ -260,6 +326,13 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
   height: 20px;
   margin-top: 3px;
   flex: 0 0 auto;
+}
+.law-mod {
+  margin: 0;
+  padding: 2px 8px;
+  border-left: 3px solid #ea580c;
+  background: rgba(234, 88, 12, 0.1);
+  border-radius: 4px;
 }
 .law-preview {
   white-space: pre-wrap;

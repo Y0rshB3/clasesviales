@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Download, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2 } from 'lucide-vue-next'
-import type { ArticleInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
+import { ArrowUp, BookText, ChevronsUpDown, Download, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
+import type { ArticleInput, Infraction, InfractionInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
+import { lawParts } from '@shared/lawFormat'
+import ArticleBody from '@shared/components/ArticleBody.vue'
+import { finePesos, fineUnits, formatPesos, parseAmount } from '@/lib/fines'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { validationStatuses } from '@/texts/es'
@@ -21,8 +24,13 @@ async function loadSources() {
   sources.value = (await ui.attempt(() => api.legal.sources())) ?? []
   if (!sourceId.value && sources.value.length) sourceId.value = sources.value[0].id
 }
+const tab = ref<'articles' | 'infractions'>('articles')
+const favorites = ref(false)
+const infractions = ref<Infraction[]>([])
 async function loadArticles() {
-  articles.value = (await ui.attempt(() => api.legal.articles({ sourceId: search.value ? null : sourceId.value, search: search.value || null }))) ?? []
+  const f = { sourceId: search.value ? null : sourceId.value, search: search.value || null, favorites: favorites.value }
+  articles.value = (await ui.attempt(() => api.legal.articles(f))) ?? []
+  infractions.value = (await ui.attempt(() => api.legal.infractions(f))) ?? []
 }
 const route = useRoute()
 onMounted(async () => {
@@ -35,7 +43,7 @@ onMounted(async () => {
     importing.value = true
   }
 })
-watch(sourceId, loadArticles)
+watch([sourceId, favorites], loadArticles)
 let t: number | undefined
 watch(search, () => {
   window.clearTimeout(t)
@@ -72,10 +80,19 @@ async function removeSource(s: LegalSource) {
 
 function newArticle() {
   if (!sourceId.value) return
-  articleForm.value = { id: null, sourceId: sourceId.value, number: '', title: '', text: '', category: '', validationStatus: 'pending' }
+  articleForm.value = { id: null, sourceId: sourceId.value, number: '', title: '', text: '', category: '', modifications: '', validationStatus: 'pending' }
 }
 function editArticle(a: LegalArticle) {
-  articleForm.value = { id: a.id, sourceId: a.sourceId, number: a.number, title: a.title, text: a.text, category: a.category, validationStatus: a.validationStatus }
+  articleForm.value = {
+    id: a.id,
+    sourceId: a.sourceId,
+    number: a.number,
+    title: a.title,
+    text: a.text,
+    category: a.category,
+    modifications: a.modifications,
+    validationStatus: a.validationStatus,
+  }
 }
 async function saveArticle() {
   const f = articleForm.value
@@ -94,6 +111,119 @@ async function removeArticle(a: LegalArticle) {
 }
 
 const badge = (v: ValidationStatus) => (v === 'validated' ? 'badge-ok' : 'badge-warn')
+
+// ---------- Como en un código de consulta ----------
+/** Artículos agrupados por capítulo, en el orden de la norma. */
+const groups = computed(() => {
+  const out: { category: string; items: LegalArticle[] }[] = []
+  for (const a of articles.value) {
+    const last = out[out.length - 1]
+    if (last && last.category === a.category) last.items.push(a)
+    else out.push({ category: a.category, items: [a] })
+  }
+  return out
+})
+const allOpen = ref(false)
+const toggled = ref(new Set<string>())
+const isOpen = (id: string) => allOpen.value !== toggled.value.has(id)
+function toggleOpen(id: string) {
+  const t = new Set(toggled.value)
+  if (t.has(id)) t.delete(id)
+  else t.add(id)
+  toggled.value = t
+}
+function toggleAll() {
+  allOpen.value = !allOpen.value
+  toggled.value = new Set()
+}
+const isLong = (text: string) => lawParts(text).blocks.length > 2
+
+async function toggleFavorite(entity: 'article' | 'infraction', item: { id: string; favorite: boolean }) {
+  const next = !item.favorite
+  if ((await ui.attempt(() => api.legal.setFavorite(entity, item.id, next))) === undefined) return
+  item.favorite = next
+  if (favorites.value && !next) await loadArticles()
+}
+
+// «Ir arriba»: aparece al bajar.
+const scrolled = ref(false)
+let scroller: HTMLElement | null = null
+const onScroll = () => (scrolled.value = (scroller?.scrollTop ?? 0) > 500)
+onMounted(() => {
+  scroller = document.querySelector('main')
+  scroller?.addEventListener('scroll', onScroll)
+})
+onBeforeUnmount(() => scroller?.removeEventListener('scroll', onScroll))
+function toTop() {
+  scroller?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+// ---------- Infracciones ----------
+const fineValues = computed(() => ({ uvb: ui.settings?.fineUvbValue ?? 0, smldv: ui.settings?.fineSmldvValue ?? 0 }))
+const valuesForm = ref({ year: '', uvb: '', smldv: '' })
+watch(
+  () => ui.settings,
+  (st) => {
+    valuesForm.value = {
+      year: st?.fineValuesYear ?? '',
+      uvb: st?.fineUvbValue ? String(st.fineUvbValue).replace('.', ',') : '',
+      smldv: st?.fineSmldvValue ? String(st.fineSmldvValue).replace('.', ',') : '',
+    }
+  },
+  { immediate: true },
+)
+async function saveValues() {
+  const f = valuesForm.value
+  const uvb = f.uvb.trim() ? parseAmount(f.uvb) : 0
+  const smldv = f.smldv.trim() ? parseAmount(f.smldv) : 0
+  if (uvb == null || smldv == null) return ui.toast('Escriba los valores en pesos, solo con números (por ejemplo, 12.110).', 'error')
+  const r = await ui.attempt(() => ui.updateSettings({ fineUvbValue: uvb, fineSmldvValue: smldv, fineValuesYear: f.year.trim() }))
+  if (r !== undefined) ui.toast('Valores guardados: las multas se calculan en pesos.', 'ok')
+}
+const infPesos = (i: Infraction) => finePesos(i, fineValues.value)
+/** Lo que sigue después de la descripción. */
+const infRest = (i: Infraction) => (i.text.startsWith(i.title) ? i.text.slice(i.title.length).trim() : i.text)
+
+const infForm = ref<(Omit<InfractionInput, 'smldv' | 'uvb'> & { id: string | null; smldv: string; uvb: string }) | null>(null)
+function newInfraction() {
+  if (!sourceId.value) return
+  infForm.value = { id: null, sourceId: sourceId.value, code: '', title: '', text: '', smldv: '', uvb: '', immobilization: false, legalRefs: '', explanation: '', modifications: '', validationStatus: 'pending' }
+}
+function editInfraction(i: Infraction) {
+  infForm.value = {
+    id: i.id,
+    sourceId: i.sourceId,
+    code: i.code,
+    title: i.title,
+    text: i.text,
+    smldv: i.smldv != null ? String(i.smldv).replace('.', ',') : '',
+    uvb: i.uvb != null ? String(i.uvb).replace('.', ',') : '',
+    immobilization: i.immobilization,
+    legalRefs: i.legalRefs,
+    explanation: i.explanation,
+    modifications: i.modifications,
+    validationStatus: i.validationStatus,
+  }
+}
+async function saveInfraction() {
+  const f = infForm.value
+  if (!f) return
+  const smldv = f.smldv.trim() ? parseAmount(f.smldv) : null
+  const uvb = f.uvb.trim() ? parseAmount(f.uvb) : null
+  if ((f.smldv.trim() && smldv == null) || (f.uvb.trim() && uvb == null)) return ui.toast('La multa debe ser un número (por ejemplo, 15 o 52,28).', 'error')
+  const { id, ...rest } = f
+  const input: InfractionInput = { ...rest, smldv, uvb }
+  if (await ui.attempt(() => (id ? api.legal.updateInfraction(id, input) : api.legal.createInfraction(input)))) {
+    infForm.value = null
+    await loadSources()
+    await loadArticles()
+  }
+}
+async function removeInfraction(i: Infraction) {
+  if ((await ui.attempt(() => api.legal.removeInfraction(i.id))) === undefined) return
+  await loadArticles()
+  ui.toast(`Infracción ${i.code} enviada a la papelera.`, 'info', { label: 'Deshacer', run: async () => { await api.trash.restore('infractions', i.id); await loadArticles() } })
+}
 
 // ---------- Traer artículos ----------
 const importing = ref(false)
@@ -165,8 +295,8 @@ async function saveSummary() {
       <Info :size="20" class="icon" />
       <span>
         Aula Digital no trae legislación incluida. Con <strong>«Traer artículos»</strong> la busca en Internet, la toma de la página o del PDF oficial (o del
-        texto que pegue) y usted elige qué artículos guardar. Todo queda como <strong>«Pendiente de validación»</strong> hasta que lo compare con el texto
-        oficial.
+        texto que pegue) y usted elige qué artículos e infracciones guardar. Use el texto <strong>vigente</strong>: así se ve cómo se actualizó cada
+        artículo («modificado por…»). Todo queda como <strong>«Pendiente de validación»</strong> hasta que lo compare con el texto oficial.
       </span>
     </div>
 
@@ -184,7 +314,10 @@ async function saveSummary() {
           <Scale :size="18" />
           <span class="spacer">
             <strong>{{ s.name }}</strong><br />
-            <span class="subtle">{{ s.articleCount }} artículos</span>
+            <span class="subtle"
+              >{{ s.articleCount }} artículo{{ s.articleCount === 1 ? '' : 's'
+              }}<template v-if="s.infractionCount"> · {{ s.infractionCount }} infracci{{ s.infractionCount === 1 ? 'ón' : 'ones' }}</template></span
+            >
           </span>
           <span class="badge" :class="badge(s.validationStatus)">{{ s.validationStatus === 'validated' ? '✓' : '!' }}</span>
         </button>
@@ -207,11 +340,49 @@ async function saveSummary() {
             <button class="btn btn-primary" data-testid="new-article" @click="newArticle"><Plus :size="18" /> Artículo</button>
           </div>
         </div>
-        <div v-for="a in articles" :key="a.id" class="card" style="padding: 14px 16px" data-testid="article-card">
-          <div class="row" style="align-items: flex-start">
-            <div class="spacer col" style="gap: 4px">
-              <strong>{{ a.number ? `Artículo ${a.number}` : '' }}<span v-if="a.number && a.title"> · </span>{{ a.title }}</strong>
-              <p class="small muted" style="white-space: pre-wrap; max-height: 4.5em; overflow: hidden">{{ a.text }}</p>
+        <div class="row law-tabs">
+          <div class="chips" role="tablist">
+            <button class="chip" role="tab" :aria-pressed="tab === 'articles'" data-testid="tab-articles" @click="tab = 'articles'">Artículos ({{ articles.length }})</button>
+            <button class="chip" role="tab" :aria-pressed="tab === 'infractions'" data-testid="tab-infractions" @click="tab = 'infractions'">
+              Infracciones ({{ infractions.length }})
+            </button>
+          </div>
+          <span class="spacer" />
+          <button class="chip" :aria-pressed="favorites" data-testid="only-favorites" @click="favorites = !favorites">
+            <Heart :size="16" :fill="favorites ? 'currentColor' : 'none'" /> Solo favoritos
+          </button>
+        </div>
+
+        <!-- Artículos, por capítulo -->
+        <template v-if="tab === 'articles'">
+          <section v-for="(g, gi) in groups" :key="gi" class="col" style="gap: 12px">
+            <h3 v-if="g.category" class="law-group" data-testid="law-group">{{ g.category }}</h3>
+            <article v-for="a in g.items" :key="a.id" class="card law-card" data-testid="article-card">
+              <div class="row law-card-head">
+                <span class="law-chip">{{ a.number ? `Artículo ${a.number}` : 'Artículo' }}</span>
+                <span v-if="search" class="badge">{{ a.sourceName }}</span>
+                <span class="spacer" />
+                <button
+                  class="law-heart"
+                  :class="{ on: a.favorite }"
+                  :aria-pressed="a.favorite"
+                  :aria-label="a.favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'"
+                  data-testid="article-favorite"
+                  @click="toggleFavorite('article', a)"
+                >
+                  <Heart :size="22" :fill="a.favorite ? 'currentColor' : 'none'" />
+                </button>
+                <button class="btn btn-sm" data-testid="article-summary" @click="openSummary(a)">
+                  <MessageSquareText :size="16" /> {{ a.summary ? 'Resumen' : 'Resumir' }}
+                </button>
+                <button class="btn btn-ghost btn-icon btn-sm" aria-label="Editar" @click="editArticle(a)"><Pencil :size="16" /></button>
+                <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="removeArticle(a)"><Trash2 :size="16" /></button>
+              </div>
+              <h3 v-if="a.title" class="law-title">{{ a.title }}</h3>
+              <ArticleBody :text="a.text" :modifications="a.modifications" :collapsed="!isOpen(a.id)" />
+              <button v-if="isLong(a.text)" class="btn btn-ghost btn-sm law-toggle" data-testid="article-toggle" @click="toggleOpen(a.id)">
+                {{ isOpen(a.id) ? 'Ver menos' : 'Ver todo' }}
+              </button>
               <div v-if="a.summary" class="article-summary" data-testid="article-summary-text">
                 <strong class="small">En palabras simples:</strong> <span class="small">{{ a.summary }}</span>
               </div>
@@ -219,19 +390,84 @@ async function saveSummary() {
                 <span v-if="a.summaryStatus === 'draft'" class="badge badge-warn">Resumen en borrador · revisar</span>
                 <span v-else-if="a.summaryStatus === 'approved'" class="badge badge-ok">Resumen revisado</span>
                 <span class="badge" :class="badge(a.validationStatus)">{{ validationStatuses[a.validationStatus] }}</span>
-                <span v-if="search" class="badge">{{ a.sourceName }}</span>
-                <span v-if="a.category" class="badge badge-blue">{{ a.category }}</span>
                 <span class="badge">{{ a.questionCount }} preguntas</span>
               </div>
+            </article>
+          </section>
+          <p v-if="current && !articles.length" class="card empty">{{ favorites ? 'No hay artículos favoritos todavía. Toque el ♥ de un artículo.' : 'Esta fuente aún no tiene artículos.' }}</p>
+        </template>
+
+        <!-- Infracciones -->
+        <template v-else>
+          <details class="card fine-values" :open="!fineValues.uvb && !fineValues.smldv" data-testid="fine-values">
+            <summary>
+              <strong>Valores para calcular las multas en pesos</strong>
+              <span class="subtle"> · {{ fineValues.uvb || fineValues.smldv ? `año ${ui.settings?.fineValuesYear || 'sin indicar'}` : 'sin indicar' }}</span>
+            </summary>
+            <p class="hint">
+              Cambian cada año. Escriba los valores oficiales del año: el de la <strong>UVB</strong> (unidad de valor básico) y el del
+              <strong>salario mínimo diario</strong> (salario mínimo mensual ÷ 30). Aula Digital no los inventa: tómelos de la fuente oficial.
+            </p>
+            <div class="grid" style="grid-template-columns: 120px 1fr 1fr; align-items: end">
+              <label class="field"><span>Año</span><input v-model="valuesForm.year" class="input" placeholder="2026" data-testid="fine-year" /></label>
+              <label class="field"><span>Valor de 1 UVB ($)</span><input v-model="valuesForm.uvb" class="input" inputmode="decimal" data-testid="fine-uvb" /></label>
+              <label class="field">
+                <span>Valor de 1 salario mínimo diario ($)</span><input v-model="valuesForm.smldv" class="input" inputmode="decimal" data-testid="fine-smldv" />
+              </label>
             </div>
-            <button class="btn btn-sm" data-testid="article-summary" @click="openSummary(a)">
-              <MessageSquareText :size="16" /> {{ a.summary ? 'Resumen' : 'Resumir' }}
-            </button>
-            <button class="btn btn-ghost btn-icon btn-sm" aria-label="Editar" @click="editArticle(a)"><Pencil :size="16" /></button>
-            <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="removeArticle(a)"><Trash2 :size="16" /></button>
+            <button class="btn btn-primary btn-sm" style="justify-self: start" data-testid="fine-save" @click="saveValues">Guardar valores</button>
+          </details>
+          <div v-if="current && !search" class="row">
+            <span class="spacer" />
+            <button class="btn" data-testid="new-infraction" @click="newInfraction"><Plus :size="18" /> Infracción</button>
           </div>
-        </div>
-        <p v-if="current && !articles.length" class="card empty">Esta fuente aún no tiene artículos.</p>
+          <article v-for="i in infractions" :key="i.id" class="card law-card" data-testid="infraction-card">
+            <div class="row law-card-head">
+              <span class="law-chip">{{ i.code }}</span>
+              <span v-if="search" class="badge">{{ i.sourceName }}</span>
+              <span class="spacer" />
+              <button
+                class="law-heart"
+                :class="{ on: i.favorite }"
+                :aria-pressed="i.favorite"
+                :aria-label="i.favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'"
+                data-testid="infraction-favorite"
+                @click="toggleFavorite('infraction', i)"
+              >
+                <Heart :size="22" :fill="i.favorite ? 'currentColor' : 'none'" />
+              </button>
+              <button class="btn btn-ghost btn-icon btn-sm" aria-label="Editar" data-testid="infraction-edit" @click="editInfraction(i)"><Pencil :size="16" /></button>
+              <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="removeInfraction(i)"><Trash2 :size="16" /></button>
+            </div>
+            <div class="row inf-fine">
+              <div class="col" style="gap: 2px">
+                <strong class="inf-amount" :class="{ muted: infPesos(i) == null }" data-testid="infraction-amount">
+                  {{ infPesos(i) != null ? formatPesos(infPesos(i)!) : i.smldv != null || i.uvb != null ? 'Indique los valores del año' : 'Multa sin indicar' }}
+                </strong>
+                <span class="subtle small" data-testid="infraction-units">{{ fineUnits(i) }}</span>
+              </div>
+              <span class="spacer" />
+              <span class="inf-immo" :class="{ on: i.immobilization }" data-testid="infraction-immobilization">
+                <Truck :size="26" /> {{ i.immobilization ? 'Inmovilización del vehículo' : 'No aplica inmovilización' }}
+              </span>
+            </div>
+            <h3 class="inf-title">{{ i.title }}</h3>
+            <p v-if="i.legalRefs" class="subtle small" style="margin: 0"><BookText :size="16" style="vertical-align: -3px" /> {{ i.legalRefs }}</p>
+            <ArticleBody v-if="infRest(i) || i.modifications" :text="infRest(i)" :modifications="i.modifications" :collapsed="!isOpen(i.id)" />
+            <button v-if="isLong(infRest(i))" class="btn btn-ghost btn-sm law-toggle" @click="toggleOpen(i.id)">{{ isOpen(i.id) ? 'Ver menos' : 'Ver todo' }}</button>
+            <div v-if="i.explanation" class="inf-explanation" data-testid="infraction-explanation">{{ i.explanation }}</div>
+            <div class="row" style="gap: 6px">
+              <span class="badge" :class="badge(i.validationStatus)">{{ validationStatuses[i.validationStatus] }}</span>
+            </div>
+          </article>
+          <p v-if="!infractions.length" class="card empty">
+            {{
+              favorites
+                ? 'No hay infracciones favoritas todavía.'
+                : 'Aún no hay infracciones. Con «Traer artículos» se separan solas del texto oficial (por ejemplo, «C.11. …»), o agréguelas con «+ Infracción».'
+            }}
+          </p>
+        </template>
       </div>
     </div>
 
@@ -260,7 +496,11 @@ async function saveSummary() {
         <span>Texto o extracto (copiado de la fuente oficial)</span>
         <textarea v-model="articleForm.text" class="textarea" rows="8" data-testid="article-text" />
       </label>
-      <label class="field"><span>Categoría (opcional)</span><input v-model="articleForm.category" class="input" /></label>
+      <label class="field"><span>Capítulo o categoría (opcional)</span><input v-model="articleForm.category" class="input" /></label>
+      <label class="field">
+        <span>Cómo se actualizó (una nota por línea, tal como lo dice el texto oficial)</span>
+        <textarea v-model="articleForm.modifications" class="textarea" rows="2" placeholder="Ej.: Artículo modificado por el artículo … de la Ley … de …" data-testid="article-modifications" />
+      </label>
       <label class="check">
         <input type="checkbox" :checked="articleForm.validationStatus === 'validated'" @change="articleForm.validationStatus = ($event.target as HTMLInputElement).checked ? 'validated' : 'pending'" />
         Comparé este texto con la fuente oficial
@@ -268,6 +508,45 @@ async function saveSummary() {
       <template #footer>
         <button class="btn" @click="articleForm = null">Cancelar</button>
         <button class="btn btn-primary" data-testid="save-article" @click="saveArticle">Guardar</button>
+      </template>
+    </Modal>
+
+    <div v-if="articles.length || infractions.length" class="law-fabs">
+      <button class="btn law-fab" data-testid="expand-all" @click="toggleAll"><ChevronsUpDown :size="18" /> {{ allOpen ? 'Contraer' : 'Expandir' }}</button>
+      <span class="spacer" />
+      <button v-if="scrolled" class="btn btn-primary btn-icon law-fab" aria-label="Ir arriba" data-testid="to-top" @click="toTop"><ArrowUp :size="22" /></button>
+    </div>
+
+    <Modal v-if="infForm" :title="infForm.id ? `Editar infracción ${infForm.code}` : 'Nueva infracción'" wide @close="infForm = null">
+      <div class="grid" style="grid-template-columns: 120px 1fr">
+        <label class="field"><span>Código</span><input v-model="infForm.code" class="input" placeholder="C11" data-testid="inf-code" /></label>
+        <label class="field"><span>Descripción</span><input v-model="infForm.title" class="input" data-testid="inf-title" /></label>
+      </div>
+      <label class="field">
+        <span>Texto (copiado de la fuente oficial)</span>
+        <textarea v-model="infForm.text" class="textarea" rows="5" data-testid="inf-text" />
+      </label>
+      <div class="grid" style="grid-template-columns: 1fr 1fr 1fr; align-items: end">
+        <label class="field"><span>Multa en salarios mínimos diarios</span><input v-model="infForm.smldv" class="input" inputmode="decimal" placeholder="Ej.: 15" data-testid="inf-smldv" /></label>
+        <label class="field"><span>Multa en UVB (si la norma la indica)</span><input v-model="infForm.uvb" class="input" inputmode="decimal" placeholder="Ej.: 52,28" data-testid="inf-uvb" /></label>
+        <label class="check" style="padding-bottom: 10px"><input v-model="infForm.immobilization" type="checkbox" data-testid="inf-immobilization" /> Inmovilización del vehículo</label>
+      </div>
+      <label class="field"><span>Artículos que la respaldan (opcional)</span><input v-model="infForm.legalRefs" class="input" placeholder="Ej.: Ley …: Arts. 30, 55 y 131" data-testid="inf-refs" /></label>
+      <label class="field">
+        <span>Explicación para los alumnos (opcional)</span>
+        <textarea v-model="infForm.explanation" class="textarea" rows="3" placeholder="Con sus palabras: qué es, ejemplos, qué revisar…" data-testid="inf-explanation" />
+      </label>
+      <label class="field">
+        <span>Cómo se actualizó (una nota por línea, tal como lo dice el texto oficial)</span>
+        <textarea v-model="infForm.modifications" class="textarea" rows="2" />
+      </label>
+      <label class="check">
+        <input type="checkbox" :checked="infForm.validationStatus === 'validated'" @change="infForm.validationStatus = ($event.target as HTMLInputElement).checked ? 'validated' : 'pending'" />
+        Comparé esta infracción con la fuente oficial
+      </label>
+      <template #footer>
+        <button class="btn" @click="infForm = null">Cancelar</button>
+        <button class="btn btn-primary" data-testid="inf-save" @click="saveInfraction">Guardar</button>
       </template>
     </Modal>
 
@@ -303,6 +582,118 @@ async function saveSummary() {
 </template>
 
 <style scoped>
+.law-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg);
+  padding: 6px 0;
+}
+.law-group {
+  position: sticky;
+  top: 52px;
+  z-index: 2;
+  margin: 6px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-size: 15px;
+}
+.law-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.law-card-head {
+  gap: 8px;
+}
+.law-chip {
+  background: #0f766e;
+  color: #fff;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 4px 12px;
+  font-size: 17px;
+}
+.law-heart {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--subtle);
+  padding: 4px;
+  border-radius: 8px;
+  display: inline-flex;
+}
+.law-heart.on {
+  color: #ef4444;
+}
+.law-title {
+  margin: 0;
+  text-transform: uppercase;
+  font-size: 18px;
+  letter-spacing: 0.01em;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.law-toggle {
+  justify-self: start;
+}
+.inf-fine {
+  align-items: center;
+  gap: 12px;
+}
+.inf-amount {
+  font-size: 22px;
+  color: #dc2626;
+}
+.inf-amount.muted {
+  color: var(--subtle);
+  font-size: 16px;
+}
+.inf-immo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--subtle);
+  font-weight: 600;
+}
+.inf-immo.on {
+  color: #b45309;
+}
+.inf-title {
+  margin: 0;
+  font-size: 18px;
+}
+.inf-explanation {
+  background: var(--blue-50);
+  border-radius: 10px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+.fine-values summary {
+  cursor: pointer;
+}
+.fine-values[open] {
+  display: grid;
+  gap: 10px;
+}
+.law-fabs {
+  position: sticky;
+  bottom: 16px;
+  display: flex;
+  pointer-events: none;
+  margin-top: 12px;
+  z-index: 4;
+}
+.law-fab {
+  pointer-events: auto;
+  box-shadow: var(--shadow-lg);
+}
 .article-summary {
   background: var(--blue-50);
   border-radius: 10px;

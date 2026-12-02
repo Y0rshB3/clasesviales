@@ -27,11 +27,12 @@ import {
 } from 'lucide-vue-next'
 import AudienceStage from '@shared/components/AudienceStage.vue'
 import { linkVideoProvider } from '@/lib/onlineVideo'
-import type { MonitorInfo, VideoStatus } from '@shared/types'
+import type { VideoStatus } from '@shared/types'
 import { platform } from '@shared/platform'
 import { formatDuration, optionLabel } from '@shared/format'
 import { computePace, formatClock, formatMinutes, paceLabel } from '@shared/time'
 import { api } from '@/services/api'
+import { monitorLabel, useMonitors } from '@/composables/useMonitors'
 import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import Modal from '@/components/Modal.vue'
@@ -44,7 +45,7 @@ const confirmEnd = ref(false)
 const pauseDialog = ref(false)
 const pauseMinutes = ref(10)
 const timerSeconds = ref(0)
-const monitors = ref<MonitorInfo[]>([])
+const { monitors, refresh: refreshMonitors } = useMonitors()
 const projectorDialog = ref(false)
 const warned = ref<string | null>(null)
 
@@ -156,7 +157,6 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
-  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
@@ -166,7 +166,7 @@ async function openProjector(id?: string) {
 }
 
 async function chooseProjector() {
-  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
+  await refreshMonitors()
   projectorDialog.value = true
 }
 
@@ -475,7 +475,7 @@ const seekBar = computed(() => {
     </Modal>
     <Modal v-if="projectorDialog" title="¿En qué pantalla proyectar?" @close="projectorDialog = false">
       <button v-for="m in monitors.filter((x) => !x.isMainWindow)" :key="m.id" class="btn btn-lg btn-block" @click="openProjector(m.id)">
-        <Monitor :size="20" /> {{ m.name }}
+        <Monitor :size="20" /> {{ monitorLabel(m) }}
       </button>
       <div v-if="!monitors.some((x) => !x.isMainWindow)" class="notice notice-warn">
         <TriangleAlert :size="20" class="icon" />

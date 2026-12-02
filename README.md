@@ -18,11 +18,11 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 
 | | |
 |---|---|
-| **Clases por módulos** de la duración que quiera (1 h, 1 h 30 min, 2 h u otra), partes con minutos y una barra de tiempo | **Mi pantalla y Pantalla de alumnos**: el proyector solo muestra lo que el profesor decide |
+| **Clases por módulos** de la duración que quiera (1 h, 1 h 30 min, 2 h u otra), partes con minutos y una barra de tiempo | **Mi pantalla y Pantalla de alumnos**: el proyector solo muestra lo que el profesor decide. Cada pantalla puede tener su nombre («Proyector del aula») |
 | **PowerPoint** (.pptx) convertido solo a PDF, además de **PDF** por rangos de páginas, **videos** e **imágenes** arrastrados desde el Explorador, y videos de **YouTube o Vimeo** que se ven dentro de la app. Materiales ordenados **por temas** para encontrarlos rápido | **Botón de emergencia** (tecla **B**) y pantalla de espera |
-| **Diapositivas propias**: 5 diseños simples, estilo azul, claro u oscuro, notas privadas por diapositiva y borrador con IA | Vista previa idéntica a lo que verán los alumnos |
+| **Diapositivas propias**: 5 diseños simples, estilo azul, claro u oscuro, notas privadas por diapositiva. **Importe su PowerPoint**: sus textos se editan ahí mismo, **sobre su diseño**, la IA los mejora sin cambiar el diseño y se descarga como .pptx para seguir en PowerPoint o LibreOffice | Vista previa idéntica a lo que verán los alumnos |
 | **Banco de preguntas**: pegar desde Word (correcta con `*`) o importar desde Excel | **Preguntas con celular** por el WiFi del aula: QR, código de 4 dígitos, resultados en vivo |
-| **Normativa**: artículos traídos de la página o el PDF oficial (o pegados), elegidos y resumidos en palabras simples; todo «Pendiente de validación» hasta revisarlo | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
+| **Normativa**: artículos del texto vigente (página o PDF oficial, o pegados) con cómo se actualizó cada uno («modificado por…»), numerales en bloques, favoritos e **infracciones con su multa en pesos**; resumen en palabras simples; todo «Pendiente de validación» hasta revisarlo | **Reloj de clase** privado, avisos de tiempo y pausa con cuenta regresiva |
 | **Clases dictadas**: porcentaje de aciertos, exportar a Excel y repasar las falladas | **Copias de seguridad** (.zip), copia automática al cerrar y papelera de 30 días |
 | **Asistente IA guiado, opcional y gratis** (Ollama local o Gemini): pregunta «¿Qué quiere hacer?» y arma una clase completa paso a paso (plan, diapositivas y preguntas); todo es borrador que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
 | **Demostración** con contenido de ejemplo, que se borra al salir | Funciona **sin Internet**: la red local del aula basta para los celulares |
@@ -46,11 +46,11 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 150 de 150 |
-| Interfaz, unitarias (`npm test`) | 26 de 26 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 169 de 169 |
+| Interfaz, unitarias (`npm test`) | 38 de 38 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea y temas de materiales (`npx playwright test`) | 42 de 42 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor y pantallas con nombre y normativa vigente con infracciones y PowerPoint editable sobre su diseño (`npx playwright test`) | 62 de 62 |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).

@@ -20,6 +20,8 @@ const dragging = ref(false)
 const ready = ref(false)
 
 const bare = computed(() => route.meta.bare === true)
+// Pasar de una clase o presentación a otra (por ejemplo, al duplicarla) vuelve a cargar la pantalla.
+const viewKey = computed(() => `${ui.dataVersion}:${typeof route.params.id === 'string' ? route.params.id : ''}`)
 const aiEnabled = computed(() => (ui.settings?.aiProvider ?? 'none') !== 'none')
 
 onMounted(async () => {
@@ -47,7 +49,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-if="ready && bare" style="height: 100%"><RouterView :key="ui.dataVersion" /></div>
+  <div v-if="ready && bare" style="height: 100%"><RouterView :key="viewKey" /></div>
   <div v-else-if="ready" class="shell">
     <aside class="sidebar" aria-label="Navegación">
       <div class="brand">
@@ -83,7 +85,7 @@ onMounted(async () => {
         <span class="spacer"><strong>Está viendo la demostración.</strong> Pruebe todo con tranquilidad: sus clases no se tocan y, al salir, esto se borra.</span>
         <button class="btn btn-sm" data-testid="demo-exit" @click="ui.demoDialog = 'stop'">{{ t.nav.demoExit }}</button>
       </div>
-      <RouterView :key="ui.dataVersion" />
+      <RouterView :key="viewKey" />
     </main>
   </div>
   <div v-if="dragging" class="drop-overlay">{{ dropHint ?? t.dropHere }}</div>

@@ -7,4 +7,8 @@ export type AudienceStage = { "type": "standby", title: string | null, subtitle:
 /**
  * Resumen revisado por el profesor (los borradores de la IA no se proyectan).
  */
-summary: string | null, } | { "type": "countdown", endsAtMs: number, message: string, } | { "type": "join", url: string, pin: string, qrSvg: string, wifiName: string | null, connected: number, };
+summary: string | null, 
+/**
+ * Cómo se actualizó («Artículo modificado por el artículo 15 de la Ley … de 2016»).
+ */
+modifications: Array<string>, } | { "type": "countdown", endsAtMs: number, message: string, } | { "type": "join", url: string, pin: string, qrSvg: string, wifiName: string | null, connected: number, };

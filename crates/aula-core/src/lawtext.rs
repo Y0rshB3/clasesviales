@@ -32,6 +32,30 @@ pub struct ArticleDraft {
     pub text: String,
     /// Capítulo o título de la ley donde está el artículo.
     pub category: String,
+    /// Cómo se actualizó, una nota por línea («Artículo modificado por el artículo 15
+    /// de la Ley 1811 de 2016»), tal como lo dice el texto oficial.
+    #[serde(default)]
+    pub modifications: String,
+}
+
+/// Una infracción del texto oficial (por ejemplo, «C.11. No portar…»).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InfractionDraft {
+    /// «C11».
+    pub code: String,
+    /// Primera oración.
+    pub title: String,
+    pub text: String,
+    /// Multa en salarios mínimos diarios (según el encabezado del grupo).
+    pub smldv: Option<f64>,
+    /// Multa en UVB, si el texto la indica.
+    pub uvb: Option<f64>,
+    /// El texto menciona la inmovilización del vehículo.
+    pub immobilization: bool,
+    #[serde(default)]
+    pub modifications: String,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -250,6 +274,163 @@ fn join_lines(lines: &[String]) -> String {
     cleaned
 }
 
+// ---------------------------------------------------------------------------
+// Notas de vigencia: «<Artículo modificado por el artículo 15 de la Ley 1811 de 2016.
+// El nuevo texto es el siguiente:>», «(Modificado por el art. 4 de la Ley 1383 de 2010)».
+// ---------------------------------------------------------------------------
+
+const NOTE_VERBS: &[&str] = &["modificad", "adicionad", "derogad", "subrogad", "sustituid", "reformad", "corregid", "aclarad"];
+const NOTE_STARTS: &[&str] = &[
+    "artículo", "articulo", "artículos", "articulos", "art.", "arts.", "inciso", "incisos", "numeral", "numerales", "literal",
+    "literales", "parágrafo", "paragrafo", "parágrafos", "aparte", "apartes", "texto", "título", "titulo", "capítulo", "capitulo",
+    "modificado", "modificada", "adicionado", "adicionada", "derogado", "derogada", "subrogado", "sustituido", "reformado", "corregido",
+];
+const NORM_KINDS: &[&str] = &["ley", "decreto", "decreto ley", "decreto-ley", "resolución", "resolucion", "acto legislativo"];
+
+/// ¿Menciona una norma con su número («Ley 1811», «Decreto 019 de 2012»)?
+fn cites_norm(lower: &str) -> bool {
+    NORM_KINDS.iter().any(|k| {
+        lower.match_indices(k).any(|(i, _)| {
+            let before_ok = i == 0 || !lower[..i].chars().last().is_some_and(|c| c.is_alphanumeric());
+            let after = lower[i + k.len()..].trim_start();
+            let after = after.trim_start_matches(|c: char| matches!(c, 'n' | 'o' | 'º' | '°' | '.' | ' '));
+            before_ok && after.starts_with(|c: char| c.is_ascii_digit())
+        })
+    })
+}
+
+/// ¿Es una nota de cómo se actualizó la norma? `wrapped`: venía entre < > o ( ).
+fn is_note(s: &str, wrapped: bool) -> bool {
+    let t = s.trim().trim_start_matches(['-', '•', '·']).trim();
+    let n = t.chars().count();
+    if !(15..=700).contains(&n) || (!wrapped && n > 400) {
+        return false;
+    }
+    let lower = t.to_lowercase();
+    let first = lower.split_whitespace().next().unwrap_or("");
+    let verb = NOTE_VERBS.iter().any(|v| lower.match_indices(v).any(|(i, _)| lower[i..].contains(" por ")));
+    verb && NOTE_STARTS.contains(&first) && cites_norm(&lower)
+}
+
+/// Deja la nota corta y clara: sin signos < >, sin «El nuevo texto es el siguiente»
+/// ni el título entre comillas de la ley que la modificó.
+fn clean_note(s: &str) -> String {
+    let mut t = s.trim().trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '[' | ']')).trim().trim_start_matches(['-', '•', '·']).trim().to_string();
+    let lower = t.to_lowercase();
+    for cut in ["el nuevo texto es", "cuyo texto es", "el texto es el siguiente", "el texto modificado es", "quedará así", "quedara asi"] {
+        if let Some(i) = lower.find(cut) {
+            t.truncate(i);
+            break;
+        }
+    }
+    // Títulos de leyes entre comillas: ", 'por la cual se …',".
+    let mut out = String::new();
+    let mut chars = t.chars().peekable();
+    while let Some(c) = chars.next() {
+        let close = match c {
+            '\'' | '‘' | '’' => Some(['\'', '’']),
+            '"' | '“' | '”' => Some(['"', '”']),
+            '«' => Some(['»', '»']),
+            _ => None,
+        };
+        if let Some(ends) = close {
+            let inner: String = chars.clone().take_while(|x| !ends.contains(x)).collect();
+            if inner.chars().count() > 15 && chars.clone().nth(inner.chars().count()).is_some() {
+                for _ in 0..=inner.chars().count() {
+                    chars.next();
+                }
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ").replace(" ,", ",").replace(",,", ",");
+    let out = out.trim().trim_end_matches(|c: char| matches!(c, '.' | ':' | ';' | ',') || c.is_whitespace()).to_string();
+    let mut cs = out.chars();
+    match cs.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + cs.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Saca de una línea las notas entre < > o ( ). Devuelve (texto sin las notas, notas).
+fn take_notes(line: &str) -> (String, Vec<String>) {
+    let mut notes = vec![];
+    let mut rest = String::new();
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let close = match c {
+            '<' => Some('>'),
+            '(' => Some(')'),
+            '[' => Some(']'),
+            _ => None,
+        };
+        if let Some(close) = close {
+            if let Some(j) = chars[i + 1..].iter().position(|&x| x == close) {
+                let inner: String = chars[i + 1..i + 1 + j].iter().collect();
+                if is_note(&inner, true) {
+                    notes.push(clean_note(&inner));
+                    i += j + 2;
+                    continue;
+                }
+            }
+        }
+        rest.push(c);
+        i += 1;
+    }
+    let rest = rest.trim();
+    if notes.is_empty() && is_note(rest, false) {
+        return (String::new(), vec![clean_note(rest)]);
+    }
+    (rest.to_string(), notes)
+}
+
+/// Clave para no repetir la misma nota (la versión con la fecha de publicación gana).
+fn note_key(n: &str) -> String {
+    let l = n.to_lowercase();
+    let l = l.split(", publicad").next().unwrap_or(&l);
+    l.split(" publicad").next().unwrap_or(l).trim().to_string()
+}
+
+fn add_note(list: &mut Vec<String>, note: String) {
+    if note.is_empty() {
+        return;
+    }
+    let key = note_key(&note);
+    match list.iter().position(|n| note_key(n) == key) {
+        Some(i) if list[i].chars().count() < note.chars().count() => list[i] = note,
+        Some(_) => {}
+        None => list.push(note),
+    }
+}
+
+/// Bloques de los textos oficiales consolidados que no son el texto vigente.
+#[derive(Clone, Copy, PartialEq)]
+enum Editorial {
+    /// «Notas de Vigencia»: de aquí se toman las notas con la fecha de publicación.
+    Vigencia,
+    /// Jurisprudencia, concordancias, legislación anterior (texto viejo): se omite.
+    Other,
+}
+
+fn editorial_heading(line: &str) -> Option<Editorial> {
+    let t = line.trim().trim_end_matches(':').trim().to_lowercase();
+    if t.chars().count() > 80 {
+        return None;
+    }
+    if t.starts_with("notas de vigencia") || t.starts_with("nota de vigencia") {
+        return Some(Editorial::Vigencia);
+    }
+    let other = [
+        "notas del editor", "nota del editor", "jurisprudencia vigencia", "jurisprudencia concordante", "jurisprudencia",
+        "concordancias", "doctrina concordante", "legislación anterior", "legislacion anterior", "texto original de la",
+        "texto modificado por", "texto adicionado por", "notas de la corte", "antecedentes",
+    ];
+    other.iter().any(|o| t.starts_with(o)).then_some(Editorial::Other)
+}
+
 /// Separa el texto de una norma en artículos. El texto anterior al primer artículo
 /// (considerandos, índice) se descarta. Si un número aparece dos veces (por ejemplo,
 /// en el índice), se queda el texto más largo.
@@ -259,18 +440,32 @@ pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
         first: String,
         lines: Vec<String>,
         category: String,
+        notes: Vec<String>,
+        /// Dentro de «Notas de Vigencia», «Legislación anterior»…
+        skipping: Option<Editorial>,
     }
     let mut drafts: Vec<ArticleDraft> = vec![];
     let mut current: Option<Open> = None;
     let mut category = String::new();
     let mut pending_heading: Option<String> = None;
+    let mut seen: std::collections::HashSet<String> = Default::default();
     let close = |o: Open, drafts: &mut Vec<ArticleDraft>| {
         let mut all = vec![o.first];
         all.extend(o.lines);
         let body = join_lines(&all);
-        let (title, text) = split_title(&body);
+        let (mut title, mut text) = split_title(&body);
+        // Solo el título en mayúsculas («DEROGADO.»): no hay texto.
+        if title.is_empty() && !text.contains('\n') && text.chars().count() <= 90 && !text.chars().any(|c| c.is_lowercase()) {
+            title = text.trim_end_matches('.').trim().to_string();
+            text = String::new();
+        }
+        let modifications = o.notes.join("\n");
+        // Artículo derogado: sin texto vigente, queda la nota.
+        if text.is_empty() && o.notes.iter().any(|n| n.to_lowercase().contains("derogad")) {
+            text = "Este artículo fue derogado.".into();
+        }
         if !text.is_empty() || !title.is_empty() {
-            drafts.push(ArticleDraft { number: o.number, title, text, category: o.category });
+            drafts.push(ArticleDraft { number: o.number, title, text, category: o.category, modifications });
         }
     };
     for raw in text.replace('\r', "").lines() {
@@ -278,14 +473,34 @@ pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
         if let Some(h) = section_heading(&line) {
             pending_heading = Some(h.clone());
             category = sentence_case(&h);
+            if let Some(o) = current.as_mut() {
+                o.skipping = None;
+            }
             continue;
         }
+        if let Some(kind) = editorial_heading(&line) {
+            if let Some(o) = current.as_mut() {
+                o.skipping = Some(kind);
+                continue;
+            }
+        }
         if let Some((number, rest)) = article_header(&line) {
+            // El texto anterior de un artículo (en «Legislación anterior») repite su número: se omite.
+            let legacy = current.as_ref().is_some_and(|o| o.skipping.is_some() && (o.number.eq_ignore_ascii_case(&number) || seen.contains(&number.to_lowercase())));
+            if legacy {
+                continue;
+            }
             if let Some(o) = current.take() {
                 close(o, &mut drafts);
             }
+            seen.insert(number.to_lowercase());
             pending_heading = None;
-            current = Some(Open { number, first: rest, lines: vec![], category: category.chars().take(80).collect() });
+            let (first, notes) = take_notes(&rest);
+            let mut list = vec![];
+            for n in notes {
+                add_note(&mut list, n);
+            }
+            current = Some(Open { number, first, lines: vec![], category: category.chars().take(80).collect(), notes: list, skipping: None });
             continue;
         }
         // Nombre del capítulo en la línea siguiente al encabezado («CAPÍTULO III» / «DE LAS SEÑALES»).
@@ -300,7 +515,25 @@ pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
             }
         }
         if let Some(o) = current.as_mut() {
-            o.lines.push(line.to_string());
+            match o.skipping {
+                // De las notas de vigencia se toman las de modificación (traen la fecha).
+                Some(Editorial::Vigencia) => {
+                    let t = line.trim().trim_start_matches(['-', '•', '·']).trim();
+                    if is_note(t, true) {
+                        add_note(&mut o.notes, clean_note(t));
+                    }
+                }
+                Some(Editorial::Other) => {}
+                None => {
+                    let (rest, notes) = take_notes(&line);
+                    for n in notes {
+                        add_note(&mut o.notes, n);
+                    }
+                    if !rest.is_empty() || line.trim().is_empty() {
+                        o.lines.push(rest);
+                    }
+                }
+            }
         }
     }
     if let Some(o) = current.take() {
@@ -320,6 +553,183 @@ pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
     let mut keep: Vec<usize> = best.into_values().collect();
     keep.sort_unstable();
     keep.into_iter().take(MAX_DRAFTS).map(|i| drafts[i].clone()).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Infracciones: «C. Será sancionado con multa equivalente a quince (15) salarios
+// mínimos legales diarios vigentes (smldv)…» y luego «C.11. No portar…».
+// ---------------------------------------------------------------------------
+
+/// Número escrito con cifras: «(15)», «15», «52,28» o «52.28».
+fn number_before(lower: &str, words: &[&str]) -> Option<f64> {
+    for w in words {
+        let Some(pos) = lower.find(w) else { continue };
+        let before = lower[..pos].trim_end().trim_end_matches(')').trim_end();
+        let digits: String = before.chars().rev().take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.').collect::<String>().chars().rev().collect();
+        let digits = digits.trim_matches(|c| c == '.' || c == ',');
+        if digits.is_empty() {
+            continue;
+        }
+        // «52,28» o «52.28» con decimales; «1.000» como miles.
+        let normalized = if let Some((a, b)) = digits.rsplit_once([',', '.']) {
+            if b.len() == 3 && !a.is_empty() { digits.replace(['.', ','], "") } else { format!("{}.{}", a.replace(['.', ','], ""), b) }
+        } else {
+            digits.to_string()
+        };
+        if let Ok(n) = normalized.parse::<f64>() {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// «C. Será sancionado con multa…»: (letra, smldv, uvb).
+fn infraction_group(line: &str) -> Option<(char, Option<f64>, Option<f64>)> {
+    let t = line.trim();
+    let mut cs = t.chars();
+    let letter = cs.next().filter(|c| c.is_ascii_uppercase())?;
+    if !matches!(cs.next(), Some('.' | ')')) || !matches!(cs.next(), Some(' ')) {
+        return None;
+    }
+    let lower = t.to_lowercase();
+    if !(lower.contains("multa") || lower.contains("salario") || lower.contains("smldv") || lower.contains("uvb")) {
+        return None;
+    }
+    let smldv = number_before(&lower, &["salarios mínimos", "salarios minimos", "salario mínimo", "salario minimo", "smldv"]);
+    let uvb = number_before(&lower, &["unidades de valor básico", "unidades de valor basico", "uvb"]);
+    Some((letter, smldv, uvb))
+}
+
+/// «C.11. No portar…», «C11. …», «C.11 …» → («C11», texto).
+fn infraction_code(line: &str) -> Option<(String, String)> {
+    let t = line.trim();
+    let mut cs = t.char_indices().peekable();
+    let (_, letter) = cs.next().filter(|(_, c)| c.is_ascii_uppercase())?;
+    if cs.peek().is_some_and(|(_, c)| *c == '.') {
+        cs.next();
+    }
+    if cs.peek().is_some_and(|(_, c)| *c == ' ') {
+        cs.next();
+    }
+    let mut digits = String::new();
+    while let Some(&(_, c)) = cs.peek() {
+        if c.is_ascii_digit() && digits.len() < 2 {
+            digits.push(c);
+            cs.next();
+        } else {
+            break;
+        }
+    }
+    if digits.is_empty() {
+        return None;
+    }
+    // Después del número: punto, paréntesis o guion, y un espacio.
+    let rest_start = cs.peek().map(|(i, _)| *i).unwrap_or(t.len());
+    let rest = &t[rest_start..];
+    let rest = rest.strip_prefix(['.', ')', '-', '–']).unwrap_or(rest);
+    if !rest.starts_with(' ') {
+        return None;
+    }
+    let text = rest.trim();
+    (!text.is_empty()).then(|| (format!("{letter}{}", digits.trim_start_matches('0').to_string().max(if digits.chars().all(|c| c == '0') { "0".into() } else { String::new() })), text.to_string()))
+}
+
+fn first_sentence(text: &str) -> String {
+    let t = text.lines().next().unwrap_or("").trim();
+    let mut end = t.len();
+    for (i, c) in t.char_indices() {
+        if c == ':' || (c == '.' && t[i + 1..].starts_with(' ') && t[i + 1..].trim_start().starts_with(|x: char| x.is_uppercase())) {
+            end = i + c.len_utf8();
+            break;
+        }
+    }
+    t[..end].trim().chars().take(300).collect()
+}
+
+/// Separa las infracciones del texto oficial (por lo general, el artículo de las multas).
+pub fn split_infractions(text: &str) -> Vec<InfractionDraft> {
+    struct Open {
+        code: String,
+        lines: Vec<String>,
+        smldv: Option<f64>,
+        uvb: Option<f64>,
+        notes: Vec<String>,
+    }
+    let mut out: Vec<InfractionDraft> = vec![];
+    let mut group: Option<(char, Option<f64>, Option<f64>)> = None;
+    let mut current: Option<Open> = None;
+    let mut skipping = false;
+    let close = |o: Open, out: &mut Vec<InfractionDraft>| {
+        let text = join_lines(&o.lines);
+        if text.is_empty() || out.iter().any(|d| d.code == o.code) {
+            return; // la primera vez es el texto vigente; después viene el anterior
+        }
+        let lower = text.to_lowercase();
+        out.push(InfractionDraft {
+            title: first_sentence(&text),
+            immobilization: lower.contains("inmoviliz"),
+            code: o.code,
+            text,
+            smldv: o.smldv,
+            uvb: o.uvb,
+            modifications: o.notes.join("\n"),
+        });
+    };
+    for raw in text.replace('\r', "").lines() {
+        let line = raw.replace('\u{a0}', " ");
+        if editorial_heading(&line).is_some() {
+            if let Some(o) = current.take() {
+                close(o, &mut out);
+            }
+            skipping = true;
+            continue;
+        }
+        if section_heading(&line).is_some() || article_header(&line).is_some() {
+            if let Some(o) = current.take() {
+                close(o, &mut out);
+            }
+            skipping = false;
+            group = None;
+            continue;
+        }
+        if skipping {
+            continue;
+        }
+        let (clean, notes) = take_notes(&line);
+        if let Some(g) = infraction_group(&clean) {
+            if let Some(o) = current.take() {
+                close(o, &mut out);
+            }
+            group = Some(g);
+            continue;
+        }
+        if let Some((code, rest)) = infraction_code(&clean) {
+            if let Some(o) = current.take() {
+                close(o, &mut out);
+            }
+            // Solo códigos del grupo en curso («C.11» dentro del grupo C).
+            if group.is_some_and(|(l, _, _)| code.starts_with(l)) {
+                let (_, smldv, uvb) = group.unwrap();
+                let mut list = vec![];
+                for n in notes {
+                    add_note(&mut list, n);
+                }
+                current = Some(Open { code, lines: vec![rest], smldv, uvb, notes: list });
+            }
+            continue;
+        }
+        if let Some(o) = current.as_mut() {
+            for n in notes {
+                add_note(&mut o.notes, n);
+            }
+            o.lines.push(clean);
+        }
+    }
+    if let Some(o) = current.take() {
+        close(o, &mut out);
+    }
+    out.truncate(MAX_DRAFTS);
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -642,6 +1052,84 @@ Artículo único. Disposición final de prueba.\n";
         assert_eq!(a.len(), 2);
         assert!(a[0].text.starts_with("Texto completo del primer"));
         assert_eq!(a[1].title, "Ámbito");
+    }
+
+    // Formato de los textos oficiales consolidados (notas de vigencia, texto anterior).
+    // Textos inventados para la prueba: no son normativa real.
+    const CONSOLIDATED: &str = "CAPÍTULO VIII\n\
+ESTACIONAMIENTO DE PRUEBA\n\
+ARTÍCULO 76. LUGARES PROHIBIDOS DE PRUEBA. <Artículo modificado por el artículo 15 de la Ley 9999 de 2016. El nuevo texto es el siguiente:> Está prohibido estacionar en los siguientes lugares de prueba:\n\
+1. Sobre andenes de prueba.\n\
+2. En vías de prueba, o dentro de un cruce.\n\
+<Numeral adicionado por el artículo 4 de la Ley 8888 de 2010>\n\
+3. En curvas de prueba.\n\
+PARÁGRAFO 1o. Texto del parágrafo de prueba.\n\
+Notas de Vigencia\n\
+- Artículo modificado por el artículo 15 de la Ley 9999 de 2016, 'por la cual se modifica el código de prueba de ejemplo', publicada en el Diario Oficial No. 12.345 de 21 de octubre de 2016.\n\
+Jurisprudencia Vigencia\n\
+Corte de prueba: - Artículo declarado EXEQUIBLE por la Corte mediante Sentencia C-000-03.\n\
+Legislación Anterior\n\
+Texto original de la Ley 7777 de 2002:\n\
+ARTÍCULO 76. LUGARES PROHIBIDOS DE PRUEBA. Texto viejo de prueba que ya no rige y que es mucho más largo que el texto vigente para que se note si se cuela en el resultado final.\n\
+ARTÍCULO 77. OTRO DE PRUEBA. (Modificado por el art. 2 de la Ley 6666 de 2020) Texto vigente del setenta y siete.\n\
+ARTÍCULO 78. DEROGADO DE PRUEBA. <Artículo derogado por el artículo 5 de la Ley 5555 de 2021>\n";
+
+    #[test]
+    fn official_consolidated_text_keeps_how_it_was_updated() {
+        let a = split_articles(CONSOLIDATED);
+        let numbers: Vec<&str> = a.iter().map(|d| d.number.as_str()).collect();
+        assert_eq!(numbers, vec!["76", "77", "78"]);
+        let a76 = &a[0];
+        assert_eq!(a76.title, "LUGARES PROHIBIDOS DE PRUEBA");
+        assert_eq!(a76.category, "Estacionamiento de prueba");
+        assert!(a76.text.starts_with("Está prohibido estacionar"), "sin la nota: {}", a76.text);
+        assert!(a76.text.contains("\n1. Sobre andenes de prueba.\n2. En vías de prueba"), "{}", a76.text);
+        assert!(a76.text.contains("\nPARÁGRAFO 1o. Texto del parágrafo de prueba."));
+        assert!(!a76.text.contains("Texto viejo") && !a76.text.contains("EXEQUIBLE") && !a76.text.contains("Notas de Vigencia"), "{}", a76.text);
+        // La nota se queda con la fecha de publicación y sin el título de la ley entre comillas.
+        assert_eq!(
+            a76.modifications,
+            "Artículo modificado por el artículo 15 de la Ley 9999 de 2016, publicada en el Diario Oficial No. 12.345 de 21 de octubre de 2016\n\
+             Numeral adicionado por el artículo 4 de la Ley 8888 de 2010"
+        );
+        assert_eq!(a[1].modifications, "Modificado por el art. 2 de la Ley 6666 de 2020");
+        assert_eq!(a[1].text, "Texto vigente del setenta y siete.");
+        assert_eq!(a[2].text, "Este artículo fue derogado.");
+        assert_eq!(a[2].modifications, "Artículo derogado por el artículo 5 de la Ley 5555 de 2021");
+        // Una oración que menciona una ley no es una nota.
+        let b = split_articles("Artículo 1.- Objeto.- Lo modificado por el conductor se rige por la Ley 1 de 2000.\n");
+        assert_eq!(b[0].modifications, "");
+    }
+
+    #[test]
+    fn infractions_with_fines_and_immobilization() {
+        let text = "ARTÍCULO 131. MULTAS DE PRUEBA. <Artículo modificado por el artículo 21 de la Ley 4444 de 2010> Los infractores serán sancionados así:\n\
+A. Será sancionado con multa equivalente a cuatro (4) salarios mínimos legales diarios vigentes (smldv) el conductor de prueba que incurra en:\n\
+A.1. No transitar por la derecha de la vía de prueba.\n\
+A.2. Agarrarse de otro vehículo de prueba en circulación.\n\
+C. Será sancionado con multa equivalente a quince (15) salarios mínimos legales diarios vigentes (smldv) el conductor de prueba que incurra en:\n\
+C.11. No portar el equipo de prevención y seguridad de prueba\n\
+establecido en este código.\n\
+C.35. No realizar la revisión de prueba. Además el vehículo será inmovilizado.\n\
+D. Será sancionado con multa equivalente a 52,28 UVB el conductor de prueba que incurra en:\n\
+D.1. Guiar un vehículo de prueba sin licencia.\n\
+Legislación Anterior\n\
+C.11. Texto viejo de prueba que no rige.\n\
+ARTÍCULO 132. OTRO. Texto.\n";
+        let inf = split_infractions(text);
+        let codes: Vec<&str> = inf.iter().map(|i| i.code.as_str()).collect();
+        assert_eq!(codes, vec!["A1", "A2", "C11", "C35", "D1"]);
+        assert_eq!(inf[0].smldv, Some(4.0));
+        assert_eq!(inf[2].smldv, Some(15.0));
+        assert_eq!(inf[2].text, "No portar el equipo de prevención y seguridad de prueba establecido en este código.");
+        assert_eq!(inf[2].title, "No portar el equipo de prevención y seguridad de prueba establecido en este código.");
+        assert!(!inf[2].immobilization);
+        assert!(inf[3].immobilization, "«será inmovilizado»");
+        assert_eq!(inf[3].title, "No realizar la revisión de prueba.");
+        assert_eq!(inf[4].uvb, Some(52.28));
+        assert_eq!(inf[4].smldv, None);
+        // Sin encabezado de grupo no hay infracciones (los numerales «1.» de otros artículos no cuentan).
+        assert!(split_infractions(CONSOLIDATED).is_empty());
     }
 
     #[test]

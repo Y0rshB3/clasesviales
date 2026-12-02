@@ -18,6 +18,8 @@ const guides = [
       'En Aula Digital pulse «Iniciar clase» y elija la pantalla del proyector. La pantalla de alumnos empieza en espera.',
       'Pulse «Mostrar» o la flecha derecha para empezar. La tecla B oculta todo al instante.',
       'Si se desconecta el cable, la clase sigue en Mi pantalla. Al reconectarlo, pulse «Volver a proyectar».',
+      '¿Cuál es cuál? En Ajustes → Proyector póngale nombre a cada pantalla (por ejemplo, «Proyector del aula») y use «Probar aquí»: muestra ese nombre en grande.',
+      'Si arrastra la ventana de Aula Digital a otra pantalla, Ajustes se actualiza solo y la pantalla de alumnos pasa a la otra.',
     ],
   },
   {
@@ -65,7 +67,7 @@ const guides = [
   },
   {
     id: 'diapositivas',
-    title: 'Crear diapositivas en Aula Digital',
+    title: 'Crear diapositivas en Aula Digital (o traer su PowerPoint)',
     steps: [
       'En el editor de la clase, pulse «Diapositivas» en la parte donde las quiere usar (o en Materiales → «Crear diapositivas»).',
       'Elija un diseño para cada diapositiva: Portada, Título y viñetas, Imagen y texto, Idea clave o Comparar.',
@@ -73,6 +75,20 @@ const guides = [
       'Las notas privadas de cada diapositiva solo aparecen en Mi pantalla durante la clase.',
       'Elija el estilo (Azul, Claro u Oscuro). Todo se guarda solo.',
       'Con el Asistente IA puede pedir un borrador de diapositivas sobre un tema y luego corregirlo.',
+      '«Importar PowerPoint o PDF» trae sus páginas al editor. Cada forma dice si conserva su diseño o lo cambia. «Igual que el original» conserva su diseño.',
+      'En un PowerPoint (.pptx), toque un texto de la diapositiva y escriba ahí mismo: el fondo, las imágenes y los colores no cambian. «Restaurar» vuelve al original.',
+      '«Mejorar con IA» en una página de PowerPoint reescribe los textos en su lugar, sin cambiar el diseño. Usted decide si los usa.',
+      '«Descargar como PowerPoint» guarda su archivo con los textos cambiados, para seguir en PowerPoint o LibreOffice Impress.',
+    ],
+  },
+  {
+    id: 'normativa',
+    title: 'Normativa: artículos vigentes e infracciones',
+    steps: [
+      'Traiga el texto vigente (consolidado) desde la página o el PDF oficial con «Traer artículos». Transiteca y otros servicios de suscripción no se copian.',
+      'Cada artículo muestra cómo se actualizó («modificado por…», con la ley y la fecha), sus numerales en bloques y sus parágrafos. Las notas de vigencia y el texto anterior no se mezclan.',
+      'Toque el corazón para guardar favoritos y use «Solo favoritos». «Expandir» abre todos los artículos.',
+      'En Infracciones escriba los valores oficiales del año (UVB y salario mínimo diario): las multas se calculan en pesos. Aula Digital no inventa esos valores.',
     ],
   },
   {

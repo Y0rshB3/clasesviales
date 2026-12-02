@@ -2,7 +2,7 @@
 // Lo que ven los alumnos. Recibe SOLO un AudienceView (sin datos privados).
 // Se usa en la pantalla de alumnos y como "copia en vivo" en Mi pantalla.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { AudienceView, VideoStatus } from '../types'
+import type { AudienceView, SlideTextBox, VideoStatus } from '../types'
 import { platform } from '../platform'
 import { formatClock } from '../time'
 import { optionLabel } from '../format'
@@ -10,14 +10,17 @@ import PdfCanvas from './PdfCanvas.vue'
 import VideoPlayer from './VideoPlayer.vue'
 import OnlineVideoPlayer from './OnlineVideoPlayer.vue'
 import SlideView from './SlideView.vue'
+import ArticleBody from './ArticleBody.vue'
 
 const props = defineProps<{
   view: AudienceView
   /** Copia en Mi pantalla: el video va sin sonido si el proyector está abierto. */
   muted?: boolean
   reportVideo?: boolean
+  /** Editor de diapositivas: textos de un PowerPoint que se escriben ahí mismo. */
+  edit?: { boxes: SlideTextBox[]; active: string | null }
 }>()
-const emit = defineEmits<{ videoStatus: [s: VideoStatus] }>()
+const emit = defineEmits<{ videoStatus: [s: VideoStatus]; activate: [id: string | null]; change: [id: string, text: string] }>()
 
 const now = ref(Date.now())
 let timer: number | undefined
@@ -45,6 +48,14 @@ function percent(i: number): number {
   const total = s.counts.reduce((a, b) => a + b, 0)
   return total === 0 ? 0 : Math.round((s.counts[i] * 100) / total)
 }
+
+/** Artículos largos (muchos numerales) con letra más chica, para que quepan. */
+const articleSize = computed(() => {
+  const st = props.view.stage
+  if (st.type !== 'article') return undefined
+  const n = st.text.length + st.modifications.join(' ').length
+  return n > 1400 ? '2cqh' : n > 900 ? '2.4cqh' : n > 500 ? '2.9cqh' : undefined
+})
 </script>
 
 <template>
@@ -81,7 +92,13 @@ function percent(i: number): number {
     />
 
     <!-- Diapositiva propia -->
-    <SlideView v-else-if="stage.type === 'slide'" :slide="stage.slide" />
+    <SlideView
+      v-else-if="stage.type === 'slide'"
+      :slide="stage.slide"
+      :edit="edit"
+      @activate="(id) => emit('activate', id)"
+      @change="(id, t) => emit('change', id, t)"
+    />
 
     <!-- Video en línea (YouTube, Vimeo o un archivo en Internet) -->
     <template v-else-if="stage.type === 'online_video'">
@@ -130,9 +147,9 @@ function percent(i: number): number {
       <template v-if="stage.summary">
         <p class="article-summary-label">En palabras simples</p>
         <div class="article-summary">{{ stage.summary }}</div>
-        <div class="article-text article-text--official">{{ stage.text }}</div>
+        <div class="article-text article-text--official"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
       </template>
-      <div v-else class="article-text">{{ stage.text }}</div>
+      <div v-else class="article-text" :style="{ fontSize: articleSize }"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
       <p v-if="stage.pendingValidation" class="article-note">Texto pendiente de validación con la fuente oficial.</p>
     </article>
 

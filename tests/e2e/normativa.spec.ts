@@ -21,6 +21,24 @@ const HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>
 <p>Artículo 4.- Peatones y semáforo.- El peatón de prueba cruza con la figura verde.</p>
 </body></html>`
 
+// Formato de los textos oficiales consolidados: nota de modificación, notas de vigencia,
+// texto anterior (que no se debe colar) y las infracciones con su multa.
+const CODE_HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Código de prueba de tránsito</title></head><body>
+<h2>CAPÍTULO VIII</h2><h3>ESTACIONAMIENTO DE PRUEBA</h3>
+<p>ARTÍCULO 76. LUGARES PROHIBIDOS DE PRUEBA. &lt;Artículo modificado por el artículo 15 de la Ley 9999 de 2016. El nuevo texto es el siguiente:&gt; Está prohibido estacionar vehículos de prueba en los siguientes lugares:</p>
+<p>1. Sobre andenes de prueba.</p><p>2. En curvas de prueba.</p><p>3. En puentes de prueba.</p>
+<p>PARÁGRAFO. Texto del parágrafo de prueba.</p>
+<p>Notas de Vigencia</p>
+<p>- Artículo modificado por el artículo 15 de la Ley 9999 de 2016, 'por la cual se modifica el código de prueba', publicada en el Diario Oficial No. 12.345 de 21 de octubre de 2016.</p>
+<p>Legislación Anterior</p><p>Texto original de la Ley 7777 de 2002:</p>
+<p>ARTÍCULO 76. LUGARES PROHIBIDOS DE PRUEBA. Texto viejo de prueba que ya no rige.</p>
+<h2>CAPÍTULO IX</h2><h3>SANCIONES DE PRUEBA</h3>
+<p>ARTÍCULO 131. MULTAS DE PRUEBA. Los infractores de prueba serán sancionados así:</p>
+<p>C. Será sancionado con multa equivalente a quince (15) salarios mínimos legales diarios vigentes (smldv) el conductor de prueba que incurra en cualquiera de las siguientes infracciones:</p>
+<p>C.11. No portar el equipo de prevención y seguridad de prueba.</p>
+<p>C.35. No realizar la revisión de prueba. Además el vehículo será inmovilizado.</p>
+</body></html>`
+
 const PDF_HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:14px;margin:40px}</style></head><body>
 <p>DECRETO DE PRUEBA</p>
 <p>Art. 10.- Cinturón de prueba.- Todos los ocupantes usan el cinturón de ejemplo.</p>
@@ -55,6 +73,10 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
       if (req.url === '/ley.html') {
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         return res.end(HTML)
+      }
+      if (req.url === '/codigo.html') {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        return res.end(CODE_HTML)
       }
       if (req.url === '/decreto-de-prueba.pdf') {
         res.setHeader('Content-Type', 'application/pdf')
@@ -104,11 +126,12 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
     await expect(teacher.getByText('Se guardaron 2 artículos').last()).toBeVisible()
     const cards = teacher.getByTestId('article-card')
     await expect(cards).toHaveCount(2)
-    await expect(cards.first()).toContainText('Artículo 2 · Prioridad del peatón')
+    await expect(cards.first()).toContainText('Artículo 2')
+    await expect(cards.first()).toContainText('Prioridad del peatón')
     await expect(cards.first()).toContainText('En los pasos de prueba, el peatón cruza primero.')
     await expect(cards.first()).not.toContainText('Esta segunda parte')
     await expect(cards.first()).toContainText('Pendiente de validación')
-    await expect(cards.first()).toContainText('De los peatones')
+    await expect(teacher.getByTestId('law-group').first()).toContainText('De los peatones')
   })
 
   test('2. Desde el PDF oficial (por su dirección) a la misma fuente', async () => {
@@ -183,6 +206,98 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
     await expect(stage).toContainText('Con luz roja hay que detenerse antes de la línea.')
     await expect(stage).toContainText('Texto pendiente de validación')
     await shot(audience, '45-alumnos-resumen')
+    await invoke(teacher, 'classroom.end')
+    await audience.close()
+  })
+
+  test('5. Texto vigente: cómo se actualizó, numerales y favoritos', async () => {
+    await teacher.getByTestId('import-law').click()
+    await teacher.getByTestId('law-url').fill(`${SITE}/codigo.html`)
+    await teacher.getByTestId('law-fetch').click()
+    await expect(teacher.getByTestId('law-found')).toContainText('2 artículos')
+    await expect(teacher.getByTestId('law-found')).toContainText('2 infracciones')
+    const row = teacher.getByTestId('law-row').first()
+    await expect(row.getByTestId('law-row-mod')).toHaveText(
+      'Artículo modificado por el artículo 15 de la Ley 9999 de 2016, publicada en el Diario Oficial No. 12.345 de 21 de octubre de 2016',
+    )
+    await expect(row).not.toContainText('Texto viejo')
+    await teacher.getByTestId('law-select-all').click()
+    await teacher.getByTestId('law-tab-infractions').click()
+    await expect(teacher.getByTestId('law-inf-row')).toHaveCount(2)
+    await expect(teacher.getByTestId('law-inf-row').nth(1)).toContainText('Inmovilización')
+    await teacher.getByTestId('law-select-all').click()
+    await expect(teacher.getByTestId('law-source-name')).toHaveValue('Código de prueba de tránsito')
+    await teacher.getByTestId('law-save').click()
+    await expect(teacher.getByText('Se guardaron 2 artículos y 2 infracciones').last()).toBeVisible()
+
+    const card = teacher.getByTestId('article-card').filter({ hasText: 'Artículo 76' })
+    await expect(card).toContainText('LUGARES PROHIBIDOS DE PRUEBA')
+    await expect(card.getByTestId('law-note')).toContainText('Ley 9999 de 2016, publicada en el Diario Oficial No. 12.345 de 21 de octubre de 2016')
+    await expect(teacher.getByTestId('law-group').first()).toContainText('Estacionamiento de prueba')
+    // Plegado: dos numerales; «Ver todo» muestra los tres y el parágrafo.
+    await expect(card.getByTestId('law-item')).toHaveCount(2)
+    await card.getByTestId('article-toggle').click()
+    await expect(card.getByTestId('law-item')).toHaveCount(3)
+    await expect(card.getByTestId('law-paragraph')).toHaveText('PARÁGRAFO. Texto del parágrafo de prueba.')
+    await expect(card).not.toContainText('Texto viejo')
+    // Favoritos.
+    await card.getByTestId('article-favorite').click()
+    await expect(card.getByTestId('article-favorite')).toHaveAttribute('aria-pressed', 'true')
+    await teacher.getByTestId('only-favorites').click()
+    await expect(teacher.getByTestId('article-card')).toHaveCount(1)
+    await teacher.getByTestId('expand-all').click()
+    await shot(teacher, '59-normativa-como-codigo')
+    await teacher.getByTestId('only-favorites').click()
+    await teacher.getByTestId('expand-all').click()
+  })
+
+  test('6. Infracciones con su multa en pesos e inmovilización', async () => {
+    await teacher.getByTestId('tab-infractions').click()
+    const cards = teacher.getByTestId('infraction-card')
+    await expect(cards).toHaveCount(2)
+    const c11 = cards.filter({ hasText: 'C11' })
+    // Sin los valores del año no se inventa el valor en pesos.
+    await expect(c11.getByTestId('infraction-amount')).toHaveText('Indique los valores del año')
+    await expect(c11.getByTestId('infraction-units')).toHaveText('15 SMLDV')
+    await expect(c11.getByTestId('infraction-immobilization')).toHaveText('No aplica inmovilización')
+    await expect(cards.filter({ hasText: 'C35' }).getByTestId('infraction-immobilization')).toHaveText('Inmovilización del vehículo')
+    // Valores inventados para la prueba (no son los oficiales).
+    await teacher.getByTestId('fine-year').fill('2099')
+    await teacher.getByTestId('fine-uvb').fill('10.000')
+    await teacher.getByTestId('fine-smldv').fill('40.000')
+    await teacher.getByTestId('fine-save').click()
+    await expect(c11.getByTestId('infraction-amount')).toHaveText('$ 600.000')
+    // Con la multa en UVB, se calcula con la UVB; y una explicación para los alumnos.
+    await c11.getByTestId('infraction-edit').click()
+    await teacher.getByTestId('inf-uvb').fill('52,28')
+    await teacher.getByTestId('inf-refs').fill('Código de prueba: Arts. 30 y 131')
+    await teacher.getByTestId('inf-explanation').fill('Revise antes de salir: equipo de prevención completo.')
+    await teacher.getByTestId('inf-save').click()
+    await expect(c11.getByTestId('infraction-amount')).toHaveText('$ 522.800')
+    await expect(c11.getByTestId('infraction-units')).toHaveText('52,28 UVB • 15 SMLDV')
+    await expect(c11).toContainText('Código de prueba: Arts. 30 y 131')
+    await expect(c11.getByTestId('infraction-explanation')).toContainText('equipo de prevención completo')
+    await c11.getByTestId('infraction-favorite').click()
+    await expect(c11.getByTestId('infraction-favorite')).toHaveAttribute('aria-pressed', 'true')
+    // Buscar «c 11» la encuentra.
+    await teacher.getByLabel('Buscar artículos').fill('c 11')
+    await expect(cards).toHaveCount(1)
+    await shot(teacher, '60-infracciones')
+    await teacher.getByLabel('Buscar artículos').fill('')
+    await teacher.getByTestId('tab-articles').click()
+
+    // En clase, el proyector muestra cómo se actualizó y los numerales en bloques.
+    const art = ((await invoke(teacher, 'legal.articles', { search: 'LUGARES PROHIBIDOS' })) as { id: string }[])[0]
+    const cls = await invoke(teacher, 'classes.create', { title: 'Estacionamiento de prueba', templateId: 'builtin:empty' })
+    await invoke(teacher, 'items.add', { blockId: cls.blocks[0].id, itemType: 'article', refId: art.id })
+    const audience = await (await teacher.context().browser()!.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 })).newPage()
+    await audience.goto('/audience.html')
+    await invoke(teacher, 'classroom.start', { classId: cls.id })
+    await invoke(teacher, 'classroom.show')
+    const stage = audience.getByTestId('audience-stage')
+    await expect(stage.getByTestId('law-note')).toContainText('Artículo modificado por el artículo 15 de la Ley 9999 de 2016')
+    await expect(stage.getByTestId('law-item')).toHaveCount(3)
+    await shot(audience, '61-alumnos-articulo-numerales')
     await invoke(teacher, 'classroom.end')
     await audience.close()
   })

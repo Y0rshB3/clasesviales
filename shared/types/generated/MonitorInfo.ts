@@ -8,4 +8,8 @@ id: string, name: string, width: number, height: number, x: number, y: number, s
 /**
  * Monitor donde está Mi pantalla.
  */
-isMainWindow: boolean, };
+isMainWindow: boolean, 
+/**
+ * Nombre que le puso el profesor (por ejemplo, «Proyector del aula»).
+ */
+nickname: string, };

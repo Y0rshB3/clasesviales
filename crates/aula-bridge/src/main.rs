@@ -76,6 +76,7 @@ fn monitor(id: &str, name: &str, x: i32, main: bool) -> MonitorInfo {
         scale: 1.0,
         primary: main,
         is_main_window: main,
+        nickname: String::new(),
     }
 }
 

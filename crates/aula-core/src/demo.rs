@@ -280,9 +280,14 @@ fn legal_example(conn: &Connection) -> AppResult<()> {
             number: "Ejemplo".into(),
             title: "Así se ve un artículo pendiente de validación".into(),
             text: "Aquí va el texto exacto del artículo, copiado de la ley o el reglamento oficial de su país. \
-                   Mientras usted no lo compare con la fuente oficial, Aula Digital lo marca como «Pendiente de validación»."
+                   Mientras usted no lo compare con la fuente oficial, Aula Digital lo marca como «Pendiente de validación». \
+                   Los numerales se ven como bloques:\n\
+                   1. Primer numeral de ejemplo.\n\
+                   2. Segundo numeral de ejemplo.\n\
+                   PARÁGRAFO. Así se ve un parágrafo de ejemplo."
                 .into(),
             category: "Ejemplo".into(),
+            modifications: "Ejemplo de nota: aquí se ve cómo se actualizó el artículo (por qué ley y en qué año), tal como lo dice el texto oficial".into(),
             validation_status: Some(ValidationStatus::Pending),
         },
     )?;

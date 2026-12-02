@@ -11,6 +11,26 @@ export function bulletLines(text: string): string[] {
 
 /** Versión que se proyecta: nunca incluye las notas privadas. */
 export function toPublic(s: Slide, theme: SlideTheme): PublicSlide {
+  if (s.layout === 'page') {
+    // Solo la página original y los textos que el profesor cambió (con el fondo sin textos).
+    const edited = (s.texts ?? []).filter((t) => t.text !== t.original)
+    return {
+      layout: 'page',
+      theme,
+      title: '',
+      body: '',
+      imageId: null,
+      leftTitle: '',
+      left: '',
+      rightTitle: '',
+      right: '',
+      pdfId: s.pdfId,
+      pdfPage: Math.max(1, s.pdfPage),
+      bgId: s.pdfId && (s.texts ?? []).length ? `${s.pdfId}~fondo` : null,
+      texts: edited,
+      aspect: s.aspect ?? 0,
+    }
+  }
   return {
     layout: s.layout,
     theme,
@@ -21,5 +41,10 @@ export function toPublic(s: Slide, theme: SlideTheme): PublicSlide {
     left: s.left,
     rightTitle: s.rightTitle,
     right: s.right,
+    pdfId: null,
+    pdfPage: 0,
+    bgId: null,
+    texts: [],
+    aspect: 0,
   }
 }

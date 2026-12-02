@@ -38,7 +38,7 @@ pub struct AiStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AiRequest {
-    /// questions, class_plan, explain_article, summarize_article, improve_text, examples, objectives
+    /// questions, class_plan, slides, improve_slide, explain_article, summarize_article, improve_text, examples, objectives
     pub action: String,
     #[serde(default)]
     pub topic: String,
@@ -96,8 +96,36 @@ pub struct AiResult {
     pub text: String,
     /// Borrador de diapositivas (acción `slides`).
     pub slides: Vec<crate::slides::Slide>,
+    /// Textos mejorados de un PowerPoint, por cuadro (acción `improve_texts`).
+    pub texts: Vec<AiText>,
     /// Avisos para el profesor (p. ej., "se descartaron 2 preguntas mal formadas").
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiText {
+    pub id: String,
+    pub text: String,
+}
+
+/// Textos de la IA para los mismos cuadros que se enviaron, sin cuadros inventados
+/// ni textos mucho más largos (deben caber en el diseño).
+pub fn validate_texts(v: &Value, sent: &[AiText]) -> Vec<AiText> {
+    v["texts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|t| {
+            let id = t["id"].as_str()?.to_string();
+            let original = sent.iter().find(|s| s.id == id)?;
+            let max = (original.text.chars().count() * 2).max(original.text.chars().count() + 60);
+            let text = crate::util::clean_text(t["text"].as_str()?, max);
+            (!text.is_empty()).then_some(AiText { id, text })
+        })
+        .collect()
 }
 
 const SYSTEM: &str = "Eres un asistente para un profesor de clases teóricas de conducción. \
@@ -492,9 +520,18 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
         items: vec![],
         text: String::new(),
         slides: vec![],
+        texts: vec![],
         warnings: vec![],
     };
+    // Cuadros de texto de un PowerPoint (acción `improve_texts`), tal como los envió la interfaz.
+    let sent_texts: Vec<AiText> = if req.action == "improve_texts" { serde_json::from_str(&req.text).unwrap_or_default() } else { vec![] };
     let list_schema = json!({ "type": "object", "properties": { "items": { "type": "array", "items": { "type": "string" } } }, "required": ["items"] });
+    let slides_schema = json!({ "type": "object", "properties": { "slides": { "type": "array", "items": { "type": "object", "properties": {
+        "layout": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" },
+        "leftTitle": { "type": "string" }, "left": { "type": "string" }, "rightTitle": { "type": "string" },
+        "right": { "type": "string" }, "notes": { "type": "string" } }, "required": ["layout", "title"] } } },
+        "required": ["slides"] });
+    const SLIDE_FORMAT: &str = "Formato: {\"slides\":[{\"layout\":\"bullets\",\"title\":\"…\",\"body\":\"…\",\"leftTitle\":\"\",\"left\":\"\",\"rightTitle\":\"\",\"right\":\"\",\"notes\":\"…\"}]}";
     let (prompt, schema) = match req.action.as_str() {
         "questions" => {
             if topic.is_empty() && articles.is_empty() && text.is_empty() {
@@ -534,22 +571,59 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                 return Err(AppError::user("Escriba el tema de la presentación."));
             }
             let count = req.count.unwrap_or(6).clamp(3, 15);
+            let about = if topic.is_empty() { "el material del profesor".to_string() } else { format!("«{topic}»") };
+            // Con material del profesor (por ejemplo, su PowerPoint), la IA solo ordena lo que ya dice.
+            let material = if text.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "Usa SOLO la información del material del profesor: no agregues datos, cifras, multas ni normas que no \
+                     estén en él. Conserva su orden. Ignora números de página y encabezados repetidos.\nMaterial del profesor:\n{text}\n"
+                )
+            };
             (
                 format!(
-                    "Propón una presentación de {count} diapositivas para una clase teórica de conducción sobre «{topic}». \
+                    "Propón una presentación de {count} diapositivas para una clase teórica de conducción sobre {about}. \
                      Diseños posibles (layout): title (portada: title y body como subtítulo), bullets (title y body con 3 a 5 \
                      viñetas, una por línea, frases cortas), big_text (title: una idea clave muy breve; body: aclaración), \
                      compare (title; leftTitle/left y rightTitle/right con viñetas). Empieza con una portada y termina con un \
-                     resumen. En notes escribe una sugerencia breve para el profesor. No cites leyes ni artículos.\n{}{}\
-                     Formato: {{\"slides\":[{{\"layout\":\"bullets\",\"title\":\"…\",\"body\":\"…\",\"leftTitle\":\"\",\"left\":\"\",\"rightTitle\":\"\",\"right\":\"\",\"notes\":\"…\"}}]}}",
+                     resumen. En notes escribe una sugerencia breve para el profesor. No cites leyes ni artículos.\n{}{material}{SLIDE_FORMAT}",
                     articles_context(&articles),
-                    if text.is_empty() { String::new() } else { format!("Material del profesor:\n{text}\n") }
                 ),
-                json!({ "type": "object", "properties": { "slides": { "type": "array", "items": { "type": "object", "properties": {
-                    "layout": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" },
-                    "leftTitle": { "type": "string" }, "left": { "type": "string" }, "rightTitle": { "type": "string" },
-                    "right": { "type": "string" }, "notes": { "type": "string" } }, "required": ["layout", "title"] } } },
-                    "required": ["slides"] }),
+                slides_schema.clone(),
+            )
+        }
+        "improve_texts" => {
+            if sent_texts.is_empty() {
+                return Err(AppError::user("Esta diapositiva no tiene textos para mejorar."));
+            }
+            let list = serde_json::to_string(&sent_texts)?;
+            (
+                format!(
+                    "Mejora la redacción de los textos de esta diapositiva de una clase teórica de conducción. Cada texto está en \
+                     un lugar fijo del diseño: conserva su sentido y más o menos la misma cantidad de palabras y de líneas, para \
+                     que quepa. Corrige la ortografía. No agregues datos, cifras, multas ni normas, y no cites artículos. Si un \
+                     texto ya está bien (un nombre, un número, una fecha), déjalo igual. Responde con los mismos id.\n\
+                     Textos: {list}\n\
+                     Formato: {{\"texts\":[{{\"id\":\"…\",\"text\":\"…\"}}]}}"
+                ),
+                json!({ "type": "object", "properties": { "texts": { "type": "array", "items": { "type": "object", "properties": {
+                    "id": { "type": "string" }, "text": { "type": "string" } }, "required": ["id", "text"] } } }, "required": ["texts"] }),
+            )
+        }
+        "improve_slide" => {
+            if text.is_empty() {
+                return Err(AppError::user("Esta diapositiva no tiene texto para mejorar."));
+            }
+            (
+                format!(
+                    "Mejora esta diapositiva de una clase teórica de conducción para proyectarla: un título corto y claro y \
+                     entre 3 y 5 viñetas breves (una por línea, en body). Conserva su contenido: no agregues datos, cifras, \
+                     multas ni normas que no estén en el texto, y no cites artículos. Corrige la ortografía. Si compara dos \
+                     cosas, usa layout compare; si es una sola idea, big_text. En notes, una sugerencia breve para el profesor. \
+                     Devuelve UNA sola diapositiva.\nTexto de la diapositiva:\n{text}\n{SLIDE_FORMAT}"
+                ),
+                slides_schema.clone(),
             )
         }
         "explain_article" => {
@@ -635,6 +709,14 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                 "slides" => {
                     result.slides = validate_slides(&v);
                     !result.slides.is_empty()
+                }
+                "improve_slide" => {
+                    result.slides = validate_slides(&v).into_iter().take(1).collect();
+                    !result.slides.is_empty()
+                }
+                "improve_texts" => {
+                    result.texts = validate_texts(&v, &sent_texts);
+                    !result.texts.is_empty()
                 }
                 "class_plan" => {
                     result.plan = v["blocks"]

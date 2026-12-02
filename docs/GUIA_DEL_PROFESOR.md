@@ -107,6 +107,65 @@ En clase se avanzan igual que una presentación, con las flechas o el presentado
 
 Con el **Asistente IA → Diapositivas** puede pedir un borrador sobre un tema y luego corregirlo en el editor.
 
+### Traer su PowerPoint o PDF al editor
+
+En el editor de diapositivas, pulse **Importar PowerPoint o PDF**:
+
+1. **¿Qué presentación?** Pulse **Elegir un archivo…** (un PowerPoint se convierte solo y queda también en Materiales) o elija una que ya tenga.
+2. **¿Qué páginas?** Por ejemplo, de la 1 a la 12.
+3. **¿Cómo quiere traerlas?** Cada opción dice si **conserva su diseño** o lo **cambia**:
+   - **Igual que el original** *(conserva su diseño)*: cada página se ve tal cual, con sus imágenes de señales y sus colores. Si es un **PowerPoint (.pptx)**, sus textos se cambian ahí mismo, sobre el diseño (vea abajo). Puede agregarle **notas privadas** a cada una.
+   - **Que la IA mejore los textos** *(conserva su diseño, solo en PowerPoint)*: es igual que el original, pero la IA reescribe cada texto más claro, en su mismo lugar. Es un borrador: revíselo.
+   - **En el diseño de Aula Digital** *(cambia el diseño)*: toma solo el texto de cada página y lo pone en título y viñetas, con el diseño simple de Aula Digital. La app quita sola los encabezados, pies y números de página que se repiten.
+   - **Que la IA arme diapositivas nuevas** *(cambia el diseño)*: la IA lee el texto y propone diapositivas nuevas con el diseño de Aula Digital, **usando solo lo que dice su presentación**, sin agregar datos, cifras ni normas.
+
+![Importar un PowerPoint con su diseño](capturas/62-importar-con-diseno.jpg)
+
+- Si la presentación era nueva, las páginas reemplazan la portada vacía y la presentación toma el nombre del archivo. Si no, se agregan después de la diapositiva elegida. Si se arrepiente, pulse **Deshacer**.
+- Puede mezclar en una misma presentación páginas originales con diapositivas propias.
+- **Pasar al diseño de Aula Digital**, en una página original, la convierte en título y viñetas. Las imágenes de esa página no se conservan.
+
+![Página original en el editor](capturas/56-pagina-original.jpg)
+
+### Cambiar los textos de su PowerPoint, sobre su diseño
+
+En las páginas de un PowerPoint (.pptx), Aula Digital reconoce dónde está cada texto: su lugar, su tamaño, su color y su letra.
+
+- **Toque un texto en la diapositiva** y escriba ahí mismo. También puede cambiarlo en el panel de la derecha, donde hay un cuadro por cada texto.
+- **Restaurar** vuelve al texto original.
+- El fondo, las imágenes, las formas y los colores **no cambian**: donde cambió un texto, se borra el original y se escribe el nuevo encima. Lo que no tocó se ve exactamente como en su PowerPoint.
+- La primera vez tarda unos segundos: Aula Digital convierte una copia sin textos para tener el fondo.
+
+![Texto editado sobre el diseño](capturas/63-powerpoint-texto-editable.jpg)
+
+En el proyector se ve el diseño original con el texto nuevo:
+
+![En el proyector](capturas/64-alumnos-powerpoint-editado.jpg)
+
+**Descargar como PowerPoint:** este botón, arriba en el editor, guarda una copia de su PowerPoint original con los textos cambiados. Puede seguir editándola en **PowerPoint** o en **LibreOffice Impress** (gratuito): el diseño, las imágenes y las animaciones del archivo siguen ahí. Las diapositivas propias de Aula Digital no se incluyen.
+
+Tenga en cuenta:
+- Aula Digital no es un PowerPoint completo: cambia los textos, pero no mueve imágenes ni formas. Para eso, descárguelo y ábralo en PowerPoint o Impress.
+- Si su PowerPoint usa una letra que no está en este equipo, el texto que cambie se verá con una letra parecida. Lo que no cambie se ve con la original.
+- Las tablas y los gráficos quedan como parte del diseño.
+- Si agregó el PowerPoint antes de esta versión, vuelva a agregar el archivo .pptx con **Importar PowerPoint o PDF → Elegir un archivo** (no se duplica). Luego, en sus páginas, pulse **Editar los textos sobre el diseño**.
+
+### Mejorar una diapositiva con la IA
+
+Elija la diapositiva y pulse **Mejorar con IA**:
+
+- En una **página de PowerPoint con textos editables**, la IA reescribe cada texto más claro **en su mismo lugar**: el diseño no cambia. Usted ve la propuesta y pulsa **Usar estos textos** o **Descartar**.
+- En una diapositiva de Aula Digital (o una página sin textos editables), la IA propone una versión más clara (título corto y 3 a 5 viñetas), con el mismo contenido y la ortografía corregida.
+
+![Propuesta de la IA](capturas/55-mejorar-con-ia.jpg)
+
+Usted decide qué hacer con la propuesta:
+- **Usar en lugar de la actual:** sus notas privadas se conservan.
+- **Agregar como diapositiva nueva.**
+- **Descartar.**
+
+Con la IA en línea (Gemini), antes de enviar nada la app le pregunta si acepta. Con la IA de este equipo (Ollama), nada sale del computador.
+
 ---
 
 ## 3. Cargar preguntas rápido
@@ -156,6 +215,40 @@ Aula Digital separa el texto en artículos. Use la búsqueda (por ejemplo, «pea
 
 > Todo lo que se trae así queda **«Pendiente de validación»** hasta que usted lo compare con el texto oficial vigente. Transiteca y otros servicios de suscripción no se pueden copiar: use siempre la fuente oficial.
 
+### El texto vigente, como en un código de consulta
+
+Traiga el texto **vigente** (el consolidado, con sus modificaciones). En Colombia, por ejemplo, lo publican la Secretaría del Senado y Función Pública. Aula Digital ordena lo que trae:
+
+- **Cómo se actualizó cada artículo.** Arriba del texto aparece, por ejemplo, «Artículo modificado por el artículo 15 de la Ley … de 2016, publicada en el Diario Oficial … de 21 de octubre de 2016». Se toma tal como lo dice el texto oficial.
+- **Solo el texto que rige.** Las «Notas de Vigencia», la jurisprudencia y la «Legislación anterior» (el texto viejo) no se mezclan con el artículo.
+- **Numerales y parágrafos en bloques,** fáciles de leer en clase. Cada artículo se muestra plegado con **Ver todo**. El botón **Expandir** de abajo abre todos y **↑** vuelve arriba.
+- **Por capítulo**, como en el índice de la norma.
+- **Favoritos ♥:** toque el corazón de los artículos que más usa y filtre con **Solo favoritos**.
+
+![Normativa como un código de consulta](capturas/59-normativa-como-codigo.jpg)
+
+En el proyector, el artículo se ve igual, con la nota de cómo se actualizó:
+
+![Artículo en el proyector](capturas/61-alumnos-articulo-numerales.jpg)
+
+### Infracciones con su multa
+
+Si el texto trae el artículo de las multas («C. Será sancionado con multa equivalente a quince (15) salarios mínimos…» y luego «C.11. …»), al traerlo aparece también la pestaña **Infracciones**. Cada infracción queda con:
+
+- su código (C11),
+- la multa en salarios mínimos diarios (o en UVB, si el texto la indica),
+- si hay inmovilización del vehículo.
+
+En la pestaña **Infracciones** de Normativa:
+
+1. Abra **Valores para calcular las multas en pesos** y escriba los valores oficiales del año: el de la **UVB** y el del **salario mínimo diario** (salario mínimo mensual ÷ 30). Cambian cada año. Aula Digital no los trae ni los inventa.
+2. Cada infracción muestra la multa en pesos, sus unidades («52,28 UVB • 15 SMLDV») e **Inmovilización** o **No aplica inmovilización**.
+3. Con el **lápiz** puede escribir la multa en UVB, los artículos que la respaldan y una **explicación para los alumnos** (por ejemplo, la lista del equipo de carretera).
+
+La búsqueda encuentra la infracción por su código, escrito de cualquier forma: «c 11», «C.11» o «C11».
+
+![Infracciones](capturas/60-infracciones.jpg)
+
 ### Resumir en palabras simples
 
 En cada artículo, **Resumir** abre el texto oficial y un espacio para el resumen. Puede escribirlo usted o pulsar **Pedir un resumen a la IA**:
@@ -176,6 +269,20 @@ El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Rev
 3. Al pulsar **Iniciar clase**, elija la pantalla del proyector.
 
 Si comparte la clase por Teams o Zoom, comparta **solo la ventana «Aula Digital · Pantalla de alumnos»**.
+
+### ¿Cuál pantalla es cuál? Póngales nombre
+
+En **Ajustes → Proyector** aparecen todas las pantallas conectadas. Cada una indica si **ahí está Mi pantalla** o si **ahí se ve (o se verá) la pantalla de alumnos**.
+
+- **Ponerle nombre:** por ejemplo, «Proyector del aula» o «Mi portátil». El nombre se ve en Ajustes, al iniciar la clase y al elegir dónde proyectar.
+- **Probar aquí:** abre la pantalla de alumnos en esa pantalla y muestra su nombre en grande, para saber cuál es cuál.
+- **Si arrastra la ventana de Aula Digital a otra pantalla**, la lista se actualiza sola, sin cambiar de menú. Si Mi pantalla queda donde estaba la pantalla de alumnos, la de alumnos pasa sola a la otra.
+
+![Nombre de la pantalla](capturas/57-nombre-de-pantalla.jpg)
+
+![Después de arrastrar Mi pantalla](capturas/58-pantallas-al-arrastrar.jpg)
+
+Las ventanas de la aplicación se cierran con la **X** de arriba o con la tecla **Esc**. Un clic afuera no las cierra, para que no se pierda lo que escribió.
 
 ---
 

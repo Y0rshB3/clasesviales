@@ -6,4 +6,8 @@ export type Resource = { id: string, kind: ResourceKind, title: string, original
 /**
  * Temas del material (por ejemplo, «Señales», «Técnica 1»).
  */
-tags: Array<string>, };
+tags: Array<string>, 
+/**
+ * PowerPoint (.pptx) guardado: sus textos se pueden editar sobre el diseño.
+ */
+editableTexts: boolean, };

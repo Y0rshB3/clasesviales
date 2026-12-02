@@ -71,33 +71,56 @@ export async function extractText(resourceId: string, from: number, to: number):
   return out.join('\n')
 }
 
+/** Líneas de texto de una página, en orden de lectura. */
+async function pageLines(doc: PDFDocumentProxy, n: number): Promise<string[]> {
+  const page = await doc.getPage(n)
+  const content = await page.getTextContent()
+  let line = ''
+  let prevEnd: number | null = null
+  const lines: string[] = []
+  for (const it of content.items) {
+    if (!('str' in it)) continue
+    // Entre dos trozos de la misma línea va un espacio solo si hay un hueco visible.
+    const x = it.transform[4]
+    const size = Math.abs(it.transform[0]) || 10
+    if (prevEnd !== null && line && !line.endsWith(' ') && !it.str.startsWith(' ') && x - prevEnd > size * 0.15) line += ' '
+    line += it.str
+    prevEnd = x + it.width
+    if (it.hasEOL) {
+      lines.push(line)
+      line = ''
+      prevEnd = null
+    }
+  }
+  if (line) lines.push(line)
+  return lines
+}
+
 /** Todo el texto del documento, respetando los saltos de línea (para separar artículos). */
 export async function extractDocumentText(resourceId: string, onProgress?: (page: number, total: number) => void): Promise<string> {
   const doc = await loadPdf(resourceId)
   const pages: string[] = []
   for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i)
-    const content = await page.getTextContent()
-    let line = ''
-    let prevEnd: number | null = null
-    const lines: string[] = []
-    for (const it of content.items) {
-      if (!('str' in it)) continue
-      // Entre dos trozos de la misma línea va un espacio solo si hay un hueco visible.
-      const x = it.transform[4]
-      const size = Math.abs(it.transform[0]) || 10
-      if (prevEnd !== null && line && !line.endsWith(' ') && !it.str.startsWith(' ') && x - prevEnd > size * 0.15) line += ' '
-      line += it.str
-      prevEnd = x + it.width
-      if (it.hasEOL) {
-        lines.push(line)
-        line = ''
-        prevEnd = null
-      }
-    }
-    if (line) lines.push(line)
-    pages.push(lines.join('\n'))
+    pages.push((await pageLines(doc, i)).join('\n'))
     onProgress?.(i, doc.numPages)
   }
   return pages.join('\n')
+}
+
+/** Líneas de cada página entre `from` y `to` (para convertir páginas en diapositivas). */
+export async function extractPageLines(
+  resourceId: string,
+  from: number,
+  to: number,
+  onProgress?: (done: number, total: number) => void,
+): Promise<string[][]> {
+  const doc = await loadPdf(resourceId)
+  const first = Math.max(1, from)
+  const last = Math.min(to, doc.numPages)
+  const out: string[][] = []
+  for (let i = first; i <= last; i++) {
+    out.push(await pageLines(doc, i))
+    onProgress?.(i - first + 1, last - first + 1)
+  }
+  return out
 }

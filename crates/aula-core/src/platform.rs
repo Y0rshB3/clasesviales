@@ -28,6 +28,20 @@ pub struct MonitorInfo {
     pub primary: bool,
     /// Monitor donde está Mi pantalla.
     pub is_main_window: bool,
+    /// Nombre que le puso el profesor (por ejemplo, «Proyector del aula»).
+    #[serde(default)]
+    pub nickname: String,
+}
+
+impl MonitorInfo {
+    /// Cómo se muestra: el apodo, si tiene, y el nombre de Windows.
+    pub fn label(&self) -> String {
+        if self.nickname.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.nickname, self.name)
+        }
+    }
 }
 
 pub trait WindowHost: Send + Sync {

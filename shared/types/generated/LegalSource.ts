@@ -5,4 +5,4 @@ export type LegalSource = { id: string, name: string, issuer: string, url: strin
 /**
  * Fecha de consulta (AAAA-MM-DD), si se conoce.
  */
-consultedAt: string, notes: string, validationStatus: ValidationStatus, articleCount: number, };
+consultedAt: string, notes: string, validationStatus: ValidationStatus, articleCount: number, infractionCount: number, };

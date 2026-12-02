@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Archive, CircleCheck, Copy, Download, ExternalLink, FileInput, KeyRound, Monitor, Moon, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
+import { Archive, CircleCheck, Copy, Download, ExternalLink, FileInput, KeyRound, Monitor, Moon, Pencil, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
 import type { AiStatus, AppInfo, BackupManifest, ConverterStatus, MonitorInfo, TrashItem } from '@shared/types'
 import { formatDateTime } from '@shared/format'
 import { platform } from '@shared/platform'
@@ -11,12 +11,16 @@ import { useClassroom } from '@/stores/classroom'
 import { fileFilters } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
 import { recommendedModel } from '@/lib/aiModels'
+import { useMonitors } from '@/composables/useMonitors'
 
 const route = useRoute()
 const ui = useUi()
 const cr = useClassroom()
 const s = computed(() => ui.settings)
-const monitors = ref<MonitorInfo[]>([])
+// Pantallas: la lista se actualiza sola al conectar el proyector o arrastrar Mi pantalla a otra.
+const { monitors, target: projectorTarget } = useMonitors()
+const naming = ref<{ monitor: MonitorInfo; name: string } | null>(null)
+const nameIdeas = ['Proyector del aula', 'Mi portátil', 'Televisor', 'Monitor grande']
 const info = ref<AppInfo | null>(null)
 const trash = ref<TrashItem[]>([])
 const aiStatus = ref<AiStatus | null>(null)
@@ -62,7 +66,6 @@ const entityNames: Record<string, string> = {
 }
 
 async function load() {
-  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
   info.value = (await ui.attempt(() => api.appInfo())) ?? null
   trash.value = (await ui.attempt(() => api.trash.list())) ?? []
   converter.value = (await ui.attempt(() => api.converters.status())) ?? null
@@ -128,7 +131,23 @@ const testConnected = computed(() => (cr.live?.participants.length ?? 0) > 0)
 
 // Proyector
 async function testProjector(m: MonitorInfo) {
-  await ui.attempt(() => api.projection.open(m.id))
+  if ((await ui.attempt(() => api.projection.open(m.id))) === undefined) return
+  // Queda como la pantalla habitual del proyector.
+  const st = await ui.attempt(() => api.settings.get())
+  if (st) ui.settings = st
+}
+/** Dónde está (o estará) la pantalla de alumnos. */
+function isProjector(m: MonitorInfo) {
+  const p = cr.view?.projector
+  return p?.open ? p.monitorId === m.id : projectorTarget.value?.id === m.id
+}
+async function saveName() {
+  const n = naming.value
+  if (!n) return
+  if (await ui.attempt(() => api.projection.rename(n.monitor.id, n.name))) {
+    naming.value = null
+    ui.toast(n.name.trim() ? `Listo: esta pantalla ahora se llama «${n.name.trim()}».` : 'Se quitó el nombre de la pantalla.', 'ok')
+  }
 }
 
 // Copias de seguridad
@@ -194,13 +213,31 @@ async function clearAiHistory() {
 
     <section id="proyector" class="card col">
       <div class="row"><Monitor :size="22" /><h2>Proyector</h2></div>
-      <div class="list">
-        <div v-for="m in monitors" :key="m.id" class="list-item">
+      <div class="list" data-testid="monitor-list">
+        <div v-for="m in monitors" :key="m.id" class="list-item" :data-testid="`monitor-${m.id}`">
           <Monitor :size="20" />
-          <span class="spacer">{{ m.name }} <span v-if="m.id === s.preferredMonitor" class="badge badge-blue">Proyector habitual</span></span>
-          <button v-if="!m.isMainWindow" class="btn btn-sm" @click="testProjector(m)">Probar aquí</button>
+          <span class="spacer col" style="gap: 2px">
+            <span>
+              <strong v-if="m.nickname">{{ m.nickname }}</strong>
+              <span :class="{ subtle: m.nickname }">{{ m.nickname ? ` · ${m.name}` : m.name }}</span>
+            </span>
+            <span class="row" style="gap: 6px">
+              <span v-if="m.isMainWindow" class="badge" data-testid="badge-main">Aquí está Mi pantalla</span>
+              <span v-if="isProjector(m)" class="badge badge-blue" data-testid="badge-projector">
+                {{ cr.view?.projector.open ? 'Aquí se ve la pantalla de alumnos' : 'Aquí se proyectará' }}
+              </span>
+            </span>
+          </span>
+          <button class="btn btn-sm btn-ghost" data-testid="monitor-rename" @click="naming = { monitor: m, name: m.nickname }">
+            <Pencil :size="16" /> {{ m.nickname ? 'Cambiar nombre' : 'Ponerle nombre' }}
+          </button>
+          <button v-if="!m.isMainWindow" class="btn btn-sm" data-testid="monitor-test" @click="testProjector(m)">Probar aquí</button>
         </div>
       </div>
+      <p class="hint" style="margin: 0">
+        Si arrastra la ventana de Aula Digital a otra pantalla, esta lista se actualiza sola y la pantalla de alumnos pasa a la otra.
+        «Probar aquí» muestra el nombre de la pantalla en grande, para saber cuál es cuál.
+      </p>
       <button v-if="cr.view?.projector.open" class="btn" style="justify-self: start" @click="ui.attempt(() => api.projection.close())">Cerrar la pantalla de alumnos</button>
       <p class="hint">
         Use Windows en modo <strong>Extender</strong> (<span class="kbd">Windows</span> + <span class="kbd">P</span>). Si comparte por Teams o
@@ -427,6 +464,23 @@ async function clearAiHistory() {
       <template #footer>
         <button class="btn" @click="confirmEmpty = false">Cancelar</button>
         <button class="btn btn-danger" @click="emptyTrash">Vaciar papelera</button>
+      </template>
+    </Modal>
+    <Modal v-if="naming" title="Nombre de la pantalla" @close="naming = null">
+      <p class="small muted" style="margin-top: 0">
+        Póngale un nombre fácil de reconocer a «{{ naming.monitor.name }}». Se verá aquí, al empezar la clase y al elegir dónde proyectar.
+      </p>
+      <label class="field">
+        <span>Nombre</span>
+        <input v-model="naming.name" class="input" maxlength="40" placeholder="Ej.: Proyector del aula" data-testid="monitor-name" @keydown.enter="saveName" />
+      </label>
+      <div class="row" style="gap: 6px; flex-wrap: wrap">
+        <button v-for="idea in nameIdeas" :key="idea" class="chip" type="button" @click="naming.name = idea">{{ idea }}</button>
+      </div>
+      <template #footer>
+        <button v-if="naming.monitor.nickname" class="btn btn-ghost" style="margin-right: auto" @click="naming.name = ''; saveName()">Quitar el nombre</button>
+        <button class="btn" @click="naming = null">Cancelar</button>
+        <button class="btn btn-primary" data-testid="monitor-name-save" @click="saveName">Guardar</button>
       </template>
     </Modal>
   </div>

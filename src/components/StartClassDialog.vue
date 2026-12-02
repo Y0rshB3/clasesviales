@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Monitor, Play, TriangleAlert } from 'lucide-vue-next'
-import type { MonitorInfo } from '@shared/types'
 import { api } from '@/services/api'
+import { monitorLabel, useMonitors } from '@/composables/useMonitors'
 import { useUi } from '@/stores/ui'
 import Modal from './Modal.vue'
 
@@ -13,17 +13,23 @@ const router = useRouter()
 const ui = useUi()
 
 const group = ref('')
-const monitors = ref<MonitorInfo[]>([])
+const { projectors } = useMonitors()
 const monitorId = ref<string | null>(null)
 const busy = ref(false)
 
-const projectors = computed(() => monitors.value.filter((m) => !m.isMainWindow))
-
-onMounted(async () => {
-  monitors.value = (await ui.attempt(() => api.projection.monitors())) ?? []
-  const pref = ui.settings?.preferredMonitor
-  monitorId.value = projectors.value.find((m) => m.id === pref)?.id ?? projectors.value[0]?.id ?? null
-})
+// Elige la pantalla habitual en cuanto se conoce la lista (y si se conecta el proyector después).
+let chose = false
+watch(
+  projectors,
+  (list) => {
+    const still = list.some((m) => m.id === monitorId.value)
+    if (chose && still) return
+    const pref = ui.settings?.preferredMonitor
+    monitorId.value = list.find((m) => m.id === pref)?.id ?? list[0]?.id ?? null
+    chose = list.length > 0
+  },
+  { immediate: true },
+)
 
 async function start(rehearsal: boolean) {
   busy.value = true
@@ -57,7 +63,7 @@ async function start(rehearsal: boolean) {
         <span>¿Dónde lo verán los alumnos?</span>
         <label v-for="m in projectors" :key="m.id" class="check card" style="padding: 12px">
           <input v-model="monitorId" type="radio" :value="m.id" />
-          <Monitor :size="20" /> {{ m.name }}
+          <Monitor :size="20" /> {{ monitorLabel(m) }}
         </label>
         <label class="check card" style="padding: 12px">
           <input v-model="monitorId" type="radio" :value="null" />
