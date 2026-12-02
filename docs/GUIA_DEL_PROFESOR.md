@@ -113,22 +113,49 @@ En el editor de diapositivas, pulse **Importar PowerPoint o PDF**:
 
 1. **¿Qué presentación?** Pulse **Elegir un archivo…** (un PowerPoint se convierte solo y queda también en Materiales) o elija una que ya tenga.
 2. **¿Qué páginas?** Por ejemplo, de la 1 a la 12.
-3. **¿Cómo quiere traerlas?**
-   - **Igual que el original:** cada página se ve tal cual, con sus imágenes de señales y sus colores. Puede agregarle **notas privadas** a cada una.
-   - **Como texto que puedo editar:** cada página pasa a título y viñetas, que puede cambiar. La app quita sola los encabezados, pies y números de página que se repiten. Las páginas que solo tienen imágenes se traen igual que el original.
-   - **Que la IA las ordene:** la IA lee el texto de esas páginas y propone diapositivas claras, **usando solo lo que dice su presentación**, sin agregar datos, cifras ni normas. Es un borrador: revíselo.
+3. **¿Cómo quiere traerlas?** Cada opción dice si **conserva su diseño** o lo **cambia**:
+   - **Igual que el original** *(conserva su diseño)*: cada página se ve tal cual, con sus imágenes de señales y sus colores. Si es un **PowerPoint (.pptx)**, sus textos se cambian ahí mismo, sobre el diseño (vea abajo). Puede agregarle **notas privadas** a cada una.
+   - **Que la IA mejore los textos** *(conserva su diseño, solo en PowerPoint)*: es igual que el original, pero la IA reescribe cada texto más claro, en su mismo lugar. Es un borrador: revíselo.
+   - **En el diseño de Aula Digital** *(cambia el diseño)*: toma solo el texto de cada página y lo pone en título y viñetas, con el diseño simple de Aula Digital. La app quita sola los encabezados, pies y números de página que se repiten.
+   - **Que la IA arme diapositivas nuevas** *(cambia el diseño)*: la IA lee el texto y propone diapositivas nuevas con el diseño de Aula Digital, **usando solo lo que dice su presentación**, sin agregar datos, cifras ni normas.
 
-![Importar un PowerPoint o PDF](capturas/54-importar-powerpoint.jpg)
+![Importar un PowerPoint con su diseño](capturas/62-importar-con-diseno.jpg)
 
 - Si la presentación era nueva, las páginas reemplazan la portada vacía y la presentación toma el nombre del archivo. Si no, se agregan después de la diapositiva elegida. Si se arrepiente, pulse **Deshacer**.
 - Puede mezclar en una misma presentación páginas originales con diapositivas propias.
-- En una **página original**, **Convertir en texto editable** la pasa a título y viñetas. Las imágenes de esa página no se conservan.
+- **Pasar al diseño de Aula Digital**, en una página original, la convierte en título y viñetas. Las imágenes de esa página no se conservan.
 
 ![Página original en el editor](capturas/56-pagina-original.jpg)
 
+### Cambiar los textos de su PowerPoint, sobre su diseño
+
+En las páginas de un PowerPoint (.pptx), Aula Digital reconoce dónde está cada texto: su lugar, su tamaño, su color y su letra.
+
+- **Toque un texto en la diapositiva** y escriba ahí mismo. También puede cambiarlo en el panel de la derecha, donde hay un cuadro por cada texto.
+- **Restaurar** vuelve al texto original.
+- El fondo, las imágenes, las formas y los colores **no cambian**: donde cambió un texto, se borra el original y se escribe el nuevo encima. Lo que no tocó se ve exactamente como en su PowerPoint.
+- La primera vez tarda unos segundos: Aula Digital convierte una copia sin textos para tener el fondo.
+
+![Texto editado sobre el diseño](capturas/63-powerpoint-texto-editable.jpg)
+
+En el proyector se ve el diseño original con el texto nuevo:
+
+![En el proyector](capturas/64-alumnos-powerpoint-editado.jpg)
+
+**Descargar como PowerPoint:** este botón, arriba en el editor, guarda una copia de su PowerPoint original con los textos cambiados. Puede seguir editándola en **PowerPoint** o en **LibreOffice Impress** (gratuito): el diseño, las imágenes y las animaciones del archivo siguen ahí. Las diapositivas propias de Aula Digital no se incluyen.
+
+Tenga en cuenta:
+- Aula Digital no es un PowerPoint completo: cambia los textos, pero no mueve imágenes ni formas. Para eso, descárguelo y ábralo en PowerPoint o Impress.
+- Si su PowerPoint usa una letra que no está en este equipo, el texto que cambie se verá con una letra parecida. Lo que no cambie se ve con la original.
+- Las tablas y los gráficos quedan como parte del diseño.
+- Si agregó el PowerPoint antes de esta versión, vuelva a agregar el archivo .pptx con **Importar PowerPoint o PDF → Elegir un archivo** (no se duplica). Luego, en sus páginas, pulse **Editar los textos sobre el diseño**.
+
 ### Mejorar una diapositiva con la IA
 
-Elija la diapositiva y pulse **Mejorar con IA**. La IA propone una versión más clara (título corto y 3 a 5 viñetas), con el mismo contenido y la ortografía corregida. También funciona con una página original: la IA usa su texto.
+Elija la diapositiva y pulse **Mejorar con IA**:
+
+- En una **página de PowerPoint con textos editables**, la IA reescribe cada texto más claro **en su mismo lugar**: el diseño no cambia. Usted ve la propuesta y pulsa **Usar estos textos** o **Descartar**.
+- En una diapositiva de Aula Digital (o una página sin textos editables), la IA propone una versión más clara (título corto y 3 a 5 viñetas), con el mismo contenido y la ortografía corregida.
 
 ![Propuesta de la IA](capturas/55-mejorar-con-ia.jpg)
 

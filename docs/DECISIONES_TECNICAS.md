@@ -238,3 +238,30 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - **Cómo se dibuja:** `shared/lawFormat.ts` separa el texto inicial, los numerales y los parágrafos. `ArticleBody.vue` los muestra igual en Normativa y en el proyector (`AudienceStage::Article.modifications`).
 - **Consecuencias:** la calidad depende de que el texto oficial marque bien sus notas. Lo traído queda «Pendiente de validación» y se puede corregir a mano (campo «Cómo se actualizó»). Las infracciones todavía no se agregan a una clase como parte proyectable.
 
+## ADR-23 — Textos de un PowerPoint editables sobre su diseño, y de vuelta a .pptx
+
+- **Estado:** Aceptada
+- **Contexto:** al importar un PowerPoint «igual que el original», sus páginas eran imágenes y no se podían editar. «Que la IA las ordene» sí permitía editar, pero cambiaba todo al diseño de Aula Digital y se perdía el diseño del profesor. El profesor quiere editar como en PowerPoint o LibreOffice Impress, sin perder el diseño.
+- **Decisión:**
+  - **Se guarda el .pptx original** junto al PDF (migración v6: `source_rel_path`). Si ya estaba (mismo archivo), se le agrega al volver a importarlo.
+  - **`pptx.rs`** lee con quick-xml cada cuadro de texto de las diapositivas visibles (las ocultas no salen en el PDF):
+    - posición, giro y rotación de los grupos;
+    - tamaño de letra con el ajuste automático;
+    - color (tema, `clrMap`, brillo y sombra);
+    - fuente (`+mj-lt` y `+mn-lt` del tema), negrita, alineación, anclaje vertical y márgenes.
+
+    Lo que el cuadro no define se toma, en este orden, del diseño, del patrón, de los estilos del patrón y del estilo de la presentación.
+  - **Fondo sin textos:** se convierte con PowerPoint o LibreOffice una copia sin los textos de las formas (`strip_text`). Se guarda en caché (`bg_rel_path`, `layout_json`) y se sirve como `<id>~fondo`.
+  - **Cómo se dibuja (`SlideView`):**
+    - La página original queda debajo, tal cual.
+    - Donde un texto cambió, un recorte del fondo sin textos (un `clipPath` con los rectángulos, que contemplan el giro) borra el original y encima va el texto nuevo, con la letra de la diapositiva en `cqh`.
+    - Lo que no cambió se ve con la tipografía original.
+    - Al proyector solo van los textos cambiados (`PublicSlide.texts`, `bgId`, `aspect`).
+  - **Editor:** cada texto se toca y se escribe ahí mismo (`contenteditable`), o en el panel, donde «Restaurar» vuelve al original.
+  - **IA que conserva el diseño:** la acción `improve_texts` recibe los textos con su `id` y devuelve los mismos `id`. Se descartan los cuadros inventados y los textos mucho más largos. Al importar, «Que la IA mejore los textos» la usa en cada diapositiva. Las opciones que cambian el diseño lo dicen («Cambia el diseño»).
+  - **Descargar como PowerPoint:** `apply_texts` escribe los textos nuevos en una copia del .pptx original. Conserva el formato del primer párrafo y de la primera letra de cada cuadro. Todo lo demás del archivo queda igual (imágenes, animaciones, notas), así que se sigue editando en PowerPoint o Impress.
+- **Consecuencias:**
+  - No es un editor completo de PowerPoint: no se mueven imágenes ni formas, y las tablas, los gráficos y SmartArt quedan como diseño.
+  - Si la letra del PowerPoint no está instalada, el texto cambiado usa una parecida.
+  - La primera vez hay una conversión más, de unos segundos.
+

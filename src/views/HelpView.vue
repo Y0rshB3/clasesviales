@@ -75,8 +75,10 @@ const guides = [
       'Las notas privadas de cada diapositiva solo aparecen en Mi pantalla durante la clase.',
       'Elija el estilo (Azul, Claro u Oscuro). Todo se guarda solo.',
       'Con el Asistente IA puede pedir un borrador de diapositivas sobre un tema y luego corregirlo.',
-      '«Importar PowerPoint o PDF» trae sus páginas al editor: igual que el original (con sus imágenes), como texto que puede editar o como un borrador que ordena la IA usando solo su presentación.',
-      '«Mejorar con IA» propone una versión más clara de la diapositiva elegida. Usted decide si la usa, la agrega como nueva o la descarta.',
+      '«Importar PowerPoint o PDF» trae sus páginas al editor. Cada forma dice si conserva su diseño o lo cambia. «Igual que el original» conserva su diseño.',
+      'En un PowerPoint (.pptx), toque un texto de la diapositiva y escriba ahí mismo: el fondo, las imágenes y los colores no cambian. «Restaurar» vuelve al original.',
+      '«Mejorar con IA» en una página de PowerPoint reescribe los textos en su lugar, sin cambiar el diseño. Usted decide si los usa.',
+      '«Descargar como PowerPoint» guarda su archivo con los textos cambiados, para seguir en PowerPoint o LibreOffice Impress.',
     ],
   },
   {

@@ -730,6 +730,7 @@ mod tests {
                 imported_at: 0,
                 usage_count: 1,
                 tags: vec![],
+                editable_texts: false,
             }),
             question: None,
             article: None,

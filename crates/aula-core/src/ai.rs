@@ -96,8 +96,36 @@ pub struct AiResult {
     pub text: String,
     /// Borrador de diapositivas (acción `slides`).
     pub slides: Vec<crate::slides::Slide>,
+    /// Textos mejorados de un PowerPoint, por cuadro (acción `improve_texts`).
+    pub texts: Vec<AiText>,
     /// Avisos para el profesor (p. ej., "se descartaron 2 preguntas mal formadas").
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiText {
+    pub id: String,
+    pub text: String,
+}
+
+/// Textos de la IA para los mismos cuadros que se enviaron, sin cuadros inventados
+/// ni textos mucho más largos (deben caber en el diseño).
+pub fn validate_texts(v: &Value, sent: &[AiText]) -> Vec<AiText> {
+    v["texts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|t| {
+            let id = t["id"].as_str()?.to_string();
+            let original = sent.iter().find(|s| s.id == id)?;
+            let max = (original.text.chars().count() * 2).max(original.text.chars().count() + 60);
+            let text = crate::util::clean_text(t["text"].as_str()?, max);
+            (!text.is_empty()).then_some(AiText { id, text })
+        })
+        .collect()
 }
 
 const SYSTEM: &str = "Eres un asistente para un profesor de clases teóricas de conducción. \
@@ -492,8 +520,11 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
         items: vec![],
         text: String::new(),
         slides: vec![],
+        texts: vec![],
         warnings: vec![],
     };
+    // Cuadros de texto de un PowerPoint (acción `improve_texts`), tal como los envió la interfaz.
+    let sent_texts: Vec<AiText> = if req.action == "improve_texts" { serde_json::from_str(&req.text).unwrap_or_default() } else { vec![] };
     let list_schema = json!({ "type": "object", "properties": { "items": { "type": "array", "items": { "type": "string" } } }, "required": ["items"] });
     let slides_schema = json!({ "type": "object", "properties": { "slides": { "type": "array", "items": { "type": "object", "properties": {
         "layout": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" },
@@ -560,6 +591,24 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                     articles_context(&articles),
                 ),
                 slides_schema.clone(),
+            )
+        }
+        "improve_texts" => {
+            if sent_texts.is_empty() {
+                return Err(AppError::user("Esta diapositiva no tiene textos para mejorar."));
+            }
+            let list = serde_json::to_string(&sent_texts)?;
+            (
+                format!(
+                    "Mejora la redacción de los textos de esta diapositiva de una clase teórica de conducción. Cada texto está en \
+                     un lugar fijo del diseño: conserva su sentido y más o menos la misma cantidad de palabras y de líneas, para \
+                     que quepa. Corrige la ortografía. No agregues datos, cifras, multas ni normas, y no cites artículos. Si un \
+                     texto ya está bien (un nombre, un número, una fecha), déjalo igual. Responde con los mismos id.\n\
+                     Textos: {list}\n\
+                     Formato: {{\"texts\":[{{\"id\":\"…\",\"text\":\"…\"}}]}}"
+                ),
+                json!({ "type": "object", "properties": { "texts": { "type": "array", "items": { "type": "object", "properties": {
+                    "id": { "type": "string" }, "text": { "type": "string" } }, "required": ["id", "text"] } } }, "required": ["texts"] }),
             )
         }
         "improve_slide" => {
@@ -664,6 +713,10 @@ pub async fn run(core: &Core, req: AiRequest) -> AppResult<AiResult> {
                 "improve_slide" => {
                     result.slides = validate_slides(&v).into_iter().take(1).collect();
                     !result.slides.is_empty()
+                }
+                "improve_texts" => {
+                    result.texts = validate_texts(&v, &sent_texts);
+                    !result.texts.is_empty()
                 }
                 "class_plan" => {
                     result.plan = v["blocks"]

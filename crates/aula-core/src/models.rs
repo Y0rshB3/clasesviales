@@ -231,6 +231,8 @@ pub struct Resource {
     pub usage_count: i32,
     /// Temas del material (por ejemplo, «Señales», «Técnica 1»).
     pub tags: Vec<String>,
+    /// PowerPoint (.pptx) guardado: sus textos se pueden editar sobre el diseño.
+    pub editable_texts: bool,
 }
 
 /// Un tema y cuántos materiales lo tienen.

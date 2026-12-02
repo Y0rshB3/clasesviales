@@ -3,11 +3,15 @@
 // La IA es un Ollama simulado; el PDF es el de ejemplo de las pruebas.
 import { test, expect, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PDF, goTo, openApp } from './fixtures'
 
 const SHOTS = resolve('docs/capturas')
 const PPTX = resolve('tests/fixtures/Prioridad de paso.pptx')
+const DESIGN = resolve('tests/fixtures/Tarjeta con diseño.pptx')
+const OUT = resolve('tmp-e2e/descargas')
 const AI = 'http://127.0.0.1:11993'
 
 async function invoke(page: Page, cmd: string, args: object = {}) {
@@ -44,6 +48,12 @@ test.describe.serial('Importar un PowerPoint o PDF al editor de diapositivas', (
       req.on('data', (c) => (body += c))
       req.on('end', () => {
         prompts.push(body)
+        // Mejorar textos de un PowerPoint: los mismos id, con el texto «revisado».
+        if (body.includes('misma cantidad de palabras')) {
+          const sent = JSON.parse(JSON.parse(body).messages.at(-1).content.match(/Textos: (\[.*\])\n/)[1]) as { id: string; text: string }[]
+          const texts = sent.map((t) => ({ id: t.id, text: `${t.text} (revisado)` }))
+          return res.end(JSON.stringify({ message: { role: 'assistant', content: JSON.stringify({ texts }) } }))
+        }
         const slides = body.includes('UNA sola diapositiva')
           ? [{ layout: 'bullets', title: 'Señales reglamentarias: se cumplen siempre', body: 'Forma circular u octagonal\nBorde rojo\nSon obligatorias', notes: 'Muestre una señal de PARE real.' }]
           : [
@@ -187,6 +197,108 @@ test.describe.serial('Importar un PowerPoint o PDF al editor de diapositivas', (
     await expect(teacher.getByTestId('page-missing')).toHaveCount(0)
     await expect(teacher.getByTestId('slide-notes')).toHaveValue('Nota escrita con el PDF en la papelera.')
     await expect(teacher.getByTestId('slide-preview').locator('canvas')).toBeVisible()
+  })
+
+  test('9. PowerPoint con diseño: los textos se cambian ahí mismo, sobre el diseño', async () => {
+    const status = await invoke(teacher, 'converters.status', { refresh: true })
+    test.skip(!status.available?.length, 'LibreOffice no está instalado en este equipo')
+    const fresh = await invoke(teacher, 'slides.create', { title: 'Nueva presentación' })
+    deckId = fresh.id
+    await goTo(teacher, `/diapositivas/${fresh.id}`)
+    await teacher.getByTestId('slides-import').click()
+    await pickFile(teacher, DESIGN)
+    await teacher.getByTestId('import-pick-file').click()
+    await expect(teacher.getByTestId('import-to')).toHaveValue('3', { timeout: 60_000 })
+    await expect(teacher.getByTestId('import-mode-page')).toContainText('Sus textos se cambian ahí mismo')
+    await expect(teacher.getByTestId('import-mode-page')).toContainText('Conserva su diseño')
+    await expect(teacher.getByTestId('import-mode-text')).toContainText('Cambia el diseño')
+    await expect(teacher.getByTestId('import-mode-ai_texts')).toContainText('Conserva su diseño')
+    await shot(teacher, '62-importar-con-diseno')
+    await teacher.getByTestId('import-run').click()
+    await expect(teacher.getByText('Se agregaron 3 diapositivas.')).toBeVisible({ timeout: 60_000 })
+    await expect(teacher.getByTestId('slides-title')).toHaveValue('Tarjeta con diseño')
+
+    // Los textos del PowerPoint están en el panel y sobre la diapositiva.
+    const fields = teacher.getByTestId('page-text')
+    await expect(fields).toHaveCount(3)
+    await expect(fields.first()).toHaveValue('SEÑAL DE PARE')
+    // Tocar el título en la diapositiva y escribir ahí mismo.
+    await teacher.getByTestId('slide-text-hit').first().click()
+    const active = teacher.getByTestId('slide-text-active')
+    await expect(active).toBeFocused()
+    await teacher.keyboard.type(' ¡ALTO!')
+    await expect(fields.first()).toHaveValue('SEÑAL DE PARE ¡ALTO!')
+    await expect(teacher.getByTestId('slide-preview').getByTestId('slide-erase')).toHaveCount(1)
+    // También desde el panel; y «Restaurar» vuelve al original.
+    await fields.nth(2).fill('Clase 4 · Señales')
+    await fields.nth(1).fill('Texto que no queda')
+    await teacher.getByTestId('page-text-restore').nth(1).click()
+    await expect(fields.nth(1)).toHaveValue('Deténgase por completo\nantes de la línea')
+    await teacher.keyboard.press('Escape')
+    await expect(teacher.getByTestId('save-state')).toHaveText('Guardado ✓')
+    await teacher.getByTestId('slide-text-hit').first().hover()
+    await shot(teacher, '63-powerpoint-texto-editable')
+
+    // En el proyector: el diseño original con los textos nuevos.
+    const cls = await invoke(teacher, 'classes.create', { title: 'Clase con PowerPoint editado', templateId: 'builtin:empty' })
+    await invoke(teacher, 'items.add', { blockId: cls.blocks[0].id, itemType: 'resource', refId: fresh.id })
+    const audience = await (await teacher.context().browser()!.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 })).newPage()
+    await audience.goto('/audience.html')
+    await invoke(teacher, 'classroom.start', { classId: cls.id })
+    await invoke(teacher, 'classroom.show')
+    const stage = audience.getByTestId('audience-stage')
+    await expect(stage.getByTestId('slide-text')).toHaveText(['SEÑAL DE PARE ¡ALTO!', 'Clase 4 · Señales'])
+    await expect(stage.getByTestId('slide-erase')).toHaveCount(1)
+    await expect(stage.getByTestId('slide-text-hit')).toHaveCount(0)
+    await audience.waitForTimeout(1500)
+    await audience.screenshot({ path: resolve(SHOTS, '64-alumnos-powerpoint-editado.jpg'), type: 'jpeg', quality: 82 })
+    await invoke(teacher, 'classroom.end')
+    await audience.close()
+  })
+
+  test('10. La IA mejora los textos sin cambiar el diseño', async () => {
+    test.skip(!deckId, 'necesita la prueba anterior')
+    await teacher.getByTestId('slide-thumb-1').click()
+    await expect(teacher.getByTestId('page-text').first()).toHaveValue('Qué hacer en un PARE')
+    await teacher.getByTestId('slide-ai').click()
+    await expect(teacher.getByTestId('ai-texts-proposal')).toBeVisible()
+    await expect(teacher.getByTestId('ai-texts-proposal').getByTestId('slide-text').first()).toContainText('(revisado)')
+    await teacher.getByTestId('ai-texts-use').click()
+    await expect(teacher.getByTestId('page-text').first()).toHaveValue('Qué hacer en un PARE (revisado)')
+    await expect(teacher.getByText('El diseño no cambió')).toBeVisible()
+  })
+
+  test('11. Descargar como PowerPoint para seguir en PowerPoint o LibreOffice', async () => {
+    test.skip(!deckId, 'necesita la prueba anterior')
+    mkdirSync(OUT, { recursive: true })
+    const file = resolve(OUT, 'Tarjeta editada.pptx')
+    await teacher.evaluate((p) => {
+      const w = window as unknown as { __AULA_TEST__?: object }
+      w.__AULA_TEST__ = { ...(w.__AULA_TEST__ ?? {}), savePath: p }
+    }, file)
+    await teacher.getByTestId('slides-export').click()
+    // 2 en la portada y 2 que cambió la IA en la segunda.
+    await expect(teacher.getByText(/PowerPoint guardado \(4 textos cambiados\)/)).toBeVisible()
+    expect(existsSync(file)).toBe(true)
+    const slide1 = execFileSync('unzip', ['-p', file, 'ppt/slides/slide1.xml']).toString()
+    expect(slide1).toContain('SEÑAL DE PARE ¡ALTO!')
+    expect(slide1).toContain('Clase 4 · Señales')
+    expect(slide1).toContain('C8102E')
+    expect(execFileSync('unzip', ['-p', file, 'ppt/slides/slide2.xml']).toString()).toContain('Qué hacer en un PARE (revisado)')
+  })
+
+  test('12. Importar y que la IA mejore los textos, con el mismo diseño', async () => {
+    test.skip(!deckId, 'necesita la prueba anterior')
+    const fresh = await invoke(teacher, 'slides.create', { title: 'Nueva presentación' })
+    await goTo(teacher, `/diapositivas/${fresh.id}`)
+    await teacher.getByTestId('slides-import').click()
+    await teacher.getByTestId('import-source').selectOption({ label: 'Tarjeta con diseño · 3 págs.' })
+    await teacher.getByTestId('import-mode-ai_texts').click()
+    await teacher.getByTestId('import-run').click()
+    await expect(teacher.getByText(/La IA mejoró los textos de 3 diapositivas, sin cambiar el diseño/)).toBeVisible({ timeout: 30_000 })
+    await expect(teacher.locator('[data-testid^="slide-thumb-"]')).toHaveCount(3)
+    await expect(teacher.getByTestId('page-text').first()).toHaveValue('SEÑAL DE PARE (revisado)')
+    await expect(teacher.getByTestId('slide-preview').getByTestId('slide-erase')).toHaveCount(1)
   })
 
   test('8. Un PowerPoint real se convierte y se importa', async () => {

@@ -252,6 +252,13 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_infractions_source ON infractions(source_id);
     "#,
+    // v6 — PowerPoint con textos editables: se guarda el .pptx original, el fondo sin
+    // textos (PDF) y dónde está cada cuadro de texto.
+    r#"
+    ALTER TABLE resources ADD COLUMN source_rel_path TEXT;
+    ALTER TABLE resources ADD COLUMN bg_rel_path TEXT;
+    ALTER TABLE resources ADD COLUMN layout_json TEXT;
+    "#,
 ];
 
 pub fn schema_version() -> i32 {

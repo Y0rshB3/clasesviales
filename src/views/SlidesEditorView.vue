@@ -3,9 +3,9 @@
 // proyector (mismo componente). Se guarda solo.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, FileUp, Image as ImageIcon, NotebookPen, Plus, Sparkles, Trash2, Type, Upload } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, Download, FileUp, Image as ImageIcon, NotebookPen, Plus, RotateCcw, Sparkles, Trash2, Type, Upload, WandSparkles } from 'lucide-vue-next'
 import AudienceStage from '@shared/components/AudienceStage.vue'
-import type { AudienceView, Resource, Slide, SlideDeck, SlideLayout, SlideTheme } from '@shared/types'
+import type { AudienceView, Resource, Slide, SlideDeck, SlideLayout, SlideTextBox, SlideTheme } from '@shared/types'
 import { toPublic } from '@shared/slides'
 import { platform } from '@shared/platform'
 import { extractPageLines } from '@shared/pdf'
@@ -35,10 +35,13 @@ const loaded = ref(false)
 const back = computed(() => (typeof route.query.volver === 'string' ? route.query.volver : '/materiales'))
 /** Nombres de los PDF y PowerPoint usados como «Página original». */
 const pdfTitles = ref<Record<string, string>>({})
+/** PDF de PowerPoint cuyo .pptx está guardado (sus textos se pueden editar). */
+const pdfEditable = ref<Record<string, boolean>>({})
 
 async function loadPdfTitles() {
   const list = (await ui.attempt(() => api.resources.list({ kind: 'pdf' }))) ?? []
   pdfTitles.value = Object.fromEntries(list.map((r) => [r.id, r.title]))
+  pdfEditable.value = Object.fromEntries(list.map((r) => [r.id, r.editableTexts]))
 }
 
 onMounted(async () => {
@@ -80,7 +83,7 @@ onBeforeUnmount(() => {
 const current = computed<Slide | null>(() => deck.value?.slides[selected.value] ?? null)
 
 function blank(layout: SlideLayout): Slide {
-  return { id: crypto.randomUUID(), layout, title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', notes: '', pdfId: null, pdfPage: 0 }
+  return { id: crypto.randomUUID(), layout, title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', notes: '', pdfId: null, pdfPage: 0, texts: [], aspect: 0 }
 }
 
 function add(layout: SlideLayout) {
@@ -205,19 +208,106 @@ async function pageLines(s: Slide): Promise<string[]> {
 async function toEditable() {
   const s = current.value
   if (!s || s.layout !== 'page') return
-  const t = pageToSlide(await pageLines(s), { cover: selected.value === 0 })
+  // De un PowerPoint: sus propios textos (el más grande es el título).
+  const fromBoxes = s.texts.length
+    ? (() => {
+        const sorted = [...s.texts].sort((a, b) => b.size - a.size)
+        const [head, ...rest] = sorted
+        const lines = rest.sort((a, b) => a.y - b.y || a.x - b.x).flatMap((b) => b.text.split('\n')).filter((l) => l.trim())
+        return { layout: (selected.value === 0 ? 'title' : 'bullets') as SlideLayout, title: head.text.replace(/\n/g, ' '), body: lines.join('\n'), notes: '' }
+      })()
+    : null
+  const t = fromBoxes ?? pageToSlide(await pageLines(s), { cover: selected.value === 0 })
   if (!t) return ui.toast('Esta página no tiene texto (solo imágenes). Déjela igual que el original o escriba el texto en una diapositiva nueva.', 'info', undefined, 8000)
   const old = { ...s }
-  Object.assign(s, { layout: t.layout, title: t.title, body: t.body, notes: [s.notes, t.notes].filter(Boolean).join('\n\n'), pdfId: null, pdfPage: 0 })
+  Object.assign(s, { layout: t.layout, title: t.title, body: t.body, notes: [s.notes, t.notes].filter(Boolean).join('\n\n'), pdfId: null, pdfPage: 0, texts: [], aspect: 0 })
   ui.toast('La página ahora es texto que puede editar.', 'ok', { label: 'Deshacer', run: () => void Object.assign(s, old) })
+}
+
+// ---------- Textos de un PowerPoint, ahí mismo ----------
+const activeBox = ref<string | null>(null)
+watch(selected, () => (activeBox.value = null))
+const editState = computed(() => {
+  const s = current.value
+  return s?.layout === 'page' && s.texts.length ? { boxes: s.texts, active: activeBox.value } : undefined
+})
+function onBoxChange(id: string, text: string) {
+  const b = current.value?.texts.find((t) => t.id === id)
+  if (b) b.text = text
+}
+function restoreBox(b: SlideTextBox) {
+  b.text = b.original
+}
+const editedCount = (s: Slide) => s.texts.filter((t) => t.text !== t.original).length
+const boxLabel = (b: SlideTextBox) => (b.original.split('\n')[0] || 'Texto').slice(0, 40)
+
+/** Páginas de un PowerPoint guardado que todavía no tienen sus textos editables. */
+const preparing = ref(false)
+async function makeEditable() {
+  const s = current.value
+  const d = deck.value
+  if (!s?.pdfId || !d) return
+  preparing.value = true
+  const l = await ui.attempt(() => api.slides.pptxLayout(s.pdfId!))
+  preparing.value = false
+  if (!l) return
+  let n = 0
+  for (const x of d.slides) {
+    if (x.layout === 'page' && x.pdfId === s.pdfId && !x.texts.length) {
+      x.texts = (l.slides[x.pdfPage - 1] ?? []).map((t) => ({ ...t }))
+      x.aspect = l.aspect
+      n++
+    }
+  }
+  ui.toast(n === 1 ? 'Listo: toque un texto de la diapositiva para cambiarlo.' : `Listo: los textos de ${n} páginas se pueden editar.`, 'ok')
+}
+
+/** Descargar como PowerPoint (.pptx), para seguir en PowerPoint o LibreOffice Impress. */
+const canExport = computed(() => !!deck.value?.slides.some((s) => s.layout === 'page' && s.texts.length))
+async function exportPptx() {
+  window.clearTimeout(timer)
+  await save()
+  const path = await platform.pickSavePath(`${title.value || 'Presentación'}.pptx`, [{ name: 'PowerPoint', extensions: ['pptx'] }])
+  if (!path) return
+  const r = await ui.attempt(() => api.slides.exportPptx(props.id, path))
+  if (!r) return
+  const extra = r.others ? ' Las diapositivas propias de Aula Digital no se incluyen.' : ''
+  ui.toast(`PowerPoint guardado (${r.edited === 1 ? '1 texto cambiado' : `${r.edited} textos cambiados`}). Ábralo con PowerPoint o LibreOffice Impress.${extra}`, 'ok', undefined, 9000)
 }
 
 // ---------- Mejorar con IA ----------
 const proposal = ref<{ slide: Slide; targetId: string } | null>(null)
+/** Propuesta de la IA para los textos de un PowerPoint: mismo diseño, textos nuevos. */
+const textsProposal = ref<{ slideId: string; texts: Record<string, string> } | null>(null)
+const textsPreview = computed<Slide | null>(() => {
+  const p = textsProposal.value
+  const s = deck.value?.slides.find((x) => x.id === p?.slideId)
+  if (!p || !s) return null
+  return { ...s, texts: s.texts.map((t) => ({ ...t, text: p.texts[t.id] ?? t.text })) }
+})
+
+async function improveTexts(s: Slide) {
+  const sent = s.texts.map(({ id, text }) => ({ id, text }))
+  if (!(await ai.ready())) return
+  if (!(await ai.consent(`los textos de esta diapositiva (${sent.reduce((n, t) => n + t.text.length, 0)} caracteres)`))) return
+  const r = await ai.run({ action: 'improve_texts', text: JSON.stringify(sent) })
+  if (!r?.texts.length) return
+  textsProposal.value = { slideId: s.id, texts: Object.fromEntries(r.texts.map((t) => [t.id, t.text])) }
+}
+function useTextsProposal() {
+  const p = textsProposal.value
+  textsProposal.value = null
+  const s = deck.value?.slides.find((x) => x.id === p?.slideId)
+  if (!p || !s) return
+  const before = s.texts.map((t) => ({ ...t }))
+  for (const t of s.texts) if (p.texts[t.id] != null) t.text = p.texts[t.id]
+  ui.toast('Se usaron los textos de la IA. El diseño no cambió.', 'ok', { label: 'Deshacer', run: () => void (s.texts = before) })
+}
 
 async function improveWithAi() {
   const s = current.value
   if (!s) return
+  if (s.layout === 'page' && s.texts.length) return improveTexts(s)
   const text = s.layout === 'page' ? (await pageLines(s)).join('\n') : slideText(s)
   if (!text.trim()) {
     return ui.toast(
@@ -266,7 +356,7 @@ function useProposal(asNew: boolean) {
   <div v-if="deck" class="se" data-testid="slides-editor">
     <header class="se-top">
       <RouterLink :to="back" class="btn btn-ghost btn-sm" data-testid="slides-back"><ArrowLeft :size="18" /> Volver</RouterLink>
-      <input v-model="title" class="input input-title" style="max-width: 520px" aria-label="Nombre de la presentación" data-testid="slides-title" />
+      <input v-model="title" class="input input-title se-name" aria-label="Nombre de la presentación" data-testid="slides-title" />
       <span class="spacer" />
       <div class="chips" role="group" aria-label="Estilo">
         <button v-for="(label, t) in slideThemes" :key="t" class="chip" :aria-pressed="deck.theme === t" :data-testid="`theme-${t}`" @click="setTheme(t)">
@@ -275,6 +365,7 @@ function useProposal(asNew: boolean) {
       </div>
       <span class="subtle" data-testid="save-state">{{ saving === 'saving' ? 'Guardando…' : saving === 'saved' ? 'Guardado ✓' : 'Se guarda solo' }}</span>
       <button class="btn btn-sm" data-testid="slides-import" @click="importing = true"><FileUp :size="16" /> Importar PowerPoint o PDF</button>
+      <button v-if="canExport" class="btn btn-sm" data-testid="slides-export" @click="exportPptx"><Download :size="16" /> Descargar como PowerPoint</button>
       <button class="btn btn-sm" @click="duplicateDeck"><Copy :size="16" /> Duplicar</button>
     </header>
 
@@ -304,7 +395,7 @@ function useProposal(asNew: boolean) {
       <!-- Vista previa -->
       <section class="se-center">
         <div class="se-preview" data-testid="slide-preview">
-          <AudienceStage v-if="current" :view="viewOf(current, selected)" />
+          <AudienceStage v-if="current" :view="viewOf(current, selected)" :edit="editState" @activate="activeBox = $event" @change="onBoxChange" />
         </div>
         <div class="row">
           <span class="subtle">Diapositiva {{ selected + 1 }} de {{ deck.slides.length }} · así la verán los alumnos</span>
@@ -336,12 +427,46 @@ function useProposal(asNew: boolean) {
           <p v-if="loaded && (!current.pdfId || !pdfTitles[current.pdfId])" class="notice notice-warn small" data-testid="page-missing">
             <span>No se encuentra la presentación de esta página. Si la envió a la papelera, restáurela y volverá a verse.</span>
           </p>
-          <label class="field">
-            <span>Página</span>
-            <input v-model.number="current.pdfPage" type="number" min="1" class="input" style="max-width: 120px" data-testid="page-number" />
-          </label>
-          <button class="btn btn-block" data-testid="page-to-text" @click="toEditable"><Type :size="16" /> Convertir en texto editable</button>
-          <p class="hint" style="margin: 0">Así puede cambiar el título y las viñetas. Las imágenes de la página no se conservan.</p>
+          <template v-if="current.texts.length">
+            <p class="hint" style="margin: 0">
+              <strong>Toque un texto en la diapositiva</strong> para cambiarlo ahí mismo, o escríbalo aquí. El diseño no cambia.
+            </p>
+            <div class="col" style="gap: 8px" data-testid="page-texts">
+              <div v-for="b in current.texts" :key="b.id" class="pt-row" :class="{ 'is-active': activeBox === b.id }">
+                <div class="row" style="gap: 6px">
+                  <span class="small subtle spacer">{{ boxLabel(b) }}</span>
+                  <button v-if="b.text !== b.original" class="btn btn-ghost btn-sm" data-testid="page-text-restore" @click="restoreBox(b)">
+                    <RotateCcw :size="14" /> Restaurar
+                  </button>
+                </div>
+                <textarea v-model="b.text" class="textarea" :rows="Math.min(4, b.text.split('\n').length + 1)" data-testid="page-text" @focus="activeBox = null" />
+              </div>
+            </div>
+            <p v-if="editedCount(current)" class="small subtle" style="margin: 0">
+              {{ editedCount(current) === 1 ? '1 texto cambiado' : `${editedCount(current)} textos cambiados` }}
+            </p>
+          </template>
+          <template v-else>
+            <button
+              v-if="current.pdfId && pdfEditable[current.pdfId]"
+              class="btn btn-primary btn-block"
+              :disabled="preparing"
+              data-testid="page-make-editable"
+              @click="makeEditable"
+            >
+              <WandSparkles :size="16" /> {{ preparing ? 'Preparando los textos… (puede tardar un poco)' : 'Editar los textos sobre el diseño' }}
+            </button>
+            <p v-else class="hint" style="margin: 0">
+              ¿Es de un PowerPoint? Para editar sus textos sobre el diseño, vuelva a agregar el archivo .pptx con «Importar PowerPoint o PDF» →
+              «Elegir un archivo».
+            </p>
+            <label class="field">
+              <span>Página</span>
+              <input v-model.number="current.pdfPage" type="number" min="1" class="input" style="max-width: 120px" data-testid="page-number" />
+            </label>
+          </template>
+          <button class="btn btn-block" data-testid="page-to-text" @click="toEditable"><Type :size="16" /> Pasar al diseño de Aula Digital</button>
+          <p class="hint" style="margin: 0">Toma solo el texto y lo pone en el diseño simple de Aula Digital (las imágenes de la página no se conservan).</p>
         </template>
 
         <template v-else>
@@ -401,6 +526,17 @@ function useProposal(asNew: boolean) {
 
     <ImportSlidesDialog v-if="importing" :room="room" @done="onImported" @close="importing = false" />
 
+    <Modal v-if="textsProposal && textsPreview" title="Textos propuestos por la IA" wide @close="textsProposal = null">
+      <div class="col" style="gap: 12px" data-testid="ai-texts-proposal">
+        <p class="small muted" style="margin: 0">El diseño queda igual: solo cambian los textos. Es un borrador; revíselo y corrija lo que haga falta.</p>
+        <div class="se-proposal"><AudienceStage :view="viewOf(textsPreview, selected)" /></div>
+      </div>
+      <template #footer>
+        <button class="btn" @click="textsProposal = null">Descartar</button>
+        <button class="btn btn-primary" data-testid="ai-texts-use" @click="useTextsProposal">Usar estos textos</button>
+      </template>
+    </Modal>
+
     <Modal v-if="proposal" title="Propuesta de la IA" wide @close="proposal = null">
       <div class="col" style="gap: 12px" data-testid="ai-proposal">
         <p class="small muted" style="margin: 0">Es un borrador: revíselo antes de usarlo en clase. Puede cambiar cualquier texto después.</p>
@@ -433,8 +569,9 @@ function useProposal(asNew: boolean) {
 }
 .se-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 10px 14px;
   padding: 12px 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -507,6 +644,23 @@ function useProposal(asNew: boolean) {
 .se-side {
   overflow-y: auto;
   align-content: start;
+}
+.se-name {
+  flex: 1 1 260px;
+  max-width: 480px;
+  min-width: 200px;
+}
+.se-top .chips {
+  flex-wrap: nowrap;
+}
+.pt-row {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+}
+.pt-row.is-active {
+  background: var(--blue-50);
 }
 .se-proposal {
   aspect-ratio: 16 / 9;

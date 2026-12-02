@@ -16,7 +16,8 @@ const SELECT: &str = "
               JOIN classes c ON c.id = b.class_id
              WHERE i.resource_id = r.id AND c.deleted_at IS NULL),
            (SELECT group_concat(tag, char(31)) FROM
-              (SELECT tag FROM resource_tags WHERE resource_id = r.id ORDER BY tag_key))
+              (SELECT tag FROM resource_tags WHERE resource_id = r.id ORDER BY tag_key)),
+           r.source_rel_path IS NOT NULL
     FROM resources r";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
@@ -37,7 +38,29 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
             .get::<_, Option<String>>(12)?
             .map(|t| t.split('\u{1f}').map(String::from).collect())
             .unwrap_or_default(),
+        editable_texts: r.get::<_, i64>(13)? != 0,
     })
+}
+
+/// Archivos de un PowerPoint con textos editables: (.pptx original, fondo sin textos, cuadros de texto).
+pub fn pptx_files(conn: &Connection, id: &str) -> AppResult<(Option<String>, Option<String>, Option<String>)> {
+    conn.query_row(
+        "SELECT source_rel_path, bg_rel_path, layout_json FROM resources WHERE id = ?1 AND deleted_at IS NULL",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()?
+    .ok_or(AppError::NotFound("el material"))
+}
+
+pub fn set_pptx_source(conn: &Connection, id: &str, rel: &str) -> AppResult<()> {
+    conn.execute("UPDATE resources SET source_rel_path = ?2, bg_rel_path = NULL, layout_json = NULL WHERE id = ?1", params![id, rel])?;
+    Ok(())
+}
+
+pub fn set_pptx_cache(conn: &Connection, id: &str, bg_rel: &str, layout_json: &str) -> AppResult<()> {
+    conn.execute("UPDATE resources SET bg_rel_path = ?2, layout_json = ?3 WHERE id = ?1", params![id, bg_rel, layout_json])?;
+    Ok(())
 }
 
 pub const MAX_TAGS: usize = 12;

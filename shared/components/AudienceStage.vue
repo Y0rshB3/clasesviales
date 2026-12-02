@@ -2,7 +2,7 @@
 // Lo que ven los alumnos. Recibe SOLO un AudienceView (sin datos privados).
 // Se usa en la pantalla de alumnos y como "copia en vivo" en Mi pantalla.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { AudienceView, VideoStatus } from '../types'
+import type { AudienceView, SlideTextBox, VideoStatus } from '../types'
 import { platform } from '../platform'
 import { formatClock } from '../time'
 import { optionLabel } from '../format'
@@ -17,8 +17,10 @@ const props = defineProps<{
   /** Copia en Mi pantalla: el video va sin sonido si el proyector está abierto. */
   muted?: boolean
   reportVideo?: boolean
+  /** Editor de diapositivas: textos de un PowerPoint que se escriben ahí mismo. */
+  edit?: { boxes: SlideTextBox[]; active: string | null }
 }>()
-const emit = defineEmits<{ videoStatus: [s: VideoStatus] }>()
+const emit = defineEmits<{ videoStatus: [s: VideoStatus]; activate: [id: string | null]; change: [id: string, text: string] }>()
 
 const now = ref(Date.now())
 let timer: number | undefined
@@ -90,7 +92,13 @@ const articleSize = computed(() => {
     />
 
     <!-- Diapositiva propia -->
-    <SlideView v-else-if="stage.type === 'slide'" :slide="stage.slide" />
+    <SlideView
+      v-else-if="stage.type === 'slide'"
+      :slide="stage.slide"
+      :edit="edit"
+      @activate="(id) => emit('activate', id)"
+      @change="(id, t) => emit('change', id, t)"
+    />
 
     <!-- Video en línea (YouTube, Vimeo o un archivo en Internet) -->
     <template v-else-if="stage.type === 'online_video'">

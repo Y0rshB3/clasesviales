@@ -340,6 +340,33 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let x: A = args(a)?;
             ok(crate::slides::save(&core.db(), &x.id, x.title.as_deref(), &x.deck)?)
         }
+        "slides.pptxLayout" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                resource_id: String,
+            }
+            let x: A = args(a)?;
+            let c = core.clone();
+            let r = tokio::task::spawn_blocking(move || pptx_layout(&c, &x.resource_id))
+                .await
+                .map_err(|_| AppError::user("No se pudieron preparar los textos del PowerPoint."))??;
+            ok(r)
+        }
+        "slides.exportPptx" => {
+            not_in_demo(core, "la descarga del PowerPoint")?;
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+                path: String,
+            }
+            let x: A = args(a)?;
+            let c = core.clone();
+            let r = tokio::task::spawn_blocking(move || export_pptx(&c, &x.id, &x.path))
+                .await
+                .map_err(|_| AppError::user("No se pudo guardar el PowerPoint."))??;
+            ok(r)
+        }
         "slides.duplicate" => {
             let x: Id = args(a)?;
             ok(crate::slides::duplicate(&core.db(), &x.id)?)
@@ -1024,6 +1051,88 @@ pub fn import_files(core: &Core, paths: &[String], module_id: Option<&str>) -> V
         .collect()
 }
 
+/// Guarda el .pptx original junto al PDF (si aún no estaba), para editar sus textos
+/// sobre el diseño y descargarlo con los cambios.
+fn keep_pptx_source(core: &Core, id: &str, path: &std::path::Path, ft: &crate::library::FileType) -> AppResult<()> {
+    if !matches!(ft.ext, "pptx" | "ppsx") || resources::pptx_files(&core.db(), id)?.0.is_some() {
+        return Ok(());
+    }
+    let copied = crate::library::copy_into_library(path, &core.paths().library_dir, ft)?;
+    resources::set_pptx_source(&core.db(), id, &copied.rel_path)
+}
+
+/// Cuadros de texto de un PowerPoint y su fondo sin textos (se prepara una vez:
+/// se convierte una copia sin textos con PowerPoint o LibreOffice).
+fn pptx_layout(core: &Core, id: &str) -> AppResult<crate::pptx::PptxEditable> {
+    let (src, bg, cached) = resources::pptx_files(&core.db(), id)?;
+    let Some(src) = src else {
+        return Err(AppError::user(
+            "Este material no tiene el PowerPoint original (.pptx). Agréguelo de nuevo desde el archivo .pptx para poder editar sus textos.",
+        ));
+    };
+    let lib = core.paths().library_dir.clone();
+    let bg_id = format!("{id}~fondo");
+    if let (Some(bg), Some(json)) = (&bg, &cached) {
+        let exists = crate::library::resolve(&lib, bg).map(|p| p.is_file()).unwrap_or(false);
+        if let (true, Ok(l)) = (exists, serde_json::from_str::<crate::pptx::PptxLayout>(json)) {
+            return Ok(crate::pptx::PptxEditable { aspect: l.aspect, slides: l.slides, bg_id });
+        }
+    }
+    let src_path = crate::library::resolve(&lib, &src)?;
+    let layout = crate::pptx::read_layout(&src_path)?;
+    let work = std::path::absolute(core.paths().data_dir.join("convirtiendo").join(crate::util::new_id()))?;
+    std::fs::create_dir_all(&work)?;
+    let result = (|| -> AppResult<crate::pptx::PptxEditable> {
+        let stripped = work.join("presentacion.pptx");
+        crate::pptx::strip_text(&src_path, &stripped)?;
+        let converters = core.converters(false);
+        let (pdf, _) = crate::convert::convert_to_pdf(&converters, &stripped, &work)?;
+        let ft = crate::library::classify(&pdf)?;
+        let copied = crate::library::copy_into_library(&pdf, &lib, &ft)?;
+        resources::set_pptx_cache(&core.db(), id, &copied.rel_path, &serde_json::to_string(&layout)?)?;
+        Ok(crate::pptx::PptxEditable { aspect: layout.aspect, slides: layout.slides, bg_id })
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+/// Guarda una copia del PowerPoint original con los textos que el profesor cambió.
+fn export_pptx(core: &Core, deck_id: &str, path: &str) -> AppResult<Value> {
+    use crate::slides::SlideLayout;
+    let deck = crate::slides::get(&core.db(), deck_id)?;
+    let pdf_id = deck
+        .slides
+        .iter()
+        .find(|s| s.layout == SlideLayout::Page && !s.texts.is_empty())
+        .and_then(|s| s.pdf_id.clone())
+        .ok_or_else(|| AppError::user("Esta presentación no tiene páginas de un PowerPoint con textos para descargar."))?;
+    let (src, _, _) = resources::pptx_files(&core.db(), &pdf_id)?;
+    let src = src.ok_or_else(|| AppError::user("No se encuentra el PowerPoint original de estas páginas."))?;
+    let src_path = crate::library::resolve(&core.paths().library_dir, &src)?;
+    let mut edits: std::collections::HashMap<usize, crate::pptx::SlideEdits> = Default::default();
+    let (mut edited, mut others) = (0, 0);
+    for s in &deck.slides {
+        if s.layout == SlideLayout::Page && s.pdf_id.as_deref() == Some(pdf_id.as_str()) {
+            let idx = s.pdf_page.max(1) as usize - 1;
+            for t in s.texts.iter().filter(|t| t.text != t.original) {
+                edits.entry(idx).or_default().insert(t.id.clone(), t.text.clone());
+                edited += 1;
+            }
+        } else {
+            others += 1;
+        }
+    }
+    let mut out = std::path::PathBuf::from(path.trim());
+    if out.as_os_str().is_empty() {
+        return Err(AppError::user("Elija dónde guardar el PowerPoint."));
+    }
+    if !out.extension().is_some_and(|e| e.eq_ignore_ascii_case("pptx")) {
+        out.set_extension("pptx");
+    }
+    crate::pptx::apply_texts(&src_path, &out, &edits)?;
+    Ok(json!({ "path": out.to_string_lossy(), "edited": edited, "others": others }))
+}
+
 /// PowerPoint → PDF. El hash del archivo ORIGINAL identifica el material, así
 /// volver a agregar la misma presentación no la convierte otra vez.
 fn import_presentation(
@@ -1035,8 +1144,12 @@ fn import_presentation(
 ) -> AppResult<(Resource, bool, Option<&'static str>)> {
     crate::library::check_source(path, ft)?;
     let sha = crate::library::sha256_file(path)?;
-    if let Some(existing) = resources::find_by_sha(&core.db(), &sha)? {
-        return Ok((existing, true, None));
+    // (El candado de la base se suelta antes de seguir: `keep_pptx_source` lo vuelve a tomar.)
+    let existing = resources::find_by_sha(&core.db(), &sha)?;
+    if let Some(existing) = existing {
+        // Agregado antes de guardar los .pptx: ahora se guarda para poder editar sus textos.
+        keep_pptx_source(core, &existing.id, path, ft)?;
+        return Ok((resources::get_resource(&core.db(), &existing.id)?, true, None));
     }
     let work = std::path::absolute(core.paths().data_dir.join("convirtiendo").join(crate::util::new_id()))?;
     std::fs::create_dir_all(&work)?;
@@ -1060,6 +1173,8 @@ fn import_presentation(
                 module_id,
             },
         )?;
+        keep_pptx_source(core, &r.id, path, ft)?;
+        let r = resources::get_resource(&core.db(), &r.id)?;
         Ok((r, false, Some(used)))
     })();
     let _ = std::fs::remove_dir_all(&work);
@@ -1070,7 +1185,12 @@ fn import_presentation(
 pub fn serve_resource(core: &Core, id: &str, range: Option<&str>) -> crate::library::FileResponse {
     let rel = {
         let db = core.db();
-        match resources::rel_path(&db, id) {
+        // «<id>~fondo»: el fondo sin textos de un PowerPoint.
+        let found = match id.strip_suffix("~fondo") {
+            Some(base) => resources::pptx_files(&db, base).map(|f| f.1),
+            None => resources::rel_path(&db, id),
+        };
+        match found {
             Ok(Some(rel)) => rel,
             _ => return crate::library::FileResponse::error(404),
         }

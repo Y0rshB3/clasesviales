@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (159 pruebas)
+## 1. Núcleo en Rust (169 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -97,6 +97,24 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - «Mejorar una diapositiva» devuelve una sola versión.
   - Una diapositiva sin texto se explica.
 
+**PowerPoint con textos editables** (`pptx.rs`, integración; con `tests/fixtures/Tarjeta con diseño.pptx`, generado por `scripts/make-pptx-fixture.py`)
+- **Lectura de cada cuadro de texto:**
+  - Se leen el texto, la posición en % y el giro (−4°).
+  - Se leen el tamaño (54 pt = 10 % del alto), el color, la negrita y la fuente.
+  - Se respetan la alineación y el anclaje (centrado, abajo, a la derecha), y los cuadros dentro de un **grupo**.
+  - En los **marcadores del diseño** (posición y tamaño heredados del patrón), se toma lo que heredan.
+  - La diapositiva oculta no cuenta (no sale en el PDF).
+- **Copias:**
+  - **Sin textos:** quedan las imágenes y las formas, y ningún texto.
+  - **Con los textos cambiados:** conserva el color y la negrita, escapa `<` y `&`, y no toca los demás textos.
+- **Flujo completo con LibreOffice:**
+  - Al importar se guarda el .pptx; el fondo sin textos se convierte y se sirve como `<id>~fondo`, y la segunda vez se usa lo ya preparado.
+  - La presentación con un texto cambiado se descarga como .pptx con el cambio y el formato.
+  - Un PDF común no tiene textos editables.
+  - **Volver a importar el mismo PowerPoint no se traba.** Antes se bloqueaba la base de datos, y la prueba lo detectó.
+- **IA que conserva el diseño:** devuelve los mismos `id`, descarta los cuadros inventados y recorta los textos demasiado largos.
+- **Al proyector** solo van los textos cambiados, con el fondo y la proporción de la diapositiva.
+
 **Demostración** (`demo.rs`, `core.rs` y pruebas de integración)
 - Los archivos incluidos en el programa son válidos (PNG, PDF y WebM reales) y livianos (menos de 600 KB). Las 8 preguntas pasan la misma validación que las del profesor.
 - Con datos reales del profesor ya cargados, se abre la demostración: muestra **solo** su contenido (2 clases, 8 preguntas, 5 materiales, 2 clases dictadas con aciertos, normativa «Pendiente de validación») y no pide la bienvenida.
@@ -140,7 +158,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - La lista de temas cuenta los materiales de cada uno y no cuenta los que están en la papelera. Se filtra por tema y el buscador encuentra por tema sin tildes.
 - Máximo 12 temas por material; quitar todos deja el material sin temas.
 
-## 2. Interfaz: Vitest (37 pruebas)
+## 2. Interfaz: Vitest (38 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -172,7 +190,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (58 pruebas, 66 capturas)
+## 3. Extremo a extremo: Playwright (62 pruebas, 69 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -229,6 +247,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 49 | PowerPoint real | Un .pptx se elige desde el editor, LibreOffice lo convierte y se importan sus 4 diapositivas |
 | 27b | Texto vigente | Se trae una página con el formato oficial consolidado: «2 artículos y 2 infracciones». El artículo 76 muestra «modificado por… publicada en el Diario Oficial… de 21 de octubre de 2016», sin el texto anterior. Se ve plegado (2 numerales) y con «Ver todo» los 3 numerales y el parágrafo. Va agrupado por capítulo, se marca como favorito y se filtra «Solo favoritos» |
 | 27c | Infracciones | Sin los valores del año dice «Indique los valores del año». Con valores inventados para la prueba muestra «$ 600.000» (15 SMLDV). Al escribir 52,28 UVB pasa a «$ 522.800» y «52,28 UVB • 15 SMLDV». También muestran la inmovilización, las referencias, la explicación y el favorito, y «c 11» la encuentra. En el proyector, el artículo muestra la nota y los 3 numerales en bloques |
+| 49b | Importar con diseño | El PowerPoint con diseño se elige desde el editor. Las formas dicen «Conserva su diseño» o «Cambia el diseño», y aparece «Que la IA mejore los textos» |
+| 49c | Texto ahí mismo | Se toca el título en la diapositiva, se escribe « ¡ALTO!» y se ve sobre el diseño; se borra solo ese texto original. Desde el panel se cambia otro, y «Restaurar» devuelve un tercero al original. Se guarda |
+| 49d | Proyector | Se ven el diseño original y los 2 textos nuevos, sin los cuadros para editar |
+| 49e | IA, mismo diseño | «Mejorar con IA» en la segunda diapositiva propone textos «(revisado)» en su lugar, y se usan |
+| 49f | Descargar como PowerPoint | Se guarda un .pptx con 4 textos cambiados. Dentro del archivo están los textos nuevos y el color original |
+| 49g | Importar con la IA | «Que la IA mejore los textos» trae las 3 diapositivas con sus textos mejorados y el mismo diseño |
 | 50 | Cada pantalla dice qué es | En Ajustes, «Aquí está Mi pantalla» en el portátil (sin «Probar aquí») y «Aquí se proyectará» en el proyector |
 | 51 | Ponerles nombre | «Proyector del aula» (con espacios de más, se limpia) y «Mi portátil» desde las sugerencias |
 | 52 | Probar aquí | La pantalla de alumnos dice «Pantalla de alumnos · Proyector del aula» y la fila cambia a «Aquí se ve la pantalla de alumnos» |
@@ -278,6 +302,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Arrastrar un **PowerPoint real** del profesor: se convierte con PowerPoint (o LibreOffice) y se ve bien en el proyector.
 - [ ] Crear diapositivas propias en una clase y dictarlas con el presentador inalámbrico.
 - [ ] Agregar un enlace de YouTube y reproducirlo en el proyector durante una clase (con Internet): Reproducir, Pausar, ±10 s y volumen desde Mi pantalla.
+- [ ] Con un PowerPoint real del profesor (por ejemplo, una plantilla de Canva exportada a .pptx): cambiar textos sobre el diseño, proyectarlo y descargarlo como PowerPoint. Abrir el archivo descargado en PowerPoint y en LibreOffice Impress.
 - [ ] En el editor de diapositivas, importar un PowerPoint real del profesor de las tres formas (igual que el original, como texto y con la IA) y proyectarlo.
 - [ ] Poner temas a varios materiales reales y encontrarlos por tema, en Materiales y al armar una clase.
 - [ ] Traer el texto vigente de la ley de tránsito desde la página oficial (por ejemplo, la Secretaría del Senado o Función Pública): revisar que las notas «modificado por…» y las infracciones con su multa salgan bien. Después, escribir los valores oficiales del año (UVB y salario mínimo diario).

@@ -73,6 +73,12 @@ pub struct Slide {
     /// Página de ese PDF (empieza en 1).
     #[serde(default)]
     pub pdf_page: u32,
+    /// Cuadros de texto del PowerPoint sobre esa página (se editan ahí mismo).
+    #[serde(default)]
+    pub texts: Vec<crate::pptx::SlideTextBox>,
+    /// Ancho / alto de la página (0 = sin indicar).
+    #[serde(default)]
+    pub aspect: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -105,6 +111,11 @@ pub struct PublicSlide {
     pub right: String,
     pub pdf_id: Option<String>,
     pub pdf_page: u32,
+    /// Fondo sin textos del PowerPoint (para borrar el texto original donde se editó).
+    pub bg_id: Option<String>,
+    /// Solo los textos que el profesor cambió.
+    pub texts: Vec<crate::pptx::SlideTextBox>,
+    pub aspect: f64,
 }
 
 impl PublicSlide {
@@ -123,6 +134,9 @@ impl PublicSlide {
                 right: String::new(),
                 pdf_id: slide.pdf_id.clone(),
                 pdf_page: slide.pdf_page.max(1),
+                bg_id: slide.pdf_id.as_ref().filter(|_| !slide.texts.is_empty()).map(|id| format!("{id}~fondo")),
+                texts: slide.texts.iter().filter(|t| t.text != t.original).cloned().collect(),
+                aspect: slide.aspect,
             };
         }
         PublicSlide {
@@ -137,6 +151,9 @@ impl PublicSlide {
             right: slide.right.clone(),
             pdf_id: None,
             pdf_page: 0,
+            bg_id: None,
+            texts: vec![],
+            aspect: 0.0,
         }
     }
 }
@@ -155,7 +172,42 @@ pub fn new_slide(layout: SlideLayout, title: &str) -> Slide {
         notes: String::new(),
         pdf_id: None,
         pdf_page: 0,
+        texts: vec![],
+        aspect: 0.0,
     }
+}
+
+/// Cuadros de texto limpios: medidas razonables, colores válidos, sin textos enormes.
+fn clean_texts(list: &[crate::pptx::SlideTextBox]) -> Vec<crate::pptx::SlideTextBox> {
+    let num = |v: f64, lo: f64, hi: f64| if v.is_finite() { v.clamp(lo, hi) } else { lo.max(0.0) };
+    list.iter()
+        .take(300)
+        .map(|t| {
+            let color = if t.color.len() == 7 && t.color.starts_with('#') && t.color[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+                t.color.to_uppercase()
+            } else {
+                "#000000".into()
+            };
+            crate::pptx::SlideTextBox {
+                id: clean_text(&t.id, 40),
+                x: num(t.x, -50.0, 150.0),
+                y: num(t.y, -50.0, 150.0),
+                w: num(t.w, 0.0, 200.0),
+                h: num(t.h, 0.0, 200.0),
+                rot: num(t.rot, -360.0, 360.0),
+                text: clean_text(&t.text, 5000),
+                original: clean_text(&t.original, 5000),
+                size: num(t.size, 0.1, 100.0),
+                color,
+                font: clean_text(&t.font, 80),
+                bold: t.bold,
+                italic: t.italic,
+                align: if ["left", "center", "right", "justify"].contains(&t.align.as_str()) { t.align.clone() } else { "left".into() },
+                valign: if ["top", "middle", "bottom"].contains(&t.valign.as_str()) { t.valign.clone() } else { "top".into() },
+                pad: t.pad.map(|p| num(p, 0.0, 50.0)),
+            }
+        })
+        .collect()
 }
 
 /// Normaliza y valida (longitudes, cantidad, ids, imágenes existentes).
@@ -206,6 +258,8 @@ pub fn validate(conn: &Connection, deck: &SlideDeck) -> AppResult<SlideDeck> {
             right_title: clean_text(&s.right_title, 120),
             right: clean_text(&s.right, 1500),
             notes: clean_text(&s.notes, 4000),
+            texts: if pdf_id.is_some() { clean_texts(&s.texts) } else { vec![] },
+            aspect: if pdf_id.is_some() && s.aspect.is_finite() { s.aspect.clamp(0.0, 10.0) } else { 0.0 },
             pdf_id,
             pdf_page,
         });
@@ -345,6 +399,22 @@ mod tests {
         save(&conn, &r.id, None, &notes).unwrap();
         assert_eq!(get(&conn, &r.id).unwrap().slides[0].pdf_id.as_deref(), Some("pdf1"));
         conn.execute("UPDATE resources SET deleted_at = NULL WHERE id = 'pdf1'", []).unwrap();
+        // Textos del PowerPoint: al proyector solo van los cambiados, con el fondo sin textos.
+        let mut with_texts = saved.slides[0].clone();
+        let tb = |id: &str, text: &str, original: &str| crate::pptx::SlideTextBox {
+            id: id.into(), x: 10.0, y: 10.0, w: 50.0, h: 20.0, rot: 0.0, text: text.into(), original: original.into(),
+            size: 8.0, color: "#c8102e".into(), font: "Arial".into(), bold: true, italic: false,
+            align: "center".into(), valign: "middle".into(), pad: [1.0; 4],
+        };
+        with_texts.texts = vec![tb("2", "SEÑAL DE PARE", "SEÑAL DE PARE"), tb("3", "Texto cambiado", "Texto original")];
+        with_texts.aspect = 1.7778;
+        save(&conn, &r.id, None, &SlideDeck { theme: SlideTheme::Blue, slides: vec![with_texts] }).unwrap();
+        let p = PublicSlide::from(&get(&conn, &r.id).unwrap().slides[0], SlideTheme::Blue);
+        assert_eq!(p.bg_id.as_deref(), Some("pdf1~fondo"));
+        assert_eq!(p.texts.len(), 1);
+        assert_eq!(p.texts[0].text, "Texto cambiado");
+        assert_eq!(p.texts[0].color, "#C8102E");
+        assert_eq!(p.aspect, 1.7778);
         // Otro diseño no conserva la página.
         let mut text = page.clone();
         text.layout = SlideLayout::Bullets;

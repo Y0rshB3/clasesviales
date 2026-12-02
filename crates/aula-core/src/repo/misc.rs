@@ -157,8 +157,13 @@ pub fn restore(conn: &Connection, entity: &str, id: &str) -> AppResult<()> {
 pub fn purge(conn: &mut Connection, older_than_ms: i64) -> AppResult<Vec<String>> {
     let limit = now_ms() - older_than_ms;
     let tx = conn.transaction()?;
+    // El archivo, y si es un PowerPoint, el .pptx original y su fondo sin textos.
     let files: Vec<String> = tx
-        .prepare("SELECT rel_path FROM resources WHERE deleted_at IS NOT NULL AND deleted_at <= ?1 AND rel_path IS NOT NULL")?
+        .prepare(
+            "SELECT p FROM (SELECT rel_path AS p, deleted_at FROM resources UNION ALL SELECT source_rel_path, deleted_at FROM resources
+                            UNION ALL SELECT bg_rel_path, deleted_at FROM resources)
+             WHERE deleted_at IS NOT NULL AND deleted_at <= ?1 AND p IS NOT NULL",
+        )?
         .query_map([limit], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     let cond = "deleted_at IS NOT NULL AND deleted_at <= ?1";

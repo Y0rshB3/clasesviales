@@ -2,7 +2,7 @@
 // Traer las páginas de un PowerPoint o PDF al editor de diapositivas: igual que el
 // original, como texto editable o como un borrador que ordena la IA.
 import { computed, onMounted, ref, watch } from 'vue'
-import { FileUp, Images, Sparkles, Type } from 'lucide-vue-next'
+import { FileUp, Images, Sparkles, Type, WandSparkles } from 'lucide-vue-next'
 import type { Resource, Slide } from '@shared/types'
 import { platform } from '@shared/platform'
 import { extractPageLines, pageCount } from '@shared/pdf'
@@ -14,7 +14,7 @@ import { cleanPages, pagesText, pageToSlide } from '@/lib/pageSlides'
 import { fileFilters } from '@/texts/es'
 import Modal from './Modal.vue'
 
-type Mode = 'page' | 'text' | 'ai'
+type Mode = 'page' | 'ai_texts' | 'text' | 'ai'
 
 const props = defineProps<{ room: number }>()
 const emit = defineEmits<{ done: [slides: Slide[], sourceTitle: string]; close: [] }>()
@@ -68,7 +68,7 @@ async function pickFile() {
 }
 
 function blank(): Slide {
-  return { id: crypto.randomUUID(), layout: 'page', title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', notes: '', pdfId: null, pdfPage: 0 }
+  return { id: crypto.randomUUID(), layout: 'page', title: '', body: '', imageId: null, leftTitle: '', left: '', rightTitle: '', right: '', notes: '', pdfId: null, pdfPage: 0, texts: [], aspect: 0 }
 }
 const pageSlide = (n: number): Slide => ({ ...blank(), pdfId: chosenId.value, pdfPage: n })
 
@@ -76,10 +76,44 @@ const problem = computed(() => {
   if (!chosen.value || !pages.value) return 'Elija la presentación.'
   if (from.value < 1 || to.value > pages.value || from.value > to.value) return `Elija páginas entre 1 y ${pages.value}.`
   if (mode.value !== 'ai' && count.value > props.room) return `Caben ${props.room} diapositivas más en esta presentación: elija menos páginas.`
-  if (mode.value === 'ai' && !aiReady.value) return 'La IA no está lista.'
-  if (mode.value === 'ai' && ai.status.value?.remote && !consent.value) return 'Marque que acepta enviar el texto.'
+  if (usesAi.value && !aiReady.value) return 'La IA no está lista.'
+  if (usesAi.value && ai.status.value?.remote && !consent.value) return 'Marque que acepta enviar el texto.'
   return ''
 })
+const usesAi = computed(() => mode.value === 'ai' || mode.value === 'ai_texts')
+/** PowerPoint guardado: sus textos se editan sobre el diseño. */
+const editable = computed(() => !!chosen.value?.editableTexts)
+watch(editable, (e) => {
+  if (!e && mode.value === 'ai_texts') mode.value = 'page'
+})
+
+/** Páginas tal cual; si es un PowerPoint, con sus textos listos para editar. */
+async function originalSlides(): Promise<Slide[]> {
+  const base = Array.from({ length: count.value }, (_, i) => pageSlide(from.value + i))
+  if (!editable.value) return base
+  busy.value = 'Preparando los textos para editarlos sobre el diseño… (la primera vez puede tardar un poco)'
+  const l = await ui.attempt(() => api.slides.pptxLayout(chosenId.value))
+  if (!l) return base
+  if (l.slides.length !== pages.value) {
+    ui.toast('Algunas diapositivas del PowerPoint no coinciden con sus páginas: revise los textos.', 'info')
+  }
+  return base.map((s) => ({ ...s, texts: (l.slides[s.pdfPage - 1] ?? []).map((t) => ({ ...t })), aspect: l.aspect }))
+}
+
+/** La IA mejora los textos de cada diapositiva en su lugar (el diseño no cambia). */
+async function improveAll(slides: Slide[]) {
+  const withTexts = slides.filter((s) => s.texts.length)
+  let done = 0
+  for (const [i, s] of withTexts.entries()) {
+    busy.value = `La IA mejora los textos: diapositiva ${i + 1} de ${withTexts.length}… ${ai.waitMessage()}`
+    const r = await ai.run({ action: 'improve_texts', text: JSON.stringify(s.texts.map(({ id, text }) => ({ id, text }))) })
+    if (!r) break // cancelado o con error: lo demás queda como el original
+    const map = new Map(r.texts.map((t) => [t.id, t.text]))
+    for (const t of s.texts) if (map.has(t.id)) t.text = map.get(t.id)!
+    done++
+  }
+  return done
+}
 
 /** Texto limpio de las páginas elegidas. Se lee todo el documento para reconocer encabezados y pies repetidos. */
 async function readPages(): Promise<string[][]> {
@@ -91,8 +125,13 @@ async function go() {
   if (problem.value || !chosen.value) return
   const title = chosen.value.title
   try {
-    if (mode.value === 'page') {
-      emit('done', Array.from({ length: count.value }, (_, i) => pageSlide(from.value + i)), title)
+    if (mode.value === 'page' || mode.value === 'ai_texts') {
+      const slides = await originalSlides()
+      if (mode.value === 'ai_texts') {
+        const done = await improveAll(slides)
+        if (done) ui.toast(`La IA mejoró los textos de ${done === 1 ? '1 diapositiva' : `${done} diapositivas`}, sin cambiar el diseño. Revíselos: es un borrador.`, 'info', undefined, 9000)
+      }
+      emit('done', slides, title)
       return
     }
     const texts = await readPages()
@@ -128,16 +167,42 @@ async function close() {
   emit('close')
 }
 
-const modes: { id: Mode; icon: typeof Images; title: string; desc: string }[] = [
-  { id: 'page', icon: Images, title: 'Igual que el original', desc: 'Cada página se ve tal cual, con sus imágenes y colores. Puede agregarle notas privadas.' },
+const modes = computed<{ id: Mode; icon: typeof Images; title: string; desc: string; keeps: boolean }[]>(() => [
+  {
+    id: 'page',
+    icon: Images,
+    title: 'Igual que el original',
+    desc: editable.value
+      ? 'Cada página tal cual, con su diseño. Sus textos se cambian ahí mismo, sobre el diseño.'
+      : 'Cada página tal cual, con sus imágenes y colores. Puede agregarle notas privadas.',
+    keeps: true,
+  },
+  ...(editable.value
+    ? [
+        {
+          id: 'ai_texts' as Mode,
+          icon: WandSparkles,
+          title: 'Que la IA mejore los textos',
+          desc: 'Igual que el original, pero la IA reescribe los textos más claros, cada uno en su lugar. Es un borrador.',
+          keeps: true,
+        },
+      ]
+    : []),
   {
     id: 'text',
     icon: Type,
-    title: 'Como texto que puedo editar',
-    desc: 'Cada página pasa a título y viñetas. Las páginas que solo tienen imágenes se traen igual que el original.',
+    title: 'En el diseño de Aula Digital',
+    desc: 'Toma solo el texto de cada página y lo pone en título y viñetas, con el diseño simple de Aula Digital.',
+    keeps: false,
   },
-  { id: 'ai', icon: Sparkles, title: 'Que la IA las ordene', desc: 'La IA lee el texto y propone diapositivas claras, sin agregar datos. Es un borrador para revisar.' },
-]
+  {
+    id: 'ai',
+    icon: Sparkles,
+    title: 'Que la IA arme diapositivas nuevas',
+    desc: 'La IA lee el texto y propone diapositivas nuevas con el diseño de Aula Digital, sin agregar datos.',
+    keeps: false,
+  },
+])
 </script>
 
 <template>
@@ -178,14 +243,17 @@ const modes: { id: Mode; icon: typeof Images; title: string; desc: string }[] = 
               <component :is="m.icon" :size="22" />
               <strong>{{ m.title }}</strong>
               <span class="small muted">{{ m.desc }}</span>
+              <span class="badge" :class="m.keeps ? 'badge-ok' : 'badge-warn'" style="justify-self: start">
+                {{ m.keeps ? 'Conserva su diseño' : 'Cambia el diseño' }}
+              </span>
             </label>
           </div>
-          <template v-if="mode === 'ai'">
+          <template v-if="usesAi">
             <p v-if="aiReady === false" class="notice notice-warn small">
               La IA no está lista. Configúrela en <RouterLink to="/ajustes">Ajustes → Asistente IA</RouterLink> (es gratis) o elija otra forma.
             </p>
             <template v-else>
-              <label class="row" style="gap: 8px">
+              <label v-if="mode === 'ai'" class="row" style="gap: 8px">
                 <span>¿Cuántas diapositivas, más o menos?</span>
                 <select v-model.number="aiCount" class="select" style="width: 90px" data-testid="import-ai-count">
                   <option v-for="n in 13" :key="n" :value="n + 2">{{ n + 2 }}</option>
@@ -207,7 +275,7 @@ const modes: { id: Mode; icon: typeof Images; title: string; desc: string }[] = 
       <span v-if="problem && chosen" class="subtle small spacer">{{ problem }}</span>
       <button class="btn" @click="close">Cancelar</button>
       <button class="btn btn-primary" :disabled="!!problem || !!busy" data-testid="import-run" @click="go">
-        {{ mode === 'ai' ? 'Pedir el borrador a la IA' : `Traer ${count === 1 ? '1 diapositiva' : `${count} diapositivas`}` }}
+        {{ mode === 'ai' ? 'Pedir el borrador a la IA' : mode === 'ai_texts' ? 'Traer y mejorar los textos' : `Traer ${count === 1 ? '1 diapositiva' : `${count} diapositivas`}` }}
       </button>
     </template>
   </Modal>
@@ -223,7 +291,7 @@ const modes: { id: Mode; icon: typeof Images; title: string; desc: string }[] = 
 }
 .modes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 10px;
 }
 .mode {

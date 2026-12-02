@@ -72,6 +72,10 @@ export const api = {
     save: (id: string, title: string | null, deck: T.SlideDeck) => call<T.Resource>('slides.save', { id, title, deck }),
     duplicate: (id: string) => call<T.Resource>('slides.duplicate', { id }),
     createFromDraft: (title: string, deck: T.SlideDeck) => call<T.Resource>('slides.createFromDraft', { title, deck }),
+    /** Cuadros de texto de un PowerPoint y su fondo sin textos (la primera vez convierte una copia). */
+    pptxLayout: (resourceId: string) => call<T.PptxEditable>('slides.pptxLayout', { resourceId }),
+    /** Guarda una copia del PowerPoint original con los textos cambiados. */
+    exportPptx: (id: string, path: string) => call<{ path: string; edited: number; others: number }>('slides.exportPptx', { id, path }),
   },
 
   questions: {
