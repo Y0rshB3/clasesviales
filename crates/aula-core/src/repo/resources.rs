@@ -149,10 +149,28 @@ pub struct ResourceFilter {
     pub search: Option<String>,
     /// Solo los materiales con este tema.
     pub tag: Option<String>,
+    /// Incluir los PowerPoint que solo están dentro de una presentación (el editor los usa).
+    #[serde(default)]
+    pub include_sources: bool,
+}
+
+/// PowerPoint traído desde el editor de diapositivas y que una presentación usa:
+/// en Materiales se ve la presentación, no también su original.
+const INSIDE_A_PRESENTATION: &str = "r.source_only = 1 AND EXISTS (
+    SELECT 1 FROM resources d WHERE d.kind = 'slides' AND d.deleted_at IS NULL
+      AND d.content_json LIKE '%\"pdfId\":\"' || r.id || '\"%')";
+
+/// Marca (o desmarca) un material como original de una presentación.
+pub fn set_source_only(conn: &Connection, id: &str, value: bool) -> AppResult<()> {
+    conn.execute("UPDATE resources SET source_only = ?2 WHERE id = ?1", params![id, value as i64])?;
+    Ok(())
 }
 
 pub fn list_resources(conn: &Connection, f: &ResourceFilter) -> AppResult<Vec<Resource>> {
     let mut sql = format!("{SELECT} WHERE r.deleted_at IS NULL");
+    if !f.include_sources {
+        sql.push_str(&format!(" AND NOT ({INSIDE_A_PRESENTATION})"));
+    }
     let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![];
     if let Some(k) = f.kind {
         args.push(Box::new(k.as_str()));

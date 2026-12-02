@@ -39,7 +39,7 @@ const pdfTitles = ref<Record<string, string>>({})
 const pdfEditable = ref<Record<string, boolean>>({})
 
 async function loadPdfTitles() {
-  const list = (await ui.attempt(() => api.resources.list({ kind: 'pdf' }))) ?? []
+  const list = (await ui.attempt(() => api.resources.list({ kind: 'pdf', includeSources: true }))) ?? []
   pdfTitles.value = Object.fromEntries(list.map((r) => [r.id, r.title]))
   pdfEditable.value = Object.fromEntries(list.map((r) => [r.id, r.editableTexts]))
 }

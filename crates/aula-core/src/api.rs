@@ -259,12 +259,27 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             struct A {
                 paths: Vec<String>,
                 module_id: Option<String>,
+                /// Desde el editor de diapositivas: el archivo queda dentro de la presentación.
+                #[serde(default)]
+                for_slides: bool,
             }
             let x: A = args(a)?;
             let c = core.clone();
             let results = tokio::task::spawn_blocking(move || import_files(&c, &x.paths, x.module_id.as_deref()))
                 .await
                 .map_err(|_| AppError::user("La importación se interrumpió."))?;
+            {
+                let db = core.db();
+                for r in &results {
+                    let Some(res) = &r.resource else { continue };
+                    if x.for_slides && !r.already_existed {
+                        resources::set_source_only(&db, &res.id, true)?;
+                    } else if !x.for_slides {
+                        // Agregado a mano en Materiales: se ve aunque una presentación lo use.
+                        resources::set_source_only(&db, &res.id, false)?;
+                    }
+                }
+            }
             ok(results)
         }
         "resources.addLink" => {

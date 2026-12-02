@@ -52,7 +52,8 @@ export const api = {
 
   resources: {
     list: (f: Partial<T.ResourceFilter> = {}) => call<T.Resource[]>('resources.list', f),
-    import: (paths: string[], moduleId?: string | null) => call<T.ImportResult[]>('resources.import', { paths, moduleId }),
+    /** `forSlides`: desde el editor de diapositivas (el archivo queda dentro de la presentación). */
+    import: (paths: string[], moduleId?: string | null, forSlides = false) => call<T.ImportResult[]>('resources.import', { paths, moduleId, forSlides }),
     addLink: (title: string, url: string) => call<T.Resource>('resources.addLink', { title, url }),
     update: (id: string, patch: Partial<T.ResourcePatch>) => call<T.Resource>('resources.update', { id, patch }),
     setMeta: (id: string, meta: Partial<T.ResourceMeta>) => call<T.Resource>('resources.setMeta', { id, meta }),
