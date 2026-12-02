@@ -36,4 +36,12 @@ geminiKeySet: boolean,
 /**
  * El profesor aceptó el aviso de privacidad de la IA en línea.
  */
-remoteAiConsent: boolean, };
+remoteAiConsent: boolean, 
+/**
+ * Buscar versiones nuevas al abrir la aplicación (si hay Internet).
+ */
+checkUpdates: boolean, 
+/**
+ * Versión que se acaba de instalar y sus novedades (se muestran una vez).
+ */
+whatsNewVersion: string, whatsNew: string, };

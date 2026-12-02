@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use aula_core::classroom::AudienceView;
 use aula_core::platform::{EventSink, MemorySecrets, MonitorInfo, WindowHost};
+use aula_core::update::{AppUpdater, BoxFuture, Progress, UpdateInfo};
 use aula_core::{api, Core, PrivateView};
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -80,10 +81,48 @@ fn monitor(id: &str, name: &str, x: i32, main: bool) -> MonitorInfo {
     }
 }
 
+/// Versiones nuevas simuladas: la prueba dice cuál hay (`/test/update`) y la
+/// «instalación» solo avanza la descarga y lo anota (`/test/state`).
+#[derive(Default)]
+struct TestUpdater {
+    available: Mutex<Option<UpdateInfo>>,
+    installed: Mutex<Option<String>>,
+}
+
+impl AppUpdater for TestUpdater {
+    fn current_version(&self) -> String {
+        env!("CARGO_PKG_VERSION").into()
+    }
+    fn check(&self) -> BoxFuture<'_, Result<Option<UpdateInfo>, String>> {
+        Box::pin(async move {
+            let a = self.available.lock().unwrap().clone();
+            // «sin-internet»: simula que no hay conexión.
+            match a {
+                Some(u) if u.version == "sin-internet" => Err("sin conexión".into()),
+                other => Ok(other),
+            }
+        })
+    }
+    fn install(&self, progress: Progress) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let total = 40_000_000u64;
+            for step in 1..=8u64 {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                progress(total * step / 10, Some(total));
+            }
+            let v = self.available.lock().unwrap().as_ref().map(|u| u.version.clone());
+            *self.installed.lock().unwrap() = v;
+            progress(total, Some(total));
+            Ok(())
+        })
+    }
+}
+
 #[derive(Clone)]
 struct AppState {
     core: Core,
     host: Arc<BridgeHost>,
+    updater: Arc<TestUpdater>,
 }
 
 #[derive(Deserialize)]
@@ -160,7 +199,22 @@ async fn set_monitors(State(st): State<AppState>, Json(list): Json<Vec<MonitorIn
 }
 
 async fn bridge_state(State(st): State<AppState>) -> impl IntoResponse {
-    Json(json!({ "audienceOpenOn": *st.host.audience.lock().unwrap() }))
+    Json(json!({ "audienceOpenOn": *st.host.audience.lock().unwrap(), "updateInstalled": *st.updater.installed.lock().unwrap() }))
+}
+
+/// Simula que hay (o no) una versión nueva publicada.
+async fn set_update(State(st): State<AppState>, Json(info): Json<Option<UpdateInfoInput>>) -> impl IntoResponse {
+    *st.updater.available.lock().unwrap() = info.map(|i| UpdateInfo { version: i.version, notes: i.notes, date: None });
+    *st.updater.installed.lock().unwrap() = None;
+    st.core.set_update_progress(None);
+    Json(json!({"ok": true}))
+}
+
+#[derive(Deserialize)]
+struct UpdateInfoInput {
+    version: String,
+    #[serde(default)]
+    notes: String,
 }
 
 fn arg(name: &str) -> Option<String> {
@@ -187,7 +241,9 @@ async fn main() {
     });
     let core = Core::open(&data, host.clone(), host.clone(), Arc::new(MemorySecrets::default()))
         .unwrap_or_else(|e| panic!("no se pudo abrir el núcleo: {e}"));
-    let state = AppState { core, host };
+    let updater = Arc::new(TestUpdater::default());
+    core.set_updater(updater.clone());
+    let state = AppState { core, host, updater };
     let index = dist.join("index.html");
     let app = Router::new()
         .route("/api/invoke", post(invoke))
@@ -196,6 +252,7 @@ async fn main() {
         .route("/resource/{id}", get(resource))
         .route("/test/monitors", post(set_monitors))
         .route("/test/state", get(bridge_state))
+        .route("/test/update", post(set_update))
         .fallback_service(tower_http::services::ServeDir::new(&dist).fallback(tower_http::services::ServeFile::new(index)))
         .with_state(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

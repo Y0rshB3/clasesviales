@@ -185,6 +185,22 @@ export const api = {
     remove: (participantId: string) => call<null>('live.remove', { participantId }),
   },
 
+  /** Sugerencias del profesor (se guardan aquí; él decide cuándo enviarlas). */
+  suggestions: {
+    list: () => call<T.Suggestion[]>('suggestions.list'),
+    create: (kind: T.SuggestionKind, text: string) => call<T.Suggestion>('suggestions.create', { kind, text }),
+    markSent: (ids: string[]) => call<number>('suggestions.markSent', { ids }),
+    remove: (id: string) => call<null>('suggestions.delete', { id }),
+  },
+
+  /** Versiones nuevas de Aula Digital. */
+  update: {
+    version: () => call<T.UpdateStatus>('update.version'),
+    check: () => call<T.UpdateStatus>('update.check'),
+    install: () => call<null>('update.install'),
+    progress: () => call<T.UpdateProgress | null>('update.progress'),
+  },
+
   ai: {
     status: () => call<T.AiStatus>('ai.status'),
     run: (request: T.AiRequest) => call<T.AiResult>('ai.run', { request }),

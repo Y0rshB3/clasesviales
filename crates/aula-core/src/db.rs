@@ -278,6 +278,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE legal_sources ADD COLUMN resource_id TEXT;
     ALTER TABLE legal_articles ADD COLUMN page INTEGER;
     ALTER TABLE legal_articles ADD COLUMN position INTEGER;
+    -- Sugerencias del profesor (Ayuda): se guardan aquí y él decide cuándo enviarlas.
+    CREATE TABLE suggestions (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        app_version TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        sent_at INTEGER,
+        deleted_at INTEGER
+    );
     "#,
 ];
 

@@ -668,6 +668,11 @@ pub struct Settings {
     pub gemini_key_set: bool,
     /// El profesor aceptó el aviso de privacidad de la IA en línea.
     pub remote_ai_consent: bool,
+    /// Buscar versiones nuevas al abrir la aplicación (si hay Internet).
+    pub check_updates: bool,
+    /// Versión que se acaba de instalar y sus novedades (se muestran una vez).
+    pub whats_new_version: String,
+    pub whats_new: String,
 }
 
 impl Default for Settings {
@@ -690,6 +695,9 @@ impl Default for Settings {
             gemini_model: String::new(),
             gemini_key_set: false,
             remote_ai_consent: false,
+            check_updates: true,
+            whats_new_version: String::new(),
+            whats_new: String::new(),
         }
     }
 }

@@ -1,15 +1,18 @@
 //! Aplicación de escritorio (Tauri 2). Solo conecta el núcleo con Windows:
-//! ventanas, monitores, protocolo de archivos y almacén seguro de claves.
+//! ventanas, monitores, protocolo de archivos, almacén seguro de claves y
+//! versiones nuevas (actualizador firmado de Tauri).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aula_core::classroom::AudienceView;
 use aula_core::platform::{EventSink, MonitorInfo, SecretStore, WindowHost};
+use aula_core::update::{AppUpdater, BoxFuture, Progress, UpdateInfo};
 use aula_core::{api, ApiError, Core, PrivateView};
 use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_updater::UpdaterExt;
 
 const MAIN: &str = "main";
 const AUDIENCE: &str = "audience";
@@ -131,6 +134,41 @@ impl SecretStore for KeyringSecrets {
     }
 }
 
+/// Versiones nuevas: el actualizador de Tauri descarga desde la página de versiones
+/// (`plugins.updater` en tauri.conf.json) y comprueba la firma antes de instalar.
+struct TauriUpdater(AppHandle);
+
+impl AppUpdater for TauriUpdater {
+    fn current_version(&self) -> String {
+        self.0.package_info().version.to_string()
+    }
+    fn check(&self) -> BoxFuture<'_, Result<Option<UpdateInfo>, String>> {
+        Box::pin(async move {
+            let update = self.0.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+            Ok(update.map(|u| UpdateInfo { version: u.version.clone(), notes: u.body.clone().unwrap_or_default(), date: u.date.map(|d| d.date().to_string()) }))
+        })
+    }
+    fn install(&self, progress: Progress) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let update = self.0.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+            let Some(update) = update else { return Err("No hay una versión nueva.".into()) };
+            let mut downloaded = 0u64;
+            // En Windows, el instalador cierra la aplicación y la vuelve a abrir.
+            update
+                .download_and_install(
+                    |chunk, total| {
+                        downloaded += chunk as u64;
+                        progress(downloaded, total);
+                    },
+                    || {},
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            self.0.restart();
+        })
+    }
+}
+
 fn forbidden() -> ApiError {
     ApiError { code: "forbidden".into(), message: "Esta ventana no tiene permiso para realizar esa acción.".into() }
 }
@@ -178,6 +216,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Materiales por identificador: aula://localhost/<id> (http://aula.localhost/<id> en Windows).
         .register_asynchronous_uri_scheme_protocol("aula", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -211,6 +250,7 @@ pub fn run() {
             app.manage(host.clone());
             let core = Core::open(&data_dir, host.clone(), host.clone(), Arc::new(KeyringSecrets))
                 .map_err(|e| Box::<dyn std::error::Error>::from(ApiError::from(e).message))?;
+            core.set_updater(Arc::new(TauriUpdater(handle.clone())));
             app.manage(core.clone());
             // Vigila las pantallas: si se desconecta el proyector, la clase sigue; si el
             // profesor arrastra Mi pantalla a otra, Ajustes y el proyector se enteran al momento.
