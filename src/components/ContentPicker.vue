@@ -9,6 +9,7 @@ import { useUi } from '@/stores/ui'
 import { useImport } from '@/composables/useImport'
 import { resourceKinds, validationStatuses } from '@/texts/es'
 import Modal from './Modal.vue'
+import { articleName } from '@shared/lawFormat'
 import QuestionEditor from './QuestionEditor.vue'
 import PasteQuestionsDialog from './PasteQuestionsDialog.vue'
 
@@ -121,7 +122,7 @@ const count = computed(() => selected.value.length)
         <label v-for="a in articles" :key="a.id" class="list-item clickable check">
           <input type="checkbox" :checked="selected.includes(a.id)" @change="toggle(a.id)" />
           <span class="spacer">
-            <strong>{{ a.number ? `Art. ${a.number}` : '' }} {{ a.title }}</strong>
+            <strong>{{ articleName(a) }}</strong>
             <span class="subtle"> · {{ a.sourceName }}</span>
           </span>
           <span v-if="a.validationStatus === 'pending'" class="badge badge-warn">{{ validationStatuses.pending }}</span>

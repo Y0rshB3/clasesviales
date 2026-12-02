@@ -116,6 +116,8 @@ pub enum AudienceStage {
     Question(AudienceQuestion),
     Article {
         source_name: String,
+        /// «Artículo 12», «Sección 1.2.1»… (vacío para un término del glosario).
+        label: String,
         number: String,
         title: String,
         text: String,
@@ -530,6 +532,7 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
     if let Some(a) = &item.article {
         return AudienceStage::Article {
             source_name: a.source_name.clone(),
+            label: a.label(),
             number: a.number.clone(),
             title: a.title.clone(),
             text: a.text.clone(),
@@ -560,7 +563,11 @@ pub fn public_question(
             .iter()
             .filter_map(|id| articles.iter().find(|a| &a.id == id))
             .map(|a| {
-                let num = if a.number.is_empty() { a.title.clone() } else { format!("Art. {}", a.number) };
+                let num = match a.source_kind {
+                    _ if a.number.is_empty() => a.title.clone(),
+                    SourceKind::Law => format!("Art. {}", a.number),
+                    SourceKind::Guide => a.label(),
+                };
                 format!("{num} · {}", a.source_name)
             })
             .collect()

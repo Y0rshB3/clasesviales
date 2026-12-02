@@ -271,6 +271,14 @@ const MIGRATIONS: &[&str] = &[
                      AND d.content_json LIKE '%"pdfId":"' || resources.id || '"%')
        AND NOT EXISTS (SELECT 1 FROM block_items i WHERE i.resource_id = resources.id);
     "#,
+    // v8 — guías de estudio (por ejemplo, el manual oficial de conducción): se separan
+    // por secciones, en el orden del documento, y cada una recuerda su página del PDF.
+    r#"
+    ALTER TABLE legal_sources ADD COLUMN kind TEXT NOT NULL DEFAULT 'law';
+    ALTER TABLE legal_sources ADD COLUMN resource_id TEXT;
+    ALTER TABLE legal_articles ADD COLUMN page INTEGER;
+    ALTER TABLE legal_articles ADD COLUMN position INTEGER;
+    "#,
 ];
 
 pub fn schema_version() -> i32 {

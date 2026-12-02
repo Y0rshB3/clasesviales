@@ -96,7 +96,10 @@ async function pageLines(doc: PDFDocumentProxy, n: number): Promise<string[]> {
   return lines
 }
 
-/** Todo el texto del documento, respetando los saltos de línea (para separar artículos). */
+/**
+ * Todo el texto del documento, respetando los saltos de línea (para separar artículos).
+ * Cada página empieza con un salto de página (`\f`): así se sabe en qué página está cada artículo.
+ */
 export async function extractDocumentText(resourceId: string, onProgress?: (page: number, total: number) => void): Promise<string> {
   const doc = await loadPdf(resourceId)
   const pages: string[] = []
@@ -104,7 +107,7 @@ export async function extractDocumentText(resourceId: string, onProgress?: (page
     pages.push((await pageLines(doc, i)).join('\n'))
     onProgress?.(i, doc.numPages)
   }
-  return pages.join('\n')
+  return pages.join('\n\f')
 }
 
 /** Líneas de cada página entre `from` y `to` (para convertir páginas en diapositivas). */

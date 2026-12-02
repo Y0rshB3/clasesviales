@@ -36,6 +36,9 @@ pub struct ArticleDraft {
     /// de la Ley 1811 de 2016»), tal como lo dice el texto oficial.
     #[serde(default)]
     pub modifications: String,
+    /// Página del PDF donde empieza (si se trajo de un PDF).
+    #[serde(default)]
+    pub page: Option<u32>,
 }
 
 /// Una infracción del texto oficial (por ejemplo, «C.11. No portar…»).
@@ -238,10 +241,10 @@ fn starts_list_item(line: &str) -> bool {
 
 /// Une las líneas de un artículo: los cortes de línea del PDF se vuelven espacios,
 /// salvo al terminar una oración o al empezar un inciso (a), 1., -).
-fn join_lines(lines: &[String]) -> String {
+pub(crate) fn join_lines<S: AsRef<str>>(lines: &[S]) -> String {
     let mut out = String::new();
     for line in lines {
-        let l = line.trim();
+        let l = line.as_ref().trim();
         if l.is_empty() {
             if !out.ends_with('\n') && !out.is_empty() {
                 out.push('\n');
@@ -437,6 +440,7 @@ fn editorial_heading(line: &str) -> Option<Editorial> {
 pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
     struct Open {
         number: String,
+        page: Option<u32>,
         first: String,
         lines: Vec<String>,
         category: String,
@@ -465,11 +469,15 @@ pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
             text = "Este artículo fue derogado.".into();
         }
         if !text.is_empty() || !title.is_empty() {
-            drafts.push(ArticleDraft { number: o.number, title, text, category: o.category, modifications });
+            drafts.push(ArticleDraft { number: o.number, title, text, category: o.category, modifications, page: o.page });
         }
     };
+    // Cada página del PDF empieza con un salto de página (`\f`).
+    let has_pages = text.contains('\u{c}');
+    let mut page = 1u32;
     for raw in text.replace('\r', "").lines() {
-        let line = raw.replace('\u{a0}', " ");
+        page += raw.matches('\u{c}').count() as u32;
+        let line = raw.replace('\u{a0}', " ").replace('\u{c}', "");
         if let Some(h) = section_heading(&line) {
             pending_heading = Some(h.clone());
             category = sentence_case(&h);
@@ -500,7 +508,7 @@ pub fn split_articles(text: &str) -> Vec<ArticleDraft> {
             for n in notes {
                 add_note(&mut list, n);
             }
-            current = Some(Open { number, first, lines: vec![], category: category.chars().take(80).collect(), notes: list, skipping: None });
+            current = Some(Open { number, page: has_pages.then_some(page), first, lines: vec![], category: category.chars().take(80).collect(), notes: list, skipping: None });
             continue;
         }
         // Nombre del capítulo en la línea siguiente al encabezado («CAPÍTULO III» / «DE LAS SEÑALES»).

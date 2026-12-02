@@ -35,6 +35,7 @@ import ContentPicker from '@/components/ContentPicker.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 import DurationPicker from '@/components/DurationPicker.vue'
 import { linkVideoLabel, linkVideoProvider } from '@/lib/onlineVideo'
+import { articleName } from '@shared/lawFormat'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -121,7 +122,7 @@ function itemIcon(it: BlockItem) {
 }
 
 function itemTitle(it: BlockItem): string {
-  return it.resource?.title ?? it.question?.text ?? (it.article ? `${it.article.number ? `Art. ${it.article.number} · ` : ''}${it.article.title}` : '')
+  return it.resource?.title ?? it.question?.text ?? (it.article ? articleName(it.article) : '')
 }
 
 function itemMeta(it: BlockItem): string {

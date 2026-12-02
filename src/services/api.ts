@@ -100,6 +100,7 @@ export const api = {
     removeArticle: (id: string) => call<null>('legal.deleteArticle', { id }),
     /** Separa el texto de una norma en artículos (no guarda nada). */
     parse: (text: string) => call<T.ArticleDraft[]>('legal.parse', { text }),
+    parseSections: (text: string) => call<T.ArticleDraft[]>('legal.parseSections', { text }),
     /** Trae la página o el PDF oficial que indicó el profesor. */
     fetchUrl: (url: string) => call<T.FetchedLaw>('legal.fetchUrl', { url }),
     importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) =>

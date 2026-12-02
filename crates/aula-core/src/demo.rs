@@ -271,6 +271,8 @@ fn legal_example(conn: &Connection) -> AppResult<()> {
             consulted_at: String::new(),
             notes: "Ejemplo de la demostración para conocer la sección Normativa.".into(),
             validation_status: Some(ValidationStatus::Pending),
+            kind: None,
+            resource_id: None,
         },
     )?;
     legal::create_article(

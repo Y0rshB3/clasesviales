@@ -511,6 +511,17 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             }
             ok(crate::lawtext::split_articles(&x.text))
         }
+        "legal.parseSections" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+            }
+            let x: A = args(a)?;
+            if x.text.len() > 30 * 1024 * 1024 {
+                return Err(AppError::user("El texto es demasiado largo."));
+            }
+            ok(crate::guidetext::split_sections(&x.text))
+        }
         "legal.fetchUrl" => {
             #[derive(Deserialize)]
             struct A {
