@@ -27,12 +27,14 @@ async function load() {
 onMounted(load)
 
 async function save() {
-  if (!text.value.trim()) return ui.toast('Escriba su sugerencia o lo que pasó.', 'error')
+  const written = text.value
+  if (!written.trim()) return ui.toast('Escriba su sugerencia o lo que pasó.', 'error')
   saving.value = true
-  const r = await ui.attempt(() => api.suggestions.create(kind.value, text.value))
+  const r = await ui.attempt(() => api.suggestions.create(kind.value, written))
   saving.value = false
   if (!r) return
-  text.value = ''
+  // Si mientras se guardaba ya empezó a escribir otra, no se le borra.
+  if (text.value === written) text.value = ''
   await load()
   ui.toast('Sugerencia guardada. Envíela cuando quiera con los botones de abajo.', 'ok')
 }
