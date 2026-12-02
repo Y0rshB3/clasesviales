@@ -260,6 +260,28 @@ El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Rev
 
 ![Resumen en el proyector](capturas/45-alumnos-resumen.jpg)
 
+### El manual oficial de conducción como base
+
+El Ministerio de Transporte y la Agencia Nacional de Seguridad Vial (ANSV) publican el **«Manual de referencia para la conducción de vehículos»** en PDF. Trae lo básico para obtener la licencia y, según el mismo manual, el examen teórico se basa en sus temas. Por eso sirve como **base** de su Normativa. Después usted agrega lo demás: la ley vigente y sus propias secciones.
+
+1. Descargue el PDF desde la página oficial de la ANSV o del Ministerio de Transporte.
+2. Pulse **Normativa → Traer artículos → Desde un PDF** y elíjalo. Aula Digital reconoce que es un **manual** y lo separa por las secciones de su índice («1.2.1 La licencia de tránsito», «2.1.2.5 El alcohol…»). El glosario queda término por término.
+3. Pulse **Marcar todos** y **Guardar**.
+
+![Traer el manual por secciones](capturas/65-traer-manual-por-secciones.jpg)
+
+Queda como **guía de estudio**:
+
+- **En el orden del manual,** por capítulo y con «Sección 1.2.1».
+- **Ver en el PDF · pág. N** abre la página del manual. Sirve para las tablas y las imágenes de señales, que en texto no se ven bien.
+- **Para enseñar:** puede sacar preguntas con la IA de una sección o proyectarla en clase («Sección 2.1 · …»).
+- **No reemplaza la norma.** El mismo manual lo aclara. Para lo que dice la ley y las multas, traiga también el Código Nacional de Tránsito vigente.
+- **El texto no se cambia,** porque el manual pide no alterarlo. Sus explicaciones van en el resumen o en secciones propias (**+ Sección**).
+
+![El manual como guía de estudio](capturas/66-normativa-guia-de-estudio.jpg)
+
+![Ver la sección en el PDF](capturas/67-ver-seccion-en-el-pdf.jpg)
+
 ---
 
 ## 5. Conectar el proyector
@@ -346,6 +368,32 @@ Por privacidad, solo se guardan los porcentajes. Si quiere guardar las respuesta
 En **Ajustes → Crear copia de seguridad** se guarda todo en un archivo `.zip`, por ejemplo en una memoria USB. Para pasar a otro computador, instale Aula Digital y use **Restaurar una copia**.
 
 Además, al cerrar la aplicación se guarda una copia automática. Lo que elimine queda **30 días en la papelera**.
+
+---
+
+## 9 bis. Versiones nuevas y sugerencias
+
+### Versiones nuevas
+
+Cuando sale una versión nueva, Aula Digital le avisa arriba, al abrirla (si hay Internet). No se instala sola: usted decide cuándo.
+
+1. Pulse **Ver qué trae y actualizar**. Verá qué cambia.
+2. Pulse **Actualizar ahora**. Antes se guarda una **copia de seguridad** de sus clases. Aula Digital se cierra y se vuelve a abrir sola, en uno o dos minutos.
+3. Al abrir, aparecen las **novedades** de la versión una vez.
+
+Durante una clase no se puede actualizar. En **Ayuda → Versión y actualizaciones** puede buscar una versión nueva cuando quiera o quitar el aviso automático.
+
+![Versión nueva](capturas/70-version-nueva.jpg)
+
+### Sugerencias
+
+¿Una idea, algo que no funcionó o una pregunta? Pulse **Sugerencias** (en el menú, abajo):
+
+1. Elija **Una idea**, **Algo no funciona** o **Una pregunta** y escríbalo. Pulse **Guardar**.
+2. Cuando quiera, envíelas todas juntas: **Por WhatsApp** o **Por correo** (si su copia de Aula Digital los trae), o **Copiar el texto** y péguelo donde quiera.
+3. Quedan marcadas como **Enviada**. Nada se envía sin que usted lo pida.
+
+![Sugerencias](capturas/68-sugerencias.jpg)
 
 ---
 

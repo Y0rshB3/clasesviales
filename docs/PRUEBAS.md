@@ -1,16 +1,16 @@
 # Informe de pruebas
 
-**Fecha:** 28 de noviembre de 2026
+**Fecha:** 2 de diciembre de 2026
 **Entorno:** contenedor Linux (Ubuntu 24.04) con Rust 1.97, Node 22, Chromium (Playwright 1.63) y WebKitGTK 2.52.
 **Resultado general:** todas las pruebas automáticas pasan.
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa) | `cargo test -p aula-core` | 147 | ✅ 147 de 147 |
-| Lógica de la interfaz | Vitest | 24 | ✅ 24 de 24 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias) | `cargo test -p aula-core` | 190 | ✅ 190 de 190 |
+| Lógica de la interfaz | Vitest | 45 | ✅ 45 de 45 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
-| Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 5 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones y normativa | Playwright + `aula-bridge` | 35 | ✅ 35 de 35 |
+| Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 6 archivos | ✅ |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias y actualizador | Playwright + `aula-bridge` | 69 | ✅ 69 de 69 |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
 | Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
 
@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (171 pruebas)
+## 1. Núcleo en Rust (190 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -163,7 +163,21 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - La lista de temas cuenta los materiales de cada uno y no cuenta los que están en la papelera. Se filtra por tema y el buscador encuentra por tema sin tildes.
 - Máximo 12 temas por material; quitar todos deja el material sin temas.
 
-## 2. Interfaz: Vitest (38 pruebas)
+**Guías de estudio** (`guidetext.rs`, `repo/legal.rs`)
+- Sigue el índice aunque el PDF ponga el número después del título («La licencia1.1.»), solo en otra línea, con el punto del título pegado («personal.2.2.1.») o con un título distinto del índice (vale el del índice). El título de la sección siguiente no queda al final del texto anterior.
+- Une los títulos del índice partidos en dos líneas y quita las páginas con puntos guía o con un solo espacio («Decreto 1079 de 2015» se conserva).
+- Quita los números de página y los números sueltos de las listas («1.», «b)»); cada sección sabe su página (`\f`). El glosario sale término por término, cada uno con su página.
+- Sin índice usa los títulos numerados del texto; una ley o una lista de pasos no se toman por guía.
+- Guardadas: en el orden del documento (1.9 antes de 1.10, el glosario al final), «Sección 1.2.1» y «Capítulo 2», pendientes de validación, sin ofrecer un PDF borrado; una sección agregada a mano va al final y una de 50 000 caracteres no se corta.
+- Con el texto real del manual oficial (prueba manual `guide_from_file`, que no se ejecuta en CI): salen todas sus secciones y unos 100 términos del glosario.
+
+**Actualizador** (`update.rs`)
+- Las versiones se comparan por número (1.10.0 > 1.9.2). La misma versión o una anterior no cuentan como nuevas.
+- Instalar guarda antes una copia de seguridad y deja las novedades para mostrarlas; no se puede durante una clase; si falla, no cambia nada.
+
+**Sugerencias** (`repo/suggestions.rs`): no se guardan vacías; se marcan como enviadas una sola vez y se pueden borrar.
+
+## 2. Interfaz: Vitest (45 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -193,9 +207,12 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - Los números se leen como los escribe el profesor («12.110», «52,28»).
 - **Artículos en bloques**: el texto inicial, los numerales («1.», «2)», «a)») y los parágrafos por separado.
 - **Temas**: se separan por comas, sin `#` ni repetidos (sin importar mayúsculas ni tildes) y se escriben como el tema que ya existe.
+- **Etiquetas de normativa**: «Artículo 12» / «Art. 12» en una ley; «Sección 1.2.1», «Capítulo 3» o solo el título (glosario) en una guía.
+- **Sugerencias**: un solo mensaje con la versión; WhatsApp con el 57 de Colombia y el texto codificado; correo con asunto.
+- **Versión para publicar**: el mismo número en `tauri.conf.json`, `package.json` y `Cargo.toml`, con sus novedades en `docs/NOVEDADES.md`, y el actualizador con su clave pública y su dirección.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (62 pruebas, 69 capturas)
+## 3. Extremo a extremo: Playwright (69 pruebas, 76 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -264,6 +281,13 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 53 | Arrastrar Mi pantalla | Se simula que Windows ve Mi pantalla en el proyector: sin salir de Ajustes ni recargar, la lista cambia y la pantalla de alumnos pasa sola al portátil. Al volver, se prueba de nuevo en el proyector |
 | 54 | Nombres al iniciar la clase | «Proyector del aula (Pantalla 2 · …)» aparece elegido por defecto |
 | 55 | Ventanas | Con «Crear pregunta» abierta encima del selector, Esc cierra solo la de encima; la X cierra la otra |
+| 56 | Manual como guía de estudio | Un manual inventado con la forma del oficial (portada, índice sin puntos guía, número después del título, glosario) se trae por su dirección: «guía o manual», 11 secciones con su página, el nombre sin guiones bajos; se guarda como guía, en orden, con «Sección 1.1» y los capítulos; «Ver en el PDF» abre la página 5 de 8; en clase el proyector dice «Sección 2.1 · …» |
+| 57 | Sugerencias | Desde el menú: vacía no se guarda; «Algo no funciona» y «Una idea» quedan «Sin enviar»; «Copiar el texto» copia un mensaje con la versión; «Ya las envié» las marca; se borran |
+| 58 | Buscar actualizaciones | Al día, sin Internet (aviso) y con la 9.1.0: aparece el aviso arriba |
+| 59 | Al abrir y en clase | Al recargar avisa solo; con una clase en curso el aviso se esconde y «Actualizar ahora» queda desactivado |
+| 60 | Actualizar | Muestra qué trae, avanza «Descargando…» → «Instalando…», se instala la 9.1.0, se guardó una copia automática y quedan las novedades |
+| 61 | Novedades | Al abrir con la versión nueva aparecen una sola vez |
+| 62 | Sin aviso automático | Desmarcado en Ayuda, al abrir no se busca |
 
 Las pruebas llegan a cada pantalla con `goTo` (`tests/e2e/fixtures.ts`): navega, comprueba que la pantalla se ve y, si el enrutador aún estaba ocupado, lo intenta de nuevo. Antes, cambiar solo el `#` de la dirección y recargar al instante fallaba de vez en cuando en las corridas largas.
 
@@ -315,6 +339,9 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
+- [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, el glosario y que «Ver en el PDF» abra la página correcta.
+- [ ] Instalar desde **Releases** la versión publicada; luego publicar una versión siguiente (por ejemplo 1.0.1) y comprobar que la copia instalada avisa, actualiza sola y muestra las novedades, sin perder clases.
+- [ ] Escribir una sugerencia y enviarla por WhatsApp o correo (si el instalador trae el destino) o copiando el texto.
 
 ## Cómo repetir las pruebas
 

@@ -266,3 +266,46 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - Si la letra del PowerPoint no está instalada, el texto cambiado usa una parecida.
   - La primera vez hay una conversión más, de unos segundos.
 
+## ADR-24 — Guías de estudio (el manual oficial) separadas por su índice
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor propuso cargar el «Manual de referencia para la conducción de vehículos» (Ministerio de Transporte y ANSV, PDF de 129 páginas) como base de Normativa. El manual no está escrito por «Artículo N», sino por secciones numeradas, y en el PDF el número queda pegado después del título («La licencia de tránsito1.2.1.»), solo en otra línea o con un título distinto del índice. El mismo manual dice que no reemplaza la norma y pide no alterarlo; sus recursos educativos no se pueden explotar con fines comerciales ni integrar en obras derivadas.
+- **Decisión:**
+  - **`guidetext::split_sections`** sigue el **índice**: busca la primera serie de títulos numerados en orden (1 → 1.1 → 1.2.1 → 2…), con poco texto entre medio, y toma los títulos sin número del principio y del final (Presentación, Glosario). Une los títulos partidos en dos líneas y quita los números de página (con puntos guía o solos). Luego busca cada sección en el texto, en orden: primero por su número con su título cerca; las que faltan (título distinto en el texto), por su número entre la anterior y la siguiente. Sin índice, usa los títulos numerados del texto.
+  - Se quitan los números de página y los números sueltos de las listas. El texto no se cambia en nada más.
+  - El **glosario** se separa en términos («Adelantamiento. Maniobra…»), cada uno con su página.
+  - **Página de cada sección:** `extractDocumentText` empieza cada página con `\f`, así que cada sección (y cada artículo traído de un PDF) sabe su página.
+  - **Fuente tipo guía** (migración v8: `legal_sources.kind`, `resource_id`; `legal_articles.page`, `position`). Se muestra en el orden del documento, con «Sección 1.2.1» o «Capítulo 3», la nota «no reemplaza la norma» y **Ver en el PDF · pág. N**. En el proyector y en las preguntas se usa la misma etiqueta. El texto de una sección puede ser largo (hasta 120 000 caracteres), y la IA recibe más texto cuando se eligen pocas secciones.
+  - **«Traer artículos»** decide solo si el documento es una ley o una guía (gana el que encuentra más), y el profesor puede cambiarlo.
+  - **El manual no se incluye en el instalador ni en el repositorio.** El profesor lo carga desde su copia del PDF oficial. La prueba usa un manual inventado con la misma forma.
+- **Consecuencias:**
+  - Con el manual real salen todas sus secciones (44 con texto) y unos 100 términos del glosario.
+  - Las tablas se leen desordenadas en texto: para eso está «Ver en el PDF».
+
+## ADR-25 — Actualizador de versiones firmado, decidido por el profesor
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor instala Aula Digital una vez y debe recibir las versiones nuevas sin volver a instalar a mano, sin perder datos y sin interrupciones en clase.
+- **Decisión:**
+  - **`tauri-plugin-updater`**, llamado solo desde Rust (la ventana no recibe permisos nuevos). Descarga `latest.json` de la página de versiones (`releases/latest/download`) y comprueba la firma (minisign) con la clave pública de `tauri.conf.json` antes de instalar. En Windows instala en modo `passive`, para el usuario actual, sin pedir administrador.
+  - **En el núcleo, `update.rs`** con el trait `AppUpdater`: Tauri usa el actualizador real y el puente de pruebas lo simula (`/test/update`). Comandos: `update.version`, `update.check`, `update.install`, `update.progress`.
+  - **Instalar** se niega durante una clase. Antes sale de la demostración, detiene la red local y guarda una **copia de seguridad automática**. Guarda las novedades (`whatsNewVersion`, `whatsNew`) para mostrarlas una vez al volver a abrir.
+  - **La interfaz** busca al abrir, si `checkUpdates` (activo por defecto) y hay Internet. Sin conexión no molesta. El aviso no aparece en clase ni en la demostración; el profesor ve qué trae y decide.
+  - **Publicar** (`.github/workflows/version.yml`): al fusionar en `main` con un número de versión nuevo, `tauri-action` compila el instalador y crea la versión con las novedades de `docs/NOVEDADES.md`. Firma solo si existe el secreto `TAURI_SIGNING_PRIVATE_KEY`; si no, publica el instalador sin `latest.json`. El repositorio de las versiones se puede cambiar (`AULA_REPO_VERSIONES`) porque las copias instaladas deben descargar sin iniciar sesión.
+- **Consecuencias:**
+  - La clave privada vive solo en los secretos de GitHub (y en la copia de quien publica). Si se pierde, las copias instaladas no aceptan versiones firmadas con otra clave: habría que reinstalar una vez.
+  - Las copias instaladas buscan en la dirección con la que se compilaron. Cambiarla exige reinstalar una vez.
+  - La prueba `release.test.ts` comprueba que el número de versión coincida en todas partes y que tenga sus novedades.
+
+## ADR-26 — Sugerencias que se guardan en el equipo y se envían cuando el profesor quiere
+
+- **Estado:** Aceptada
+- **Contexto:** el profesor necesita una forma sencilla de pedir mejoras o contar problemas a quien le instaló la aplicación, sin cuentas ni servidores, y funcionando sin Internet.
+- **Decisión:**
+  - **Tabla `suggestions`** (migración v8) con tipo (idea, problema, pregunta), texto, versión de la app y fecha de envío. Se ven en **Ayuda → Sugerencias**, que también está en el menú.
+  - **Se envían cuando el profesor quiere,** todas en un solo mensaje con la versión: por WhatsApp (`wa.me`) o correo (`mailto:`) si el instalador trae el destino, o copiando el texto. Quedan marcadas como enviadas.
+  - **El destino no va en el código:** se toma al compilar el instalador de las variables de GitHub `AULA_SUGERENCIAS_WHATSAPP` y `AULA_SUGERENCIAS_CORREO` (`VITE_SUGERENCIAS_*`). Sin ellas, solo se copia el texto.
+- **Consecuencias:**
+  - No hay envío automático ni datos que salgan del equipo sin un clic del profesor.
+  - Lo que se escriba durante la demostración se borra con ella.
+
