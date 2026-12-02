@@ -111,7 +111,7 @@ Con el **Asistente IA → Diapositivas** puede pedir un borrador sobre un tema y
 
 En el editor de diapositivas, pulse **Importar PowerPoint o PDF**:
 
-1. **¿Qué presentación?** Pulse **Elegir un archivo…** (un PowerPoint se convierte solo y queda también en Materiales) o elija una que ya tenga.
+1. **¿Qué presentación?** Pulse **Elegir un archivo…** o elija una que ya tenga. Un PowerPoint se convierte solo y queda guardado **dentro de esta presentación**: en Materiales se ve una sola tarjeta, la de la presentación. Si algún día borra la presentación, el PowerPoint vuelve a aparecer en Materiales, así no se pierde.
 2. **¿Qué páginas?** Por ejemplo, de la 1 a la 12.
 3. **¿Cómo quiere traerlas?** Cada opción dice si **conserva su diseño** o lo **cambia**:
    - **Igual que el original** *(conserva su diseño)*: cada página se ve tal cual, con sus imágenes de señales y sus colores. Si es un **PowerPoint (.pptx)**, sus textos se cambian ahí mismo, sobre el diseño (vea abajo). Puede agregarle **notas privadas** a cada una.

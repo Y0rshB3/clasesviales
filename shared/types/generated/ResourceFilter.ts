@@ -5,4 +5,8 @@ export type ResourceFilter = { kind: ResourceKind | null, moduleId: string | nul
 /**
  * Solo los materiales con este tema.
  */
-tag: string | null, };
+tag: string | null, 
+/**
+ * Incluir los PowerPoint que solo están dentro de una presentación (el editor los usa).
+ */
+includeSources: boolean, };

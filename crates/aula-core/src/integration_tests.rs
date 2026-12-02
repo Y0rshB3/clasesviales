@@ -840,6 +840,34 @@ async fn powerpoint_texts_are_edited_over_the_design_and_saved_back() {
 }
 
 #[tokio::test]
+async fn a_powerpoint_brought_into_a_presentation_shows_once_in_materials() {
+    let (dir, core, _) = setup();
+    let file = dir.path().join("Tarjetas.pdf");
+    std::fs::write(&file, include_bytes!("../demo/lectura.pdf")).unwrap();
+    // Desde el editor de diapositivas.
+    let r = call(&core, "resources.import", json!({"paths": [file.to_string_lossy()], "forSlides": true})).await;
+    let pdf_id = r[0]["resource"]["id"].as_str().unwrap().to_string();
+    let deck = call(&core, "slides.create", json!({"title": "Tarjetas"})).await;
+    let slide = json!({"id": "a", "layout": "page", "pdfId": pdf_id, "pdfPage": 1});
+    call(&core, "slides.save", json!({"id": deck["id"], "deck": {"theme": "blue", "slides": [slide]}})).await;
+
+    let titles = |v: &Value| v.as_array().unwrap().iter().map(|r| format!("{}:{}", r["kind"].as_str().unwrap(), r["title"].as_str().unwrap())).collect::<Vec<_>>();
+    // En Materiales, una sola tarjeta: la presentación.
+    assert_eq!(titles(&call(&core, "resources.list", json!({})).await), vec!["slides:Tarjetas"]);
+    // El editor sí ve el original.
+    assert_eq!(call(&core, "resources.list", json!({"kind": "pdf", "includeSources": true})).await.as_array().unwrap().len(), 1);
+    // Si la presentación va a la papelera, el PowerPoint vuelve a verse (no se pierde).
+    call(&core, "resources.delete", json!({"id": deck["id"]})).await;
+    assert_eq!(titles(&call(&core, "resources.list", json!({})).await), vec!["pdf:Tarjetas"]);
+    call(&core, "trash.restore", json!({"entity": "resources", "id": deck["id"]})).await;
+    assert_eq!(titles(&call(&core, "resources.list", json!({})).await), vec!["slides:Tarjetas"]);
+    // Agregado a mano en Materiales: se ve aunque una presentación lo use.
+    let again = call(&core, "resources.import", json!({"paths": [file.to_string_lossy()]})).await;
+    assert_eq!(again[0]["alreadyExisted"], true);
+    assert_eq!(call(&core, "resources.list", json!({})).await.as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn ai_improves_powerpoint_texts_keeping_their_places() {
     use axum::routing::{get, post};
     let app = axum::Router::new().route("/api/tags", get(|| async { axum::Json(json!({"models": [{"name": "llama-prueba"}]})) })).route(

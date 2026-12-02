@@ -260,6 +260,7 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - **Editor:** cada texto se toca y se escribe ahí mismo (`contenteditable`), o en el panel, donde «Restaurar» vuelve al original.
   - **IA que conserva el diseño:** la acción `improve_texts` recibe los textos con su `id` y devuelve los mismos `id`. Se descartan los cuadros inventados y los textos mucho más largos. Al importar, «Que la IA mejore los textos» la usa en cada diapositiva. Las opciones que cambian el diseño lo dicen («Cambia el diseño»).
   - **Descargar como PowerPoint:** `apply_texts` escribe los textos nuevos en una copia del .pptx original. Conserva el formato del primer párrafo y de la primera letra de cada cuadro. Todo lo demás del archivo queda igual (imágenes, animaciones, notas), así que se sigue editando en PowerPoint o Impress.
+  - **Una sola tarjeta en Materiales** (migración v7, `source_only`): el PowerPoint traído desde el editor queda dentro de la presentación. No se lista aparte mientras una presentación viva lo use; si se borra la presentación, vuelve a verse. Agregado a mano en Materiales, se ve siempre. El editor lo pide con `includeSources`.
 - **Consecuencias:**
   - No es un editor completo de PowerPoint: no se mueven imágenes ni formas, y las tablas, los gráficos y SmartArt quedan como diseño.
   - Si la letra del PowerPoint no está instalada, el texto cambiado usa una parecida.

@@ -38,7 +38,7 @@ const count = computed(() => Math.max(0, to.value - from.value + 1))
 const fromPowerPoint = computed(() => !!chosen.value?.originalName && /\.(pptx?|ppsx?|odp)$/i.test(chosen.value.originalName))
 
 onMounted(async () => {
-  pdfs.value = (await ui.attempt(() => api.resources.list({ kind: 'pdf' }))) ?? []
+  pdfs.value = (await ui.attempt(() => api.resources.list({ kind: 'pdf', includeSources: true }))) ?? []
   // Sin avisos: solo para saber si ofrecer la IA y si es en línea.
   aiReady.value = !!(await ai.ready({ quiet: true }))
 })
@@ -58,7 +58,8 @@ async function pickFile() {
   const paths = await platform.pickFiles(fileFilters.presentations, false)
   if (!paths.length) return
   busy.value = /\.(pptx?|ppsx?|odp)$/i.test(paths[0]) ? 'Convirtiendo el PowerPoint… puede tardar unos segundos.' : 'Agregando el PDF…'
-  const added = await importPaths(paths, null, { quiet: true })
+  // Queda dentro de esta presentación: en Materiales no aparece aparte.
+  const added = await importPaths(paths, null, { quiet: true, forSlides: true })
   busy.value = ''
   const r = added[0]
   if (!r) return
@@ -220,7 +221,10 @@ const modes = computed<{ id: Mode; icon: typeof Images; title: string; desc: str
             </select>
           </template>
         </div>
-        <p class="hint">Un PowerPoint se convierte solo (con PowerPoint o LibreOffice) y queda también en Materiales.</p>
+        <p class="hint">
+          Un PowerPoint se convierte solo (con PowerPoint o LibreOffice). Queda guardado dentro de esta presentación: en Materiales se ve una sola
+          tarjeta, la de la presentación.
+        </p>
       </section>
 
       <template v-if="chosen && pages">

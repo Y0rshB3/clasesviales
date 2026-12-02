@@ -182,7 +182,7 @@ test.describe.serial('Importar un PowerPoint o PDF al editor de diapositivas', (
   })
 
   test('7. Si el PDF original va a la papelera, la presentación se sigue guardando', async () => {
-    const pdf = ((await invoke(teacher, 'resources.list', { kind: 'pdf' })) as { id: string; title: string }[]).find(
+    const pdf = ((await invoke(teacher, 'resources.list', { kind: 'pdf', includeSources: true })) as { id: string; title: string }[]).find(
       (r) => r.title === 'Señalización vial presentación',
     )!
     await invoke(teacher, 'resources.delete', { id: pdf.id })
@@ -217,6 +217,10 @@ test.describe.serial('Importar un PowerPoint o PDF al editor de diapositivas', (
     await teacher.getByTestId('import-run').click()
     await expect(teacher.getByText('Se agregaron 3 diapositivas.')).toBeVisible({ timeout: 60_000 })
     await expect(teacher.getByTestId('slides-title')).toHaveValue('Tarjeta con diseño')
+    // En Materiales se ve una sola tarjeta: la presentación (el PowerPoint queda dentro).
+    await expect(teacher.getByTestId('save-state')).toHaveText('Guardado ✓')
+    const inMaterials = ((await invoke(teacher, 'resources.list', {})) as { kind: string; title: string }[]).filter((r) => r.title === 'Tarjeta con diseño')
+    expect(inMaterials.map((r) => r.kind)).toEqual(['slides'])
 
     // Los textos del PowerPoint están en el panel y sobre la diapositiva.
     const fields = teacher.getByTestId('page-text')

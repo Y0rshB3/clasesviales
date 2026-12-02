@@ -18,7 +18,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 ---
 
-## 1. Núcleo en Rust (169 pruebas)
+## 1. Núcleo en Rust (171 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -112,6 +112,11 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - La presentación con un texto cambiado se descarga como .pptx con el cambio y el formato.
   - Un PDF común no tiene textos editables.
   - **Volver a importar el mismo PowerPoint no se traba.** Antes se bloqueaba la base de datos, y la prueba lo detectó.
+- **Una sola tarjeta en Materiales:**
+  - El PowerPoint traído desde el editor no aparece aparte mientras una presentación lo use, pero el editor sí lo ve.
+  - Si la presentación va a la papelera, vuelve a verse; al restaurarla, se oculta de nuevo.
+  - Agregado a mano en Materiales, se ve siempre.
+  - La migración v7 arregla lo que ya se había traído así: se oculta el PowerPoint que usa una presentación y ninguna clase; un PDF común sigue a la vista.
 - **IA que conserva el diseño:** devuelve los mismos `id`, descarta los cuadros inventados y recorta los textos demasiado largos.
 - **Al proyector** solo van los textos cambiados, con el fondo y la proporción de la diapositiva.
 
@@ -247,7 +252,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 49 | PowerPoint real | Un .pptx se elige desde el editor, LibreOffice lo convierte y se importan sus 4 diapositivas |
 | 27b | Texto vigente | Se trae una página con el formato oficial consolidado: «2 artículos y 2 infracciones». El artículo 76 muestra «modificado por… publicada en el Diario Oficial… de 21 de octubre de 2016», sin el texto anterior. Se ve plegado (2 numerales) y con «Ver todo» los 3 numerales y el parágrafo. Va agrupado por capítulo, se marca como favorito y se filtra «Solo favoritos» |
 | 27c | Infracciones | Sin los valores del año dice «Indique los valores del año». Con valores inventados para la prueba muestra «$ 600.000» (15 SMLDV). Al escribir 52,28 UVB pasa a «$ 522.800» y «52,28 UVB • 15 SMLDV». También muestran la inmovilización, las referencias, la explicación y el favorito, y «c 11» la encuentra. En el proyector, el artículo muestra la nota y los 3 numerales en bloques |
-| 49b | Importar con diseño | El PowerPoint con diseño se elige desde el editor. Las formas dicen «Conserva su diseño» o «Cambia el diseño», y aparece «Que la IA mejore los textos» |
+| 49b | Importar con diseño | El PowerPoint con diseño se elige desde el editor. Las formas dicen «Conserva su diseño» o «Cambia el diseño», y aparece «Que la IA mejore los textos». En Materiales queda una sola «Tarjeta con diseño»: la presentación |
 | 49c | Texto ahí mismo | Se toca el título en la diapositiva, se escribe « ¡ALTO!» y se ve sobre el diseño; se borra solo ese texto original. Desde el panel se cambia otro, y «Restaurar» devuelve un tercero al original. Se guarda |
 | 49d | Proyector | Se ven el diseño original y los 2 textos nuevos, sin los cuadros para editar |
 | 49e | IA, mismo diseño | «Mejorar con IA» en la segunda diapositiva propone textos «(revisado)» en su lugar, y se usan |

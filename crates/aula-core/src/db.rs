@@ -259,6 +259,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE resources ADD COLUMN bg_rel_path TEXT;
     ALTER TABLE resources ADD COLUMN layout_json TEXT;
     "#,
+    // v7 — el PowerPoint que se trae desde el editor de diapositivas queda dentro de
+    // la presentación: no aparece aparte en Materiales mientras una la use.
+    // Los que ya se habían traído así (usados por una presentación y en ninguna clase)
+    // se marcan igual.
+    r#"
+    ALTER TABLE resources ADD COLUMN source_only INTEGER NOT NULL DEFAULT 0;
+    UPDATE resources SET source_only = 1
+     WHERE kind = 'pdf' AND deleted_at IS NULL
+       AND EXISTS (SELECT 1 FROM resources d WHERE d.kind = 'slides' AND d.deleted_at IS NULL
+                     AND d.content_json LIKE '%"pdfId":"' || resources.id || '"%')
+       AND NOT EXISTS (SELECT 1 FROM block_items i WHERE i.resource_id = resources.id);
+    "#,
 ];
 
 pub fn schema_version() -> i32 {
@@ -387,6 +399,38 @@ mod tests {
         assert!(conn.execute("INSERT INTO block_items (id, block_id, item_type, resource_id, position) VALUES ('x', 'b', 'resource', 'nada', 1)", []).is_err());
         // Se guardó una copia antes de actualizar.
         assert!(std::fs::read_dir(&backups).unwrap().count() >= 1);
+    }
+
+    #[test]
+    fn powerpoints_already_brought_into_a_presentation_stop_showing_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aula.sqlite3");
+        {
+            // Versión 6: el PowerPoint convertido y la presentación que lo usa.
+            let conn = Connection::open(&path).unwrap();
+            let mut batch = String::from("BEGIN;\n");
+            for m in &MIGRATIONS[..6] {
+                batch.push_str(m);
+            }
+            batch.push_str("PRAGMA user_version = 6;\nCOMMIT;");
+            conn.execute_batch(&batch).unwrap();
+            conn.execute_batch(
+                r#"INSERT INTO resources (id, kind, title, rel_path, sha256, imported_at) VALUES ('ppt', 'pdf', 'Tarjetas', 'a.pdf', 'a', 1);
+                   INSERT INTO resources (id, kind, title, rel_path, sha256, imported_at) VALUES ('pdf', 'pdf', 'Lectura', 'b.pdf', 'b', 1);
+                   INSERT INTO resources (id, kind, title, imported_at, content_json)
+                     VALUES ('deck', 'slides', 'Tarjetas', 1, '{"theme":"blue","slides":[{"id":"s","layout":"page","pdfId":"ppt","pdfPage":1}]}');"#,
+            )
+            .unwrap();
+        }
+        let conn = open(&path, &dir.path().join("backups")).unwrap();
+        let only: Vec<(String, i64)> = conn
+            .prepare("SELECT id, source_only FROM resources ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(only, vec![("deck".into(), 0), ("pdf".into(), 0), ("ppt".into(), 1)]);
     }
 
     #[test]

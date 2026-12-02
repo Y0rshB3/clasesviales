@@ -43,13 +43,13 @@ export async function probe(r: Resource): Promise<Resource> {
 export function useImport() {
   const ui = useUi()
 
-  async function importPaths(paths: string[], moduleId?: string | null, opts: { quiet?: boolean } = {}): Promise<Resource[]> {
+  async function importPaths(paths: string[], moduleId?: string | null, opts: { quiet?: boolean; forSlides?: boolean } = {}): Promise<Resource[]> {
     if (!paths.length) return []
     const ppt = paths.filter((p) => /\.(pptx?|ppsx?|odp)$/i.test(p))
     const converting = ppt.length
       ? ui.toast(`Convirtiendo ${ppt.length === 1 ? 'la presentación de PowerPoint' : `${ppt.length} presentaciones`} a PDF… puede tardar unos segundos.`, 'info', undefined, 120_000)
       : null
-    const results = await ui.attempt(() => api.resources.import(paths, moduleId))
+    const results = await ui.attempt(() => api.resources.import(paths, moduleId, opts.forSlides ?? false))
     if (converting !== null) ui.dismiss(converting)
     if (!results) return []
     const ok: Resource[] = []
