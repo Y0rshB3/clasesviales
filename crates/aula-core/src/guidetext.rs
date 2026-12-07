@@ -7,8 +7,11 @@
 //! números de página y los números sueltos que el PDF deja separados de sus listas.
 //! Si el documento no tiene índice, se buscan los títulos numerados en el texto.
 //!
-//! El texto del PDF llega con un salto de página (`\f`) al comienzo de cada página
+//! El texto del PDF llega con un salto de página (`\f`) entre una página y la siguiente
 //! (vea `shared/pdf.ts`): así cada sección sabe en qué página empieza.
+//!
+//! Cada sección queda bajo su grupo del índice («2.1.2. Normas de tránsito»), aunque ese
+//! título no tenga texto propio: es como el profesor encuentra los temas del manual.
 
 use crate::lawtext::{join_lines, ArticleDraft, MAX_DRAFTS};
 
@@ -398,9 +401,22 @@ fn body_text(lines: &[&str]) -> String {
         if is_list_marker(l) || matches!(clean(l), "•" | "-" | "–" | "·") {
             continue;
         }
+        // Página que solo trae su número pegado a una dirección («116https://…»): son los
+        // créditos de las imágenes, no texto de la sección.
+        if l.contains('\u{c}') && (next_breaks || k + 1 == lines.len()) && is_credit_line(l) {
+            continue;
+        }
         kept.push(l.replace('\u{c}', ""));
     }
     join_lines(&kept)
+}
+
+/// «116https://www.freepik.com»: el número de la página y una dirección, sin nada más.
+fn is_credit_line(line: &str) -> bool {
+    let t = clean(line);
+    let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+    let rest = &t[digits..];
+    (1..=4).contains(&digits) && (rest.starts_with("http://") || rest.starts_with("https://") || rest.starts_with("www.")) && !rest.contains(char::is_whitespace)
 }
 
 /// «Adelantamiento. Maniobra mediante…» → («Adelantamiento», «Maniobra mediante…»).
@@ -412,9 +428,32 @@ fn glossary_term(line: &str) -> Option<(String, String)> {
     (first.is_uppercase()
         && (1..=6).contains(&words)
         && term.chars().count() <= 60
-        && !term.chars().any(|c| c.is_ascii_digit() || matches!(c, ',' | ';' | ':' | '(' | ')'))
+        && !term.chars().any(|c| c.is_ascii_digit() || matches!(c, ';' | ':'))
+        && plain_outside_parens(term)
         && !rest.trim().is_empty())
     .then(|| (term.to_string(), rest.trim().to_string()))
+}
+
+/// «Isla (isleta de tránsito)», «Tacha de demarcación (clavo, botón)»: un término puede
+/// llevar una aclaración entre paréntesis al final. Fuera de ella no lleva comas.
+fn plain_outside_parens(term: &str) -> bool {
+    let mut depth = 0i32;
+    let mut closed = false;
+    for c in term.chars() {
+        match c {
+            '(' if depth == 0 && !closed => depth = 1,
+            ')' if depth == 1 => {
+                depth = 0;
+                closed = true;
+            }
+            '(' | ')' => return false,
+            ',' if depth == 0 => return false,
+            // Después de la aclaración no sigue nada.
+            c if closed && !c.is_whitespace() => return false,
+            _ => {}
+        }
+    }
+    depth == 0 && !term.starts_with('(')
 }
 
 /// El glosario se separa en términos (si se reconocen al menos cinco).
@@ -488,15 +527,10 @@ pub fn split_sections(text: &str) -> Vec<ArticleDraft> {
     if located.len() < 3 {
         return split_by_headings(&lines, has_pages);
     }
+    let numbers: Vec<(Vec<u32>, String)> = entries.iter().filter(|e| !e.number.is_empty()).map(|e| (e.number.clone(), e.title.clone())).collect();
     let mut out = vec![];
-    let mut chapter = String::new();
     for (n, (e, f)) in located.iter().enumerate() {
         let end = located.get(n + 1).map(|(_, g)| g.head).unwrap_or(lines.len());
-        if e.number.len() == 1 {
-            chapter = format!("{}. {}", e.label(), e.title);
-        } else if e.number.is_empty() {
-            chapter = String::new();
-        }
         // El texto empieza después del número (y del resto del título, si sigue abajo).
         let mut body = f.at + 1;
         if f.head == f.at {
@@ -520,10 +554,36 @@ pub fn split_sections(text: &str) -> Vec<ArticleDraft> {
         if text.trim().is_empty() {
             continue; // capítulo sin texto propio (sus secciones van enseguida)
         }
-        out.push(ArticleDraft { number: e.label(), title: e.title.clone(), text, category: chapter.chars().take(80).collect(), modifications: String::new(), page });
+        out.push(ArticleDraft { number: e.label(), title: e.title.clone(), text, category: group_of(&numbers, &e.number), modifications: String::new(), page });
     }
     out.truncate(MAX_DRAFTS);
     out
+}
+
+/// Largo máximo del nombre de un grupo (lo mismo que guarda la base de datos).
+pub(crate) const MAX_GROUP: usize = 120;
+
+/// El grupo del índice al que pertenece una sección, con su número y su título:
+/// «2.1.2. Normas de tránsito» para 2.1.2.6. Una sección que tiene otras adentro
+/// encabeza su propio grupo (1.2 con 1.2.1, 1.2.2…); las demás van con su título de
+/// arriba, aunque ese título no tenga texto propio. Sin número: sin grupo.
+fn group_of(index: &[(Vec<u32>, String)], number: &[u32]) -> String {
+    if number.is_empty() {
+        return String::new();
+    }
+    let has_children = index.iter().any(|(n, _)| n.len() > number.len() && n.starts_with(number));
+    let mut key = if has_children || number.len() == 1 { number } else { &number[..number.len() - 1] };
+    // Si el índice no trae ese título, el de más arriba que sí esté.
+    loop {
+        if let Some((n, title)) = index.iter().find(|(n, _)| n.as_slice() == key) {
+            let label = n.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
+            return format!("{label}. {title}").chars().take(MAX_GROUP).collect();
+        }
+        if key.len() <= 1 {
+            return String::new();
+        }
+        key = &key[..key.len() - 1];
+    }
 }
 
 /// Sin índice: los títulos numerados del texto («1.2. Documentos obligatorios»),
@@ -543,14 +603,11 @@ fn split_by_headings(lines: &[&str], has_pages: bool) -> Vec<ArticleDraft> {
     if heads.len() < 2 || !heads.iter().any(|h| h.1.len() > 1) {
         return vec![];
     }
+    let numbers: Vec<(Vec<u32>, String)> = heads.iter().map(|h| (h.1.clone(), h.2.clone())).collect();
     let mut out = vec![];
-    let mut chapter = String::new();
     for (n, (i, number, title)) in heads.iter().enumerate() {
         let end = heads.get(n + 1).map(|h| h.0).unwrap_or(lines.len());
         let label = number.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
-        if number.len() == 1 {
-            chapter = format!("{label}. {title}");
-        }
         let text = body_text(&lines[i + 1..end]);
         if text.trim().is_empty() {
             continue;
@@ -559,7 +616,7 @@ fn split_by_headings(lines: &[&str], has_pages: bool) -> Vec<ArticleDraft> {
             number: label,
             title: title.clone(),
             text,
-            category: chapter.chars().take(80).collect(),
+            category: group_of(&numbers, number),
             modifications: String::new(),
             page: has_pages.then(|| page_of(lines, *i)),
         });
@@ -644,9 +701,10 @@ Glorieta. Intersección con una isla central.
             [
                 ("", "Presentación", "", Some(4)),
                 ("1.1", "La licencia", "1. Documentos para conducir", Some(5)),
-                ("1.2", "El seguro obligatorio", "1. Documentos para conducir", Some(6)),
+                // Una sección con otras adentro encabeza su propio grupo.
+                ("1.2", "El seguro obligatorio", "1.2. El seguro obligatorio", Some(6)),
                 // El título partido en el índice se une.
-                ("1.2.1", "Qué cubre el seguro y cuándo se usa", "1. Documentos para conducir", Some(6)),
+                ("1.2.1", "Qué cubre el seguro y cuándo se usa", "1.2. El seguro obligatorio", Some(6)),
                 // El texto dice otro título: vale el del índice.
                 ("2.1", "La velocidad", "2. Comportamiento en la vía", Some(7)),
             ]
@@ -767,6 +825,81 @@ Debe portarla siempre.";
         assert!(is_list_marker("b)") && is_list_marker("12.") && !is_list_marker("B12."));
         assert_eq!(norm("Técnico - Mecánica"), "tecnicomecanica");
     }
+
+    #[test]
+    fn cada_seccion_va_con_su_grupo_del_indice() {
+        let index: Vec<(Vec<u32>, String)> = [
+            (vec![1], "Documentos"),
+            (vec![1, 1], "Autoridades"),
+            (vec![1, 2], "Documentos obligatorios"),
+            (vec![1, 2, 1], "La licencia"),
+            (vec![2], "OTROS FACTORES"),
+            (vec![2, 1], "Saberes transversales"),
+            (vec![2, 1, 2], "Normas de tránsito"),
+            (vec![2, 1, 2, 6], "La velocidad"),
+            (vec![3], "Recursos"),
+        ]
+        .into_iter()
+        .map(|(n, t)| (n, t.to_string()))
+        .collect();
+        // Con su título de arriba, aunque ese título no tenga texto propio.
+        assert_eq!(group_of(&index, &[2, 1, 2, 6]), "2.1.2. Normas de tránsito");
+        assert_eq!(group_of(&index, &[1, 1]), "1. Documentos");
+        // La que tiene otras adentro encabeza su grupo.
+        assert_eq!(group_of(&index, &[1, 2]), "1.2. Documentos obligatorios");
+        assert_eq!(group_of(&index, &[1, 2, 1]), "1.2. Documentos obligatorios");
+        assert_eq!(group_of(&index, &[3]), "3. Recursos");
+        // Si falta el título de arriba en el índice, el siguiente que sí esté.
+        assert_eq!(group_of(&index, &[2, 3, 1]), "2. OTROS FACTORES");
+        assert_eq!(group_of(&index, &[7, 1]), "");
+        assert_eq!(group_of(&index, &[]), "");
+        // Un título muy largo se corta en lo que guarda la base de datos.
+        let long = vec![(vec![9], "x".repeat(300)), (vec![9, 1], "a".into())];
+        assert_eq!(group_of(&long, &[9, 1]).chars().count(), MAX_GROUP);
+    }
+
+    #[test]
+    fn terminos_del_glosario_con_aclaracion_entre_parentesis() {
+        for (line, term) in [
+            ("Isla (isleta de tránsito). Área restringida, ubicada entre carriles.", "Isla (isleta de tránsito)"),
+            ("Línea de pare (línea de detención). Marca de tránsito sobre la calzada.", "Línea de pare (línea de detención)"),
+            ("Rural (zona). Zona donde las edificaciones son muy escasas.", "Rural (zona)"),
+            ("Tacha de demarcación (clavo, botón). Dispositivos pegados sobre el pavimento.", "Tacha de demarcación (clavo, botón)"),
+            ("Berma. Parte de la vía junto a la calzada.", "Berma"),
+        ] {
+            assert_eq!(glossary_term(line).map(|t| t.0).as_deref(), Some(term), "{line}");
+        }
+        for line in [
+            // Una frase del texto, no un término.
+            "Sin embargo, en la vía. Hay que frenar.",
+            "Ley 1618 de 2013. Establece las disposiciones.",
+            "Vía (calle) principal. Tiene prelación.",
+            "(Ley 1618 de 2013). Otra cosa.",
+            "Paso (uno) (dos). Algo.",
+        ] {
+            assert!(glossary_term(line).is_none(), "{line}");
+        }
+        let text = GUIDE.replace("Berma. Parte", "Isla (isleta de tránsito). Área entre carriles.\nBerma. Parte");
+        let d = split_sections(&text);
+        let g: Vec<&str> = d.iter().filter(|a| a.category == "Glosario").map(|a| a.title.as_str()).collect();
+        assert_eq!(g[1..4], ["Adelantamiento", "Isla (isleta de tránsito)", "Berma"]);
+    }
+
+    #[test]
+    fn la_pagina_de_creditos_de_imagenes_no_entra_en_el_texto() {
+        assert!(is_credit_line("\u{c}116https://www.freepik.com"));
+        assert!(is_credit_line("7www.ejemplo.org/fotos"));
+        assert!(!is_credit_line("116 https://www.freepik.com y otras"));
+        assert!(!is_credit_line("https://www.ansv.gov.co/es/escuela/4821"));
+        assert!(!is_credit_line("2026"));
+        // Solo cuando la página no trae nada más.
+        assert_eq!(body_text(&["Fin del examen.", "\u{c}116https://www.freepik.com", "\u{c}117"]), "Fin del examen.");
+        assert_eq!(body_text(&["Fin del examen.", "\u{c}116https://www.freepik.com"]), "Fin del examen.");
+        assert_eq!(
+            body_text(&["Vea:", "\u{c}12https://www.ansv.gov.co", "Otra línea de esa página."]),
+            "Vea:\n12https://www.ansv.gov.co Otra línea de esa página."
+        );
+    }
 }
 
 /// Prueba manual con el texto de un PDF real (no se ejecuta sola):
@@ -784,6 +917,17 @@ fn guide_from_file() {
         println!("[{:>3?}] {:<9} {:<60} | {} chars | {} … {}", a.page, a.number, a.title.chars().take(60).collect::<String>(), a.text.chars().count(), start.replace('\n', "⏎"), end.replace('\n', "⏎"));
     }
     println!("{} secciones; artículos: {}", d.len(), crate::lawtext::split_articles(&text).len());
+    // Cómo quedan en el proyector: en cuántas pantallas se reparte cada una.
+    let screens: Vec<(usize, &crate::lawtext::ArticleDraft)> =
+        d.iter().map(|a| (crate::screens::split(a.number.chars().count() + a.title.chars().count() + 11, &a.text, &[]).parts.len(), a)).collect();
+    let total: usize = screens.iter().map(|s| s.0).sum();
+    let one = screens.iter().filter(|s| s.0 == 1).count();
+    println!("pantallas en el proyector: {total} en total; {one} de {} en una sola", d.len());
+    let mut longest = screens.clone();
+    longest.sort_by_key(|s| std::cmp::Reverse(s.0));
+    for (n, a) in longest.iter().take(8) {
+        println!("  {n:>3} pantallas · {} {} ({} letras)", a.number, a.title.chars().take(50).collect::<String>(), a.text.chars().count());
+    }
     if let Ok(which) = std::env::var("AULA_GUIDE_SHOW") {
         for a in d.iter().filter(|a| which.split(',').any(|w| w == a.number || w == a.title)) {
             println!("\n===== {} {} (pág. {:?}) [{}]\n{}", a.number, a.title, a.page, a.category, a.text);

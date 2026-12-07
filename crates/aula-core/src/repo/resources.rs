@@ -230,8 +230,8 @@ pub fn list_resources(conn: &Connection, f: &ResourceFilter) -> AppResult<Vec<Re
         args.push(Box::new(super::classes::like_pattern(s)));
         let n = args.len();
         sql.push_str(&format!(
-            " AND (r.title LIKE ?{n} ESCAPE '\\' OR r.original_name LIKE ?{n} ESCAPE '\\'
-               OR EXISTS (SELECT 1 FROM resource_tags t WHERE t.resource_id = r.id AND t.tag_key LIKE ?{} ESCAPE '\\'))",
+            " AND (sin_tildes(r.title) LIKE ?{n} ESCAPE '\\' OR sin_tildes(r.original_name) LIKE ?{n} ESCAPE '\\'
+               OR EXISTS (SELECT 1 FROM resource_tags t WHERE t.resource_id = r.id AND sin_tildes(t.tag_key) LIKE ?{} ESCAPE '\\'))",
             n + 1
         ));
         args.push(Box::new(super::classes::like_pattern(&tag_key(s))));

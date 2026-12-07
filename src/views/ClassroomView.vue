@@ -31,6 +31,7 @@ import AudienceStage from '@shared/components/AudienceStage.vue'
 import type { VideoStatus } from '@shared/types'
 import { platform } from '@shared/platform'
 import { formatDuration, optionLabel } from '@shared/format'
+import { articleName } from '@shared/lawFormat'
 import { computePace, formatClock, formatMinutes, paceLabel } from '@shared/time'
 import { api } from '@/services/api'
 import { monitorLabel, useMonitors } from '@/composables/useMonitors'
@@ -310,7 +311,7 @@ const seekBar = computed(() => {
             :data-testid="`plan-item-${bi}-${ii}`"
             @click="run(() => api.classroom.goto(stopIndexOf(bi, ii)))"
           >
-            {{ it.resource?.title ?? it.question?.text ?? (it.article ? `Art. ${it.article.number} ${it.article.title}` : '') }}
+            {{ it.resource?.title ?? it.question?.text ?? (it.article ? articleName(it.article) : '') }}
           </button>
         </div>
       </nav>
@@ -361,6 +362,17 @@ const seekBar = computed(() => {
               Diapositiva {{ s.page }}<span v-if="s.pageTo"> de {{ s.pageTo }}</span>
             </strong>
             <button class="btn btn-lg" aria-label="Página siguiente" :disabled="!!s.pageTo && s.page >= s.pageTo" @click="run(() => api.classroom.setPage(s!.page + 1))">
+              <ChevronRight :size="22" />
+            </button>
+          </template>
+
+          <!-- Artículo o sección larga: su texto va repartido en varias pantallas -->
+          <template v-else-if="item?.article && s.pageTo && s.pageTo > 1">
+            <button class="btn btn-lg" aria-label="Pantalla anterior del texto" :disabled="s.page <= 1" @click="run(() => api.classroom.setPage(s!.page - 1))">
+              <ChevronLeft :size="22" />
+            </button>
+            <strong class="spacer" style="text-align: center; font-size: 18px" data-testid="page-label">Texto: pantalla {{ s.page }} de {{ s.pageTo }}</strong>
+            <button class="btn btn-lg" aria-label="Pantalla siguiente del texto" :disabled="s.page >= s.pageTo" @click="run(() => api.classroom.setPage(s!.page + 1))">
               <ChevronRight :size="22" />
             </button>
           </template>

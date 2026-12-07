@@ -113,8 +113,8 @@ pub fn list_questions(conn: &Connection, f: &QuestionFilter) -> AppResult<Vec<Qu
         args.push(Box::new(super::classes::like_pattern(s)));
         let n = args.len();
         sql.push_str(&format!(
-            " AND (text LIKE ?{n} ESCAPE '\\' OR category LIKE ?{n} ESCAPE '\\' OR id IN
-               (SELECT question_id FROM question_options WHERE text LIKE ?{n} ESCAPE '\\'))"
+            " AND (sin_tildes(text) LIKE ?{n} ESCAPE '\\' OR sin_tildes(category) LIKE ?{n} ESCAPE '\\' OR id IN
+               (SELECT question_id FROM question_options WHERE sin_tildes(text) LIKE ?{n} ESCAPE '\\'))"
         ));
     }
     sql.push_str(" ORDER BY updated_at DESC");

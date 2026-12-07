@@ -113,8 +113,10 @@ export const api = {
     parseSections: (text: string) => call<T.ArticleDraft[]>('legal.parseSections', { text }),
     /** Trae la página o el PDF oficial que indicó el profesor. */
     fetchUrl: (url: string) => call<T.FetchedLaw>('legal.fetchUrl', { url }),
-    importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) =>
-      call<{ sourceId: string; count: number }>('legal.importArticles', { target, articles }),
+    /** Guarda lo traído. Lo que ya estaba en la fuente (mismo número o título) se actualiza en su sitio. */
+    importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) => call<T.ImportReport>('legal.importArticles', { target, articles }),
+    /** «Revisé todo»: marca como validados la fuente y todo lo que tiene. */
+    validateAll: (sourceId: string) => call<{ count: number }>('legal.validateAll', { sourceId }),
     setSummary: (id: string, summary: string, status: T.SummaryStatus) => call<T.LegalArticle>('legal.setSummary', { id, summary, status }),
     setFavorite: (entity: 'article' | 'infraction', id: string, favorite: boolean) => call<null>('legal.setFavorite', { entity, id, favorite }),
     /** Separa las infracciones del texto oficial (no guarda nada). */

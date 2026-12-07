@@ -14,6 +14,7 @@ use crate::browser::LinkPlan;
 use crate::models::*;
 use crate::online_video::VideoSite;
 use crate::platform::{BrowserBlocked, BrowserCaps, BrowserFailure, BrowserStatus};
+use crate::screens::ArticleSize;
 use crate::slides::{PublicSlide, SlideDeck};
 use crate::util::now_ms;
 
@@ -155,11 +156,17 @@ pub enum AudienceStage {
         label: String,
         number: String,
         title: String,
+        /// Texto de esta pantalla (un texto largo se reparte en varias).
         text: String,
+        /// Pantalla que se muestra y cuántas son («2 de 4»).
+        part: i32,
+        parts: i32,
+        size: ArticleSize,
         pending_validation: bool,
         /// Resumen revisado por el profesor (los borradores de la IA no se proyectan).
         summary: Option<String>,
         /// Cómo se actualizó («Artículo modificado por el artículo 15 de la Ley … de 2016»).
+        /// Solo va en la primera pantalla.
         modifications: Vec<String>,
     },
     Countdown {
@@ -506,8 +513,13 @@ impl ActiveSession {
     }
 
     /// Rango de páginas del PDF o de las diapositivas actuales (desde, hasta).
+    /// Un artículo largo también tiene «páginas»: sus pantallas de texto.
     pub fn page_range(&self) -> Option<(i32, i32)> {
         let item = self.current_item()?;
+        if let Some(a) = &item.article {
+            let screens = crate::screens::of_article(a).parts.len() as i32;
+            return (screens > 1).then_some((1, screens));
+        }
         let r = item.resource.as_ref().filter(|r| matches!(r.kind, ResourceKind::Pdf | ResourceKind::Slides))?;
         let from = item.page_from.unwrap_or(1).max(1);
         let total = match r.kind {
@@ -734,15 +746,25 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
         };
     }
     if let Some(a) = &item.article {
+        let mut screens = crate::screens::of_article(a);
+        let parts = screens.parts.len().max(1);
+        let part = (s.page.max(1) as usize).min(parts);
         return AudienceStage::Article {
             source_name: a.source_name.clone(),
             label: a.label(),
             number: a.number.clone(),
             title: a.title.clone(),
-            text: a.text.clone(),
+            text: if screens.parts.is_empty() { String::new() } else { screens.parts.swap_remove(part - 1) },
+            part: part as i32,
+            parts: parts as i32,
+            size: screens.size,
             pending_validation: a.validation_status == ValidationStatus::Pending,
-            summary: (a.summary_status == SummaryStatus::Approved && !a.summary.is_empty()).then(|| a.summary.clone()),
-            modifications: a.modifications.lines().map(String::from).filter(|l| !l.trim().is_empty()).collect(),
+            summary: (a.summary_status == SummaryStatus::Approved && !a.summary.trim().is_empty()).then(|| a.summary.clone()),
+            modifications: if part == 1 {
+                a.modifications.lines().map(String::from).filter(|l| !l.trim().is_empty()).collect()
+            } else {
+                vec![]
+            },
         };
     }
     if let Some(q) = &item.question {
@@ -1309,5 +1331,79 @@ mod tests {
         assert!(!s.next(), "final de la clase");
         assert!(s.prev());
         assert_eq!(s.page, 4, "al volver, abre la última página");
+    }
+
+    fn article_item(text: &str, summary: &str) -> BlockItem {
+        BlockItem {
+            id: "i2".into(),
+            item_type: ItemType::Article,
+            position: 0,
+            page_from: None,
+            page_to: None,
+            resource: None,
+            question: None,
+            article: Some(LegalArticle {
+                id: "a1".into(),
+                source_id: "s1".into(),
+                source_name: "Manual del conductor".into(),
+                number: "2.1.2".into(),
+                title: "Normas de tránsito".into(),
+                text: text.into(),
+                category: String::new(),
+                validation_status: ValidationStatus::Pending,
+                question_count: 0,
+                summary: summary.into(),
+                summary_status: if summary.is_empty() { SummaryStatus::None } else { SummaryStatus::Approved },
+                modifications: "Sección actualizada en 2024.".into(),
+                favorite: false,
+                source_kind: SourceKind::Guide,
+                page: None,
+                pdf_id: None,
+            }),
+        }
+    }
+
+    fn article_stage(st: &ClassroomState) -> (String, i32, i32, Vec<String>) {
+        match build_audience_stage(st, None) {
+            AudienceStage::Article { text, part, parts, modifications, .. } => (text, part, parts, modifications),
+            other => panic!("debe mostrar el artículo, fue {other:?}"),
+        }
+    }
+
+    #[test]
+    fn un_articulo_largo_se_pasa_por_pantallas() {
+        let long = (1..=40)
+            .map(|n| format!("El párrafo {n} explica una norma de tránsito con suficiente detalle para ocupar más de un renglón en la pantalla."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut st = state_with(class_with(vec![article_item(&long, "")], "x"));
+        let s = st.session.as_mut().unwrap();
+        s.showing = true;
+        let (from, to) = s.page_range().expect("un texto largo tiene pantallas");
+        assert!(from == 1 && to >= 3, "pantallas: {to}");
+
+        // «Siguiente» recorre las pantallas antes de pasar al punto siguiente.
+        let mut seen = Vec::new();
+        for page in 1..=to {
+            let (text, part, parts, notes) = article_stage(&st);
+            assert_eq!((part, parts), (page, to));
+            assert_eq!(notes.is_empty(), page > 1, "la nota de actualización va solo en la primera");
+            seen.push(text);
+            assert!(st.session.as_mut().unwrap().next());
+        }
+        assert_eq!(seen.join("\n"), long, "entre todas las pantallas está el texto completo, sin cambios");
+        let s = st.session.as_mut().unwrap();
+        assert_eq!(s.current_stop(), Some(Stop { block: 1, item: None }), "después de la última pantalla sigue la clase");
+        assert!(s.prev());
+        assert_eq!(s.page, to, "al volver, abre la última pantalla");
+
+        // Un texto corto, o uno con resumen aprobado, va en una sola pantalla.
+        let st = state_with(class_with(vec![article_item("Un texto corto.", "")], "x"));
+        assert_eq!(st.session.as_ref().unwrap().page_range(), None);
+        let mut st = state_with(class_with(vec![article_item(&long, "En palabras simples.")], "x"));
+        st.session.as_mut().unwrap().showing = true;
+        assert_eq!(st.session.as_ref().unwrap().page_range(), None);
+        let (text, part, parts, _) = article_stage(&st);
+        assert_eq!((text, part, parts), (long, 1, 1));
     }
 }

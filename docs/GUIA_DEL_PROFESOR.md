@@ -273,7 +273,7 @@ El Ministerio de Transporte y la Agencia Nacional de Seguridad Vial (ANSV) publi
 
 Queda como **guía de estudio**:
 
-- **En el orden del manual,** por capítulo y con «Sección 1.2.1».
+- **En el orden del manual,** con «Sección 1.2.1» y agrupado por los **temas de su índice** («2.1.2. Normas de tránsito»). Como son muchas secciones, los temas llegan cerrados: pulse uno para abrirlo, o **Abrir todos los temas**.
 - **Ver en el PDF · pág. N** abre la página del manual. Sirve para las tablas y las imágenes de señales, que en texto no se ven bien.
 - **Para enseñar:** puede sacar preguntas con la IA de una sección o proyectarla en clase («Sección 2.1 · …»).
 - **No reemplaza la norma.** El mismo manual lo aclara. Para lo que dice la ley y las multas, traiga también el Código Nacional de Tránsito vigente.
@@ -282,6 +282,26 @@ Queda como **guía de estudio**:
 ![El manual como guía de estudio](capturas/66-normativa-guia-de-estudio.jpg)
 
 ![Ver la sección en el PDF](capturas/67-ver-seccion-en-el-pdf.jpg)
+
+![Los temas del manual, plegados](capturas/86-normativa-temas-plegados.jpg)
+
+**Buscar** no depende de tildes ni de mayúsculas: «senal» encuentra «Señal».
+
+**Cuando termine de revisarlo.** Todo lo que se trae queda «Pendiente de validación». Cuando haya comparado el texto con el documento oficial, pulse **Ya revisé todo**: la aplicación le pregunta una vez y marca la guía y todas sus secciones como validadas. (Cada sección también se puede cambiar por separado, con el lápiz.)
+
+![Ya revisé todo](capturas/85-ya-revise-todo.jpg)
+
+**Si vuelve a traer el mismo manual** (porque faltó marcar algo, o porque salió una edición nueva), hágalo igual que la primera vez. Aula Digital reconoce que ya lo tiene y **no lo duplica**: actualiza las secciones que cambiaron, agrega las nuevas en su sitio y conserva sus resúmenes, favoritos y preguntas. Solo vuelven a «Pendiente de validación» las que cambiaron de texto. Al final le dice cuántas eran nuevas, cuántas se actualizaron y cuántas quedaron igual.
+
+![Traer de nuevo sin duplicar](capturas/84-traer-de-nuevo-sin-duplicar.jpg)
+
+**En clase, una sección larga se pasa por pantallas.** El texto no se achica ni se corta: en la esquina dice «1 de 6» y **Siguiente** pasa a la pantalla que sigue (también puede usar las flechas de «Texto: pantalla 1 de 6»). Al terminar el texto, «Siguiente» continúa con la clase. Lo mismo pasa con un artículo largo de una ley.
+
+![Una sección larga, por pantallas](capturas/87-alumnos-seccion-por-pantallas.jpg)
+
+![Mi pantalla con el texto por pantallas](capturas/88-mi-pantalla-seccion-por-pantallas.jpg)
+
+> Algunas secciones del manual son muy largas (decenas de pantallas). Para esas conviene proyectar solo lo que va a explicar: cree una sección propia con el fragmento (**+ Sección**) o use **Ver en el PDF**.
 
 ---
 

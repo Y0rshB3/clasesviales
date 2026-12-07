@@ -32,7 +32,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { blockKinds, fileFilters } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
-import { articleLabel } from '@shared/lawFormat'
+import { articleName } from '@shared/lawFormat'
 import DurationPicker from '@/components/DurationPicker.vue'
 
 type Goal = 'full_class' | 'slides' | 'questions' | 'law' | 'improve' | 'explain' | 'ideas'
@@ -65,6 +65,20 @@ const articleIds = ref<string[]>([])
 const text = ref('')
 const lawQuery = ref('')
 const articles = ref<LegalArticle[]>([])
+/** Con un manual cargado hay cientos de secciones: se muestran unas pocas y se busca por nombre. */
+const ARTICLE_CHIPS = 18
+const articleFilter = ref('')
+const plain = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const matchingArticles = computed(() => {
+  const q = plain(articleFilter.value.trim())
+  return q ? articles.value.filter((a) => plain(`${articleName(a)} ${a.sourceName}`).includes(q)) : articles.value
+})
+/** Primero los elegidos (siempre a la vista) y luego los primeros que coinciden. */
+const shownArticles = computed(() => {
+  const chosen = articles.value.filter((a) => articleIds.value.includes(a.id))
+  const rest = matchingArticles.value.filter((a) => !articleIds.value.includes(a.id))
+  return { list: [...chosen, ...rest.slice(0, ARTICLE_CHIPS)], hidden: Math.max(0, rest.length - ARTICLE_CHIPS) }
+})
 const presentations = ref<Resource[]>([])
 const presId = ref('')
 const pageFrom = ref(1)
@@ -496,17 +510,34 @@ const canGenerate = computed(() => !!status.value?.available && !running.value)
         <!-- Artículos -->
         <div v-if="usesArticles" class="field">
           <span>{{ action === 'explain_article' ? '¿Qué artículo quiere explicar?' : 'Artículos de su normativa para basarse (opcional)' }}</span>
-          <div v-if="articles.length" class="chips">
-            <button
-              v-for="a in articles"
-              :key="a.id"
-              class="chip"
-              :aria-pressed="articleIds.includes(a.id)"
-              @click="action === 'explain_article' ? (articleIds = [a.id]) : (articleIds = articleIds.includes(a.id) ? articleIds.filter((x) => x !== a.id) : [...articleIds, a.id])"
-            >
-              {{ articleLabel(a, true) || a.title }} · {{ a.sourceName }}
-            </button>
-          </div>
+          <template v-if="articles.length">
+            <input
+              v-if="articles.length > ARTICLE_CHIPS"
+              v-model="articleFilter"
+              class="input"
+              type="search"
+              placeholder="Buscar por número o por tema (por ejemplo: señales)"
+              aria-label="Buscar un artículo o una sección"
+              data-testid="ai-article-filter"
+            />
+            <div class="chips">
+              <button
+                v-for="a in shownArticles.list"
+                :key="a.id"
+                class="chip"
+                :title="a.sourceName"
+                :aria-pressed="articleIds.includes(a.id)"
+                data-testid="ai-article-chip"
+                @click="action === 'explain_article' ? (articleIds = [a.id]) : (articleIds = articleIds.includes(a.id) ? articleIds.filter((x) => x !== a.id) : [...articleIds, a.id])"
+              >
+                {{ articleName(a) }}
+              </button>
+            </div>
+            <p v-if="shownArticles.hidden" class="hint" data-testid="ai-article-more">
+              Hay {{ shownArticles.hidden }} más. Escriba arriba para encontrar el que busca.
+            </p>
+            <p v-else-if="articleFilter.trim() && !matchingArticles.length" class="hint">Ninguno coincide con «{{ articleFilter.trim() }}».</p>
+          </template>
           <p v-else class="hint">
             No hay artículos guardados. Sin artículos, la IA no citará ninguna norma.
             <a href="#" @click.prevent="choose('law')">Buscar y guardar artículos</a>

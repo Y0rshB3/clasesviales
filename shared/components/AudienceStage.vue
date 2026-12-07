@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Lo que ven los alumnos. Recibe SOLO un AudienceView (sin datos privados).
 // Se usa en la pantalla de alumnos y como "copia en vivo" en Mi pantalla.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AudienceView, SlideTextBox, VideoStatus } from '../types'
 import { platform } from '../platform'
 import { formatClock } from '../time'
@@ -57,13 +57,33 @@ const webSubtitle = computed(() => {
   return st.title === kind && st.site ? st.site : kind
 })
 
-/** Artículos largos (muchos numerales) con letra más chica, para que quepan. */
-const articleSize = computed(() => {
-  const st = props.view.stage
-  if (st.type !== 'article') return undefined
-  const n = st.text.length + st.modifications.join(' ').length
-  return n > 1400 ? '2cqh' : n > 900 ? '2.4cqh' : n > 500 ? '2.9cqh' : undefined
+// Artículos: el núcleo reparte el texto largo en pantallas pensando en un proyector
+// ancho (16:9). Si la pantalla es más angosta o la letra instalada es más ancha y
+// aun así no cabe, aquí se achica la letra poco a poco hasta que quepa.
+const articleBody = ref<HTMLElement | null>(null)
+let articleObserver: ResizeObserver | undefined
+function fitArticle() {
+  const el = articleBody.value
+  if (!el) return
+  let fit = 1
+  el.style.setProperty('--fit', '1')
+  while (fit > 0.6 && el.scrollHeight > el.clientHeight + 1) {
+    fit = Math.round((fit - 0.05) * 100) / 100
+    el.style.setProperty('--fit', String(fit))
+  }
+}
+watch(articleBody, (el) => {
+  articleObserver?.disconnect()
+  articleObserver = undefined
+  if (!el) return
+  fitArticle()
+  if (typeof ResizeObserver !== 'undefined') {
+    articleObserver = new ResizeObserver(fitArticle)
+    articleObserver.observe(el)
+  }
 })
+watch(stage, fitArticle, { flush: 'post' })
+onBeforeUnmount(() => articleObserver?.disconnect())
 </script>
 
 <template>
@@ -161,13 +181,18 @@ const articleSize = computed(() => {
         <span v-if="stage.label">{{ stage.label }}</span>
         <span v-if="stage.label && stage.title"> · </span>{{ stage.title }}
       </h1>
-      <template v-if="stage.summary">
-        <p class="article-summary-label">En palabras simples</p>
-        <div class="article-summary">{{ stage.summary }}</div>
-        <div class="article-text article-text--official"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
-      </template>
-      <div v-else class="article-text" :style="{ fontSize: articleSize }"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
+      <div ref="articleBody" class="article-body" data-testid="article-body">
+        <template v-if="stage.summary">
+          <p class="article-summary-label">En palabras simples</p>
+          <div class="article-summary">{{ stage.summary }}</div>
+          <div class="article-text article-text--official"><ArticleBody :text="stage.text" :modifications="stage.modifications" /></div>
+        </template>
+        <div v-else class="article-text" :class="`article-text--${stage.size}`">
+          <ArticleBody :text="stage.text" :modifications="stage.modifications" />
+        </div>
+      </div>
       <p v-if="stage.pendingValidation" class="article-note">Texto pendiente de validación con la fuente oficial.</p>
+      <p v-if="stage.parts > 1" class="article-page" data-testid="article-page">{{ stage.part }} de {{ stage.parts }}</p>
     </article>
 
     <!-- Pregunta -->

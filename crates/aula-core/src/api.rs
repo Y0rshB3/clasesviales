@@ -552,8 +552,17 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
                 articles: Vec<crate::lawtext::ArticleDraft>,
             }
             let x: A = args(a)?;
-            let (source_id, count) = legal::import_articles(&mut core.db(), &x.target, &x.articles)?;
-            ok(json!({ "sourceId": source_id, "count": count }))
+            ok(legal::import_articles(&mut core.db(), &x.target, &x.articles)?)
+        }
+        "legal.validateAll" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                source_id: String,
+            }
+            let x: A = args(a)?;
+            let count = legal::validate_all(&mut core.db(), &x.source_id)?;
+            ok(json!({ "count": count }))
         }
         "legal.setFavorite" => {
             #[derive(Deserialize)]

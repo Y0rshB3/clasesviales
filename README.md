@@ -56,11 +56,11 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 270 de 270 |
-| Interfaz, unitarias (`npm test`) | 67 de 67 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 287 de 287 |
+| Interfaz, unitarias (`npm test`) | 69 de 69 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor y pantallas con nombre y normativa vigente con infracciones y PowerPoint editable sobre su diseño, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas con un navegador de la clase simulado; más el guion que se inyecta en las páginas, de verdad, en Chromium (`npx playwright test`) | 98 de 98 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor y pantallas con nombre y normativa vigente con infracciones y PowerPoint editable sobre su diseño, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas con un navegador de la clase simulado; más el guion que se inyecta en las páginas, de verdad, en Chromium (`npx playwright test`) | 100 de 100 |
 | App de escritorio: guardián de `aula://` y navegador de la clase (`cargo test -p aula-digital`) | 12 de 12 |
 | Navegador de la clase en una aplicación Tauri real, en Linux y con un monitor (`tools/humo-navegador`) | 117 comprobaciones |
 | Código de WebView2 del navegador de la clase (`tools/tipos-windows`) | solo compila; nunca se ejecutó |

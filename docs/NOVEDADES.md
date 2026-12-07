@@ -16,6 +16,14 @@ Páginas web y videos de otras plataformas, en la pantalla de alumnos.
 • Si algo no funciona bien en su equipo, apague esta función en Ajustes → «Páginas web en clase»: los enlaces vuelven a abrirse en el navegador del computador, como antes.
 • Todo esto necesita Internet. El resto de la clase sigue funcionando sin Internet.
 
+Y el manual de conducción, más fácil de usar en Normativa.
+
+• Una sección o un artículo largo ya no se corta en el proyector: se pasa por pantallas («2 de 4») con «Siguiente», con letra que se lee desde el fondo del salón.
+• Las secciones del manual quedan agrupadas por los temas de su índice, y los temas se abren y se cierran para encontrar rápido lo que busca.
+• Si vuelve a traer el mismo manual (o una edición nueva), no se duplica: se actualiza lo que cambió y se conservan sus resúmenes, favoritos y preguntas.
+• Botón «Ya revisé todo»: cuando termine de comparar con el documento oficial, lo marca todo como validado de una vez.
+• Al buscar ya no importan las tildes ni las mayúsculas: «senal» encuentra «Señal».
+
 ## 1.0.0
 
 Primera versión para el aula.

@@ -23,6 +23,7 @@ pub mod online_video;
 pub mod platform;
 pub mod pptx;
 pub mod repo;
+pub mod screens;
 pub mod slides;
 pub mod util;
 

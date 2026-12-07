@@ -338,6 +338,26 @@ pub fn open_in_memory() -> AppResult<Connection> {
 fn configure(conn: &Connection) -> AppResult<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(Duration::from_secs(5))?;
+    register_functions(conn)?;
+    Ok(())
+}
+
+/// Funciones propias para las consultas. `sin_tildes(texto)`: minúsculas y sin
+/// tildes, para que «senales» encuentre «Señales» (el `LIKE` de SQLite solo ignora
+/// mayúsculas en las letras sin tilde). Hay que registrarla en cada conexión.
+pub fn register_functions(conn: &Connection) -> AppResult<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function("sin_tildes", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        Ok(match ctx.get_raw(0) {
+            rusqlite::types::ValueRef::Text(t) => Some(crate::util::fold(&String::from_utf8_lossy(t))),
+            rusqlite::types::ValueRef::Null => None,
+            other => Some(crate::util::fold(&match other {
+                rusqlite::types::ValueRef::Integer(i) => i.to_string(),
+                rusqlite::types::ValueRef::Real(f) => f.to_string(),
+                _ => String::new(),
+            })),
+        })
+    })?;
     Ok(())
 }
 

@@ -6,11 +6,11 @@
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase y enlaces) | `cargo test -p aula-core` | 270 | ✅ 270 de 270 |
-| Lógica de la interfaz | Vitest | 67 | ✅ 67 de 67 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase y enlaces) | `cargo test -p aula-core` | 287 | ✅ 287 de 287 |
+| Lógica de la interfaz | Vitest | 69 | ✅ 69 de 69 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 6 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas (navegador de la clase simulado) | Playwright + `aula-bridge` | 87 | ✅ 87 de 87 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas (navegador de la clase simulado) | Playwright + `aula-bridge` | 89 | ✅ 89 de 89 |
 | El guion que se inyecta en las páginas (`src-tauri/js/aula-nav.js`), de verdad, en Chromium | Playwright (misma corrida) | 11 | ✅ 11 de 11 |
 | Guardián de `aula://` y piezas del navegador de la clase en la app de escritorio | `cargo test -p aula-digital` | 12 | ✅ 12 de 12 |
 | Navegador de la clase en una aplicación Tauri real (Linux, WebKitGTK, un monitor) | `tools/humo-navegador/humo.py` (Xvfb + openbox + xdotool) | 117 comprobaciones | ✅ |
@@ -22,7 +22,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 ---
 
-## 1. Núcleo en Rust (270 pruebas)
+## 1. Núcleo en Rust (287 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -189,7 +189,18 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - Quita los números de página y los números sueltos de las listas («1.», «b)»); cada sección sabe su página (`\f`). El glosario sale término por término, cada uno con su página.
 - Sin índice usa los títulos numerados del texto; una ley o una lista de pasos no se toman por guía.
 - Guardadas: en el orden del documento (1.9 antes de 1.10, el glosario al final), «Sección 1.2.1» y «Capítulo 2», pendientes de validación, sin ofrecer un PDF borrado; una sección agregada a mano va al final y una de 50 000 caracteres no se corta.
-- Con el texto real del manual oficial (prueba manual `guide_from_file`, que no se ejecuta en CI): salen todas sus secciones y unos 100 términos del glosario.
+- Con el texto real del manual oficial (prueba manual `guide_from_file`, que no se ejecuta en CI): 151 entradas, 106 términos del glosario; en el proyector, 115 caben en una pantalla.
+- Cada sección va con su grupo del índice (el título de su padre, aunque no tenga texto); la página de créditos de imágenes no entra en el texto; los términos del glosario con aclaración entre paréntesis se reconocen.
+- **Traer de nuevo** la misma guía no duplica: actualiza en su sitio, conserva resumen, favorito y preguntas, solo vuelve a «pendiente» lo que cambió de texto, inserta lo nuevo en el orden del documento y cuenta nuevas, actualizadas e iguales. Una ley traída otra vez actualiza sus artículos por número.
+- **«Ya revisé todo»** marca la fuente y todo lo suyo; sin referencia (dirección, notas o PDF) no valida.
+- **Buscar** no depende de tildes ni de mayúsculas (clases, materiales, preguntas, artículos e infracciones).
+
+**Texto por pantallas en el proyector** (`screens.rs`, `classroom.rs`)
+- Un texto corto va en una pantalla con letra grande; uno mediano, con letra normal o un poco más chica si así cabe en una.
+- Un texto largo se reparte sin perder ni cambiar una palabra; ninguna pantalla se pasa de lo que cabe y todas menos la última quedan aprovechadas.
+- Un párrafo más largo que la pantalla se corta entre oraciones; una palabra enorme no detiene el reparto; el renglón que anuncia una lista pasa con ella.
+- Los numerales y parágrafos se reconocen igual que al dibujarlos y cuentan su relleno; las notas «modificado por» y un título largo dejan menos sitio.
+- En clase: «Siguiente» recorre las pantallas antes de pasar al punto siguiente, «Anterior» vuelve a la última, la nota de actualización va solo en la primera, y con resumen aprobado hay una sola pantalla.
 
 **Actualizador** (`update.rs`)
 - Las versiones se comparan por número (1.10.0 > 1.9.2). La misma versión o una anterior no cuentan como nuevas.
@@ -197,7 +208,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 **Sugerencias** (`repo/suggestions.rs`): no se guardan vacías; se marcan como enviadas una sola vez y se pueden borrar.
 
-## 2. Interfaz: Vitest (67 pruebas)
+## 2. Interfaz: Vitest (69 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -211,6 +222,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
+- **Resumen de «traer de nuevo»** (`importSummary`): «3 secciones nuevas, 2 actualizadas y 146 quedaron igual», con el género y el número correctos, y sin lo que no pasó.
 - **Textos de los enlaces y del navegador de la clase** (`linkTexts`): la pista del diálogo, las etiquetas de Materiales, las cuatro opciones de «Cómo abrirlo», el estado de la página (cerrada, falló, mostrando, solo para mí) y el botón de reintento según el fallo. Ya no hay un detector de enlaces en TypeScript: lo dice el núcleo.
 - **La foto de la página** (`browserMirror`): un clic sobre la foto se convierte en un punto de la página (de 0 a 1) con cualquier proporción; un clic en las franjas no cuenta.
 - **CSP** (`csp`): `frame-src` es exactamente los reproductores que el núcleo incrusta, `script-src` es `'self'` y `frame-ancestors` es `'self'`.
@@ -234,7 +246,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - **Versión para publicar**: el mismo número en `tauri.conf.json`, `package.json` y `Cargo.toml`, con sus novedades en `docs/NOVEDADES.md`, y el actualizador con su clave pública y su dirección.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (98 pruebas, 88 capturas)
+## 3. Extremo a extremo: Playwright (100 pruebas, 93 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -333,6 +345,10 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 | 78 | Terminar la clase | No queda ninguna página abierta |
 | 79 | Ajustes | Borrar lo que recuerda el navegador; apagar las páginas web deja todo como antes; volver a encender |
 | 80 | Sin errores | Ninguna de las dos pantallas tuvo errores de JavaScript en todo el recorrido |
+| 81 | Traer de nuevo el manual | Con una sección ya marcada como favorita, se trae otra vez la misma guía: el diálogo avisa «Ya tiene «…»… nada se duplica», al guardar dice «11 secciones quedaron igual», siguen siendo 11, el favorito sigue y hay una sola guía |
+| 82 | «Ya revisé todo» | Pregunta antes; al confirmar, la guía y sus secciones quedan «Validada», el botón desaparece y ninguna tarjeta dice «Pendiente de validación» |
+| 83 | Temas plegables | Con 17 secciones los temas llegan cerrados («6 entradas · 6 por revisar»); uno se abre solo, «Abrir todos los temas» muestra las 17; buscar «CONDUCCION segura» encuentra «Conducción segura» |
+| 84 | Sección larga por pantallas | Una sección de 30 párrafos: el proyector dice «1 de N» (N ≥ 3) y el texto cabe en su sitio; Mi pantalla dice «Texto: pantalla 1 de N»; «Siguiente» y las flechas pasan de pantalla; en la última está el final y la flecha se apaga |
 
 En cada paso se revisa todo lo que recibió la pantalla de alumnos (su página y cada mensaje): nunca aparecen la dirección, la búsqueda ni el título de la página.
 
@@ -435,7 +451,9 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
-- [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, el glosario y que «Ver en el PDF» abra la página correcta.
+- [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, agrupadas por los temas del índice (plegados), el glosario y que «Ver en el PDF» abra la página correcta.
+- [ ] Traer **otra vez** el mismo PDF: avisa «Ya tiene…», no duplica y dice cuántas quedaron igual. Pulsar **Ya revisé todo** y comprobar que nada queda «Pendiente de validación».
+- [ ] Poner en una clase una **sección larga** del manual y proyectarla: se lee desde el fondo del salón, dice «1 de N», «Siguiente» pasa de pantalla y nada queda cortado ni tapa la nota amarilla. Probarlo en el proyector real (si no es panorámico, la letra puede bajar un poco: debe seguir leyéndose).
 - [ ] Instalar desde **Releases** la versión publicada; luego publicar una versión siguiente (por ejemplo 1.0.1) y comprobar que la copia instalada avisa, actualiza sola y muestra las novedades, sin perder clases.
 - [ ] Escribir una sugerencia y enviarla por WhatsApp o correo (si el instalador trae el destino) o copiando el texto.
 
