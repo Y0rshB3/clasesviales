@@ -10,7 +10,10 @@ use ts_rs::TS;
 
 use std::collections::HashMap;
 
+use crate::browser::LinkPlan;
 use crate::models::*;
+use crate::online_video::VideoSite;
+use crate::platform::{BrowserBlocked, BrowserCaps, BrowserFailure, BrowserStatus};
 use crate::slides::{PublicSlide, SlideDeck};
 use crate::util::now_ms;
 
@@ -69,6 +72,28 @@ pub struct AudienceQuestion {
     pub join_pin: Option<String>,
 }
 
+/// Qué es lo que se abre en el navegador de la clase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WebKind {
+    Page,
+    Video,
+}
+
+/// Lo que la pantalla de alumnos sabe de una página web. `waiting` vale tanto
+/// para «todavía no se muestra» como para «el profesor la mira solo él»: la
+/// pantalla de alumnos nunca distingue los dos casos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WebState {
+    Waiting,
+    Showing,
+    Offline,
+    Failed,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 #[ts(export)]
@@ -94,6 +119,16 @@ pub enum AudienceStage {
     },
     Link {
         title: String,
+    },
+    /// Página web o video de otra plataforma: se ve en la ventana del navegador de
+    /// la clase, encima de esta tarjeta. Aquí solo van el título del material, el
+    /// nombre del sitio, el tipo y el estado: nunca la dirección ni el título de la página.
+    WebPage {
+        title: String,
+        /// Solo el nombre del sitio («www.runt.gov.co»).
+        site: String,
+        kind: WebKind,
+        state: WebState,
     },
     /// Video en línea (YouTube, Vimeo o un archivo en Internet), incrustado.
     OnlineVideo {
@@ -153,6 +188,8 @@ pub enum StageMode {
     Item,
     Countdown,
     Join,
+    /// Navegación libre: el profesor abre una página que no está en la clase.
+    Browser,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -239,6 +276,105 @@ pub struct ProjectorStatus {
     pub disconnected: bool,
 }
 
+/// De dónde salió la página abierta en el navegador de la clase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserOrigin {
+    /// El enlace del punto `stop` de la clase.
+    Item { stop: usize },
+    /// Navegación libre (`StageMode::Browser`).
+    AdHoc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserKind {
+    Page,
+    /// Video de otra plataforma: se abre en modo «solo el video».
+    Video { site: VideoSite },
+}
+
+impl BrowserKind {
+    pub fn web_kind(self) -> WebKind {
+        match self {
+            BrowserKind::Page => WebKind::Page,
+            BrowserKind::Video { .. } => WebKind::Video,
+        }
+    }
+}
+
+/// La página abierta en el navegador de la clase (como mucho, una).
+#[derive(Debug, Clone)]
+pub struct BrowserSession {
+    /// Cambia con cada sesión: los avisos del anfitrión con otro `epoch` se ignoran.
+    pub epoch: u64,
+    pub origin: BrowserOrigin,
+    pub kind: BrowserKind,
+    /// Navegaciones pedidas al anfitrión. 0: todavía no se le pidió ninguna
+    /// (falló la comprobación de conexión) y no existe ninguna ventana.
+    pub nav: u64,
+    /// Última dirección pedida.
+    pub url: String,
+    /// Formas de abrir el mismo enlace; `variant` dice cuál se usa.
+    pub urls: Vec<String>,
+    pub variant: u8,
+    /// «Ver solo yo».
+    pub private: bool,
+    /// «Mostrar a los alumnos».
+    pub shown: bool,
+    /// «Solo el video».
+    pub cinema: bool,
+    pub zoom: f64,
+    pub status: BrowserStatus,
+    pub error: Option<BrowserFailure>,
+    /// Lo último que la página quiso hacer y no se le permitió; `blocked_rev`
+    /// aumenta con cada aviso para que Mi pantalla lo diga una sola vez.
+    pub blocked: Option<BrowserBlocked>,
+    pub blocked_rev: u64,
+    /// Cuándo pidió el profesor «Reproducir» y en qué segundo estaba el video
+    /// (para avisar si el video no arranca).
+    pub play_asked_at: Option<i64>,
+    pub play_asked_t: f64,
+    pub preview_rev: u64,
+}
+
+impl BrowserSession {
+    pub fn new(epoch: u64, origin: BrowserOrigin, kind: BrowserKind, urls: Vec<String>, variant: u8, url: String, zoom: f64) -> Self {
+        BrowserSession {
+            epoch,
+            origin,
+            kind,
+            nav: 0,
+            url,
+            urls,
+            variant,
+            private: false,
+            shown: false,
+            cinema: matches!(kind, BrowserKind::Video { .. }),
+            zoom,
+            status: BrowserStatus::default(),
+            error: None,
+            blocked: None,
+            blocked_rev: 0,
+            play_asked_at: None,
+            play_asked_t: 0.0,
+            preview_rev: 0,
+        }
+    }
+
+    /// La ventana existe y la página no falló.
+    pub fn healthy(&self) -> bool {
+        self.nav > 0 && self.error.is_none()
+    }
+
+    /// Pide al anfitrión que cargue `url` (una navegación nueva en la misma ventana).
+    pub fn load(&mut self, url: String) {
+        self.url = url;
+        self.nav += 1;
+        self.error = None;
+        self.status = BrowserStatus { loading: true, ..Default::default() };
+        self.play_asked_at = None;
+    }
+}
+
 #[derive(Debug)]
 pub struct ClassroomState {
     pub session: Option<ActiveSession>,
@@ -249,6 +385,11 @@ pub struct ClassroomState {
     pub video_status: Option<VideoStatus>,
     pub audience_revision: u64,
     pub last_audience: Option<AudienceStage>,
+    /// Página abierta en el navegador de la clase.
+    pub browser: Option<BrowserSession>,
+    /// Lo que sabe hacer el navegador de la clase. `None`: no hay (o el profesor
+    /// lo apagó en Ajustes) y los enlaces se abren fuera, como siempre.
+    pub browser_caps: Option<BrowserCaps>,
 }
 
 impl Default for ClassroomState {
@@ -262,7 +403,32 @@ impl Default for ClassroomState {
             video_status: None,
             audience_revision: 0,
             last_audience: None,
+            browser: None,
+            browser_caps: None,
         }
+    }
+}
+
+/// Deja la página del navegador coherente con la clase: se cierra si la clase
+/// terminó, si se pasó a otro punto, si se salió de la navegación libre o si el
+/// navegador de la clase ya no está disponible. Se llama antes de armar las
+/// vistas, así ningún camino (siguiente, anterior, terminar, pausa…) puede
+/// dejar una página abierta que ya no corresponde.
+pub fn settle_browser(cs: &mut ClassroomState) {
+    let usable = cs.browser_caps.is_some() && cs.session.is_some();
+    if cs.mode == StageMode::Browser && !usable {
+        cs.mode = StageMode::Item;
+    }
+    let keep = match cs.browser.as_ref().map(|b| b.origin) {
+        None => return,
+        Some(_) if !usable => false,
+        Some(BrowserOrigin::AdHoc) => cs.mode == StageMode::Browser,
+        Some(BrowserOrigin::Item { stop }) => {
+            cs.mode != StageMode::Browser && cs.session.as_ref().is_some_and(|s| s.stop_index == stop)
+        }
+    };
+    if !keep {
+        cs.browser = None;
     }
 }
 
@@ -474,6 +640,19 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
                 };
             }
         }
+        StageMode::Browser => {
+            // Navegación libre: la tarjeta solo aparece cuando el profesor decide
+            // mostrar la página. Mientras la mira solo él, los alumnos siguen
+            // viendo lo mismo que antes.
+            if let Some(b) = state.browser.as_ref().filter(|b| b.origin == BrowserOrigin::AdHoc && b.shown) {
+                return AudienceStage::WebPage {
+                    title: ADHOC_TITLE.into(),
+                    site: crate::browser::site_of(&b.url),
+                    kind: b.kind.web_kind(),
+                    state: web_state(Some(b)),
+                };
+            }
+        }
         StageMode::Item => {}
     }
     let Some(s) = &state.session else {
@@ -506,8 +685,8 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
                 at_ms: s.video.at_ms,
                 volume: s.video.volume,
             },
-            ResourceKind::Link => match r.url.as_deref().and_then(crate::online_video::detect) {
-                Some(v) => AudienceStage::OnlineVideo {
+            ResourceKind::Link => match crate::browser::link_plan(r, state.browser_caps.is_some()) {
+                LinkPlan::Embed(v) => AudienceStage::OnlineVideo {
                     title: r.title.clone(),
                     provider: v.provider,
                     embed_url: v.embed_url,
@@ -517,7 +696,17 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
                     at_ms: s.video.at_ms,
                     volume: s.video.volume,
                 },
-                None => AudienceStage::Link { title: r.title.clone() },
+                LinkPlan::Browser { kind, .. } => {
+                    let open = state.browser.as_ref().filter(|b| b.origin == BrowserOrigin::Item { stop: s.stop_index });
+                    AudienceStage::WebPage {
+                        title: public_title(&r.title, kind),
+                        // El sitio es el del material, no el de la página a la que haya llegado el profesor.
+                        site: crate::browser::site_of(r.url.as_deref().unwrap_or("")),
+                        kind: kind.web_kind(),
+                        state: web_state(open),
+                    }
+                }
+                LinkPlan::External => AudienceStage::Link { title: r.title.clone() },
             },
             ResourceKind::Slides => match s.current_slide() {
                 Some((deck, i)) => AudienceStage::Slide {
@@ -545,6 +734,35 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
         return AudienceStage::Question(public_question(q, s.local_phase, live, &s.articles));
     }
     neutral
+}
+
+/// Título de la tarjeta en la navegación libre (el título de la página puede decir cualquier cosa).
+pub const ADHOC_TITLE: &str = "Página web";
+
+/// Título del material para la tarjeta. Si el profesor no le puso nombre, el
+/// material se llama como su dirección: esa no se muestra.
+fn public_title(title: &str, kind: BrowserKind) -> String {
+    if title.contains("://") {
+        match kind {
+            BrowserKind::Page => ADHOC_TITLE.into(),
+            BrowserKind::Video { .. } => "Video en línea".into(),
+        }
+    } else {
+        title.to_string()
+    }
+}
+
+/// Estado público de la página. Un error solo se cuenta si la página se estaba
+/// mostrando a los alumnos: lo que el profesor prueba solo para él no se ve.
+fn web_state(open: Option<&BrowserSession>) -> WebState {
+    match open {
+        Some(b) if b.shown => match b.error {
+            Some(BrowserFailure::Offline) => WebState::Offline,
+            Some(_) => WebState::Failed,
+            None => WebState::Showing,
+        },
+        _ => WebState::Waiting,
+    }
 }
 
 /// Convierte una pregunta en su versión pública según la fase.
@@ -841,6 +1059,187 @@ mod tests {
         st.session.as_mut().unwrap().local_phase = AudiencePhase::Revealed;
         st.blank = true;
         assert_eq!(build_audience_stage(&st, None), AudienceStage::Standby { title: None, subtitle: None });
+    }
+
+    // ---------- Páginas web (navegador de la clase) ----------
+
+    const PAGE_URL: &str = "https://www.runt.gov.co/consulta/placa?numero=ABC123&clave=SECRETO#resultado";
+
+    fn link_item(title: &str, url: &str) -> BlockItem {
+        let mut item = pdf_item(0);
+        let r = item.resource.as_mut().unwrap();
+        r.kind = ResourceKind::Link;
+        r.title = title.into();
+        r.original_name = None;
+        r.page_count = None;
+        r.url = Some(url.into());
+        item.page_from = None;
+        item
+    }
+
+    /// Clase mostrando un enlace a una página web, con navegador de la clase.
+    fn web_state_with(title: &str, url: &str) -> ClassroomState {
+        let mut st = state_with(class_with(vec![link_item(title, url), q_item(question(0))], "x"));
+        st.session.as_mut().unwrap().showing = true;
+        st.browser_caps = Some(BrowserCaps { preview: false, real_input: false });
+        st
+    }
+
+    fn open_page<'a>(st: &'a mut ClassroomState, origin: BrowserOrigin, url: &str) -> &'a mut BrowserSession {
+        let mut b = BrowserSession::new(1, origin, BrowserKind::Page, vec![url.into()], 0, url.into(), 1.25);
+        b.load(url.into());
+        b.status.title = "TITULO_DE_LA_PAGINA".into();
+        b.status.url = format!("{url}&pagina=2");
+        st.browser = Some(b);
+        st.browser.as_mut().unwrap()
+    }
+
+    fn web(stage: &AudienceStage) -> (&str, &str, WebKind, WebState) {
+        match stage {
+            AudienceStage::WebPage { title, site, kind, state } => (title, site, *kind, *state),
+            other => panic!("debía ser una página web, fue {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sin_navegador_de_la_clase_un_enlace_queda_como_siempre() {
+        let mut st = web_state_with("Consulta del RUNT", PAGE_URL);
+        st.browser_caps = None;
+        assert_eq!(build_audience_stage(&st, None), AudienceStage::Link { title: "Consulta del RUNT".into() });
+        // Un video de YouTube sigue incrustado, haya o no navegador de la clase.
+        for caps in [None, Some(BrowserCaps { preview: true, real_input: true })] {
+            let mut st = web_state_with("Video", "https://youtu.be/dQw4w9WgXcQ");
+            st.browser_caps = caps;
+            assert!(matches!(build_audience_stage(&st, None), AudienceStage::OnlineVideo { .. }));
+        }
+    }
+
+    #[test]
+    fn de_una_pagina_web_solo_llegan_titulo_sitio_tipo_y_estado() {
+        let mut st = web_state_with("Consulta del RUNT", PAGE_URL);
+        let clean = |st: &ClassroomState| {
+            let s = json(&build_audience_stage(st, None));
+            for forbidden in ["http", "://", "?", "consulta/placa", "ABC123", "SECRETO", "resultado", "TITULO_DE_LA_PAGINA", "pagina=2", "private", "privad"] {
+                assert!(!s.contains(forbidden), "«{forbidden}» llegó a la pantalla de alumnos: {s}");
+            }
+            s
+        };
+        // Nada abierto: la tarjeta, en espera.
+        let waiting = clean(&st);
+        assert_eq!(waiting, r#"{"type":"web_page","title":"Consulta del RUNT","site":"www.runt.gov.co","kind":"page","state":"waiting"}"#);
+        // «Ver solo yo»: los alumnos reciben exactamente lo mismo que antes.
+        open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL).private = true;
+        assert_eq!(clean(&st), waiting, "la pantalla de alumnos no sabe que el profesor mira la página");
+        // Un fallo mientras el profesor prueba solo él tampoco se cuenta.
+        st.browser.as_mut().unwrap().error = Some(BrowserFailure::Offline);
+        assert_eq!(clean(&st), waiting);
+        // «Mostrar a los alumnos».
+        let b = open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL);
+        b.shown = true;
+        // El profesor llegó a otro sitio: la tarjeta sigue diciendo el sitio del material.
+        b.status.url = "https://otro-sitio.example/ruta".into();
+        clean(&st);
+        assert_eq!(web(&build_audience_stage(&st, None)), ("Consulta del RUNT", "www.runt.gov.co", WebKind::Page, WebState::Showing));
+        // Sin Internet y otros fallos.
+        st.browser.as_mut().unwrap().error = Some(BrowserFailure::Offline);
+        clean(&st);
+        assert_eq!(web(&build_audience_stage(&st, None)).3, WebState::Offline);
+        for failure in [BrowserFailure::NotFound, BrowserFailure::Certificate, BrowserFailure::Crashed, BrowserFailure::Other] {
+            st.browser.as_mut().unwrap().error = Some(failure);
+            clean(&st);
+            assert_eq!(web(&build_audience_stage(&st, None)).3, WebState::Failed);
+        }
+        // Un video de otra plataforma usa la misma tarjeta.
+        let b = open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL);
+        b.kind = BrowserKind::Video { site: VideoSite::Facebook };
+        b.shown = true;
+        clean(&st);
+    }
+
+    #[test]
+    fn un_enlace_sin_nombre_no_muestra_su_direccion() {
+        // Si el profesor no le puso nombre, el material se llama como su dirección.
+        let st = web_state_with(PAGE_URL, PAGE_URL);
+        let stage = build_audience_stage(&st, None);
+        assert_eq!(web(&stage), ("Página web", "www.runt.gov.co", WebKind::Page, WebState::Waiting));
+        assert!(!json(&stage).contains("http"));
+    }
+
+    #[test]
+    fn ocultar_pantalla_tambien_oculta_la_tarjeta_de_la_pagina() {
+        let mut st = web_state_with("Consulta del RUNT", PAGE_URL);
+        open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL).shown = true;
+        st.blank = true;
+        assert_eq!(build_audience_stage(&st, None), AudienceStage::Standby { title: None, subtitle: None });
+        // También en la navegación libre.
+        st.mode = StageMode::Browser;
+        open_page(&mut st, BrowserOrigin::AdHoc, PAGE_URL).shown = true;
+        assert_eq!(build_audience_stage(&st, None), AudienceStage::Standby { title: None, subtitle: None });
+    }
+
+    #[test]
+    fn la_navegacion_libre_no_cambia_nada_hasta_que_se_muestra() {
+        let mut st = state_with(class_with(vec![pdf_item(4)], "x"));
+        st.session.as_mut().unwrap().showing = true;
+        st.browser_caps = Some(BrowserCaps { preview: false, real_input: false });
+        let before = build_audience_stage(&st, None);
+        assert!(matches!(before, AudienceStage::Pdf { .. }));
+        // «Navegador»: se abre la caja de la dirección en Mi pantalla y nada más.
+        st.mode = StageMode::Browser;
+        assert_eq!(build_audience_stage(&st, None), before);
+        // El profesor busca algo y lo mira solo él.
+        let search = "https://www.google.com/search?q=BUSQUEDA_PRIVADA&hl=es&safe=active";
+        open_page(&mut st, BrowserOrigin::AdHoc, search).private = true;
+        assert_eq!(build_audience_stage(&st, None), before, "los alumnos siguen viendo lo mismo");
+        // «Mostrar a los alumnos»: la tarjeta, con un título fijo y solo el nombre del sitio.
+        let b = st.browser.as_mut().unwrap();
+        b.shown = true;
+        b.private = false;
+        let stage = build_audience_stage(&st, None);
+        assert_eq!(web(&stage), ("Página web", "www.google.com", WebKind::Page, WebState::Showing));
+        let s = json(&stage);
+        assert!(!s.contains("BUSQUEDA_PRIVADA") && !s.contains("TITULO_DE_LA_PAGINA") && !s.contains("http"), "{s}");
+        // «Traer a mi pantalla»: vuelve el contenido de la clase.
+        let b = st.browser.as_mut().unwrap();
+        b.shown = false;
+        b.private = true;
+        assert_eq!(build_audience_stage(&st, None), before);
+    }
+
+    #[test]
+    fn la_pagina_se_cierra_cuando_ya_no_corresponde() {
+        // Otro punto de la clase.
+        let mut st = web_state_with("Consulta del RUNT", PAGE_URL);
+        open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL).shown = true;
+        settle_browser(&mut st);
+        assert!(st.browser.is_some(), "en su punto, la página sigue abierta");
+        st.mode = StageMode::Countdown;
+        settle_browser(&mut st);
+        assert!(st.browser.is_some(), "una pausa no la cierra");
+        st.mode = StageMode::Item;
+        st.session.as_mut().unwrap().next();
+        settle_browser(&mut st);
+        assert!(st.browser.is_none());
+        // Entrar en la navegación libre cierra la página del punto, y salir cierra la libre.
+        let mut st = web_state_with("Consulta del RUNT", PAGE_URL);
+        open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL);
+        st.mode = StageMode::Browser;
+        settle_browser(&mut st);
+        assert!(st.browser.is_none());
+        open_page(&mut st, BrowserOrigin::AdHoc, PAGE_URL);
+        settle_browser(&mut st);
+        assert!(st.browser.is_some());
+        st.mode = StageMode::Join;
+        settle_browser(&mut st);
+        assert!(st.browser.is_none());
+        // Sin clase no hay página ni navegación libre.
+        let mut st = web_state_with("Consulta del RUNT", PAGE_URL);
+        open_page(&mut st, BrowserOrigin::Item { stop: 0 }, PAGE_URL);
+        st.session = None;
+        st.mode = StageMode::Browser;
+        settle_browser(&mut st);
+        assert!(st.browser.is_none());
+        assert_eq!(st.mode, StageMode::Item);
     }
 
     #[test]

@@ -673,6 +673,25 @@ pub struct Settings {
     /// Versión que se acaba de instalar y sus novedades (se muestran una vez).
     pub whats_new_version: String,
     pub whats_new: String,
+    /// Mostrar páginas web dentro de la aplicación (navegador de la clase). Si se
+    /// apaga, los enlaces se abren fuera, como antes de que existiera.
+    pub browser_enabled: bool,
+    /// Tamaño de la letra de las páginas web (1.0 = normal; de 0.75 a 2.5).
+    pub browser_zoom: f64,
+}
+
+/// Límites del tamaño de la letra de las páginas web.
+pub const BROWSER_ZOOM_MIN: f64 = 0.75;
+pub const BROWSER_ZOOM_MAX: f64 = 2.5;
+/// Desde el fondo de un aula la letra normal de una página se ve pequeña.
+pub const BROWSER_ZOOM_DEFAULT: f64 = 1.25;
+
+/// Deja el tamaño de la letra dentro de sus límites (y con dos decimales).
+pub fn clamp_browser_zoom(zoom: f64) -> f64 {
+    if !zoom.is_finite() {
+        return BROWSER_ZOOM_DEFAULT;
+    }
+    (zoom.clamp(BROWSER_ZOOM_MIN, BROWSER_ZOOM_MAX) * 100.0).round() / 100.0
 }
 
 impl Default for Settings {
@@ -698,6 +717,8 @@ impl Default for Settings {
             check_updates: true,
             whats_new_version: String::new(),
             whats_new: String::new(),
+            browser_enabled: true,
+            browser_zoom: BROWSER_ZOOM_DEFAULT,
         }
     }
 }

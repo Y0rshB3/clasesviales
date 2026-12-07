@@ -20,6 +20,39 @@ pub enum VideoProvider {
     File,
 }
 
+/// Plataforma de un video que no tiene reproductor incrustado: se ve en el
+/// navegador de la clase, en modo «solo el video».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum VideoSite {
+    Facebook,
+    Tiktok,
+    Instagram,
+    Dailymotion,
+    Drive,
+    X,
+    Twitch,
+    /// Cualquier otra página que el profesor marcó como video.
+    Other,
+}
+
+impl VideoSite {
+    /// Nombre que se le muestra al profesor («Video de Facebook»). Vacío si no se conoce.
+    pub fn label(self) -> &'static str {
+        match self {
+            VideoSite::Facebook => "Facebook",
+            VideoSite::Tiktok => "TikTok",
+            VideoSite::Instagram => "Instagram",
+            VideoSite::Dailymotion => "Dailymotion",
+            VideoSite::Drive => "Google Drive",
+            VideoSite::X => "X",
+            VideoSite::Twitch => "Twitch",
+            VideoSite::Other => "",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct OnlineVideo {
     pub provider: VideoProvider,

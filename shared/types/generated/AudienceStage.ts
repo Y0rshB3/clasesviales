@@ -2,8 +2,14 @@
 import type { AudienceQuestion } from "./AudienceQuestion";
 import type { PublicSlide } from "./PublicSlide";
 import type { VideoProvider } from "./VideoProvider";
+import type { WebKind } from "./WebKind";
+import type { WebState } from "./WebState";
 
-export type AudienceStage = { "type": "standby", title: string | null, subtitle: string | null, } | { "type": "pdf", resourceId: string, page: number, } | { "type": "image", resourceId: string, } | { "type": "video", resourceId: string, playing: boolean, positionS: number, atMs: number, volume: number, } | { "type": "link", title: string, } | { "type": "online_video", title: string, provider: VideoProvider, embedUrl: string, thumbnailUrl: string | null, playing: boolean, positionS: number, atMs: number, volume: number, } | { "type": "slide", index: number, total: number, slide: PublicSlide, } | { "type": "question" } & AudienceQuestion | { "type": "article", sourceName: string, 
+export type AudienceStage = { "type": "standby", title: string | null, subtitle: string | null, } | { "type": "pdf", resourceId: string, page: number, } | { "type": "image", resourceId: string, } | { "type": "video", resourceId: string, playing: boolean, positionS: number, atMs: number, volume: number, } | { "type": "link", title: string, } | { "type": "web_page", title: string, 
+/**
+ * Solo el nombre del sitio («www.runt.gov.co»).
+ */
+site: string, kind: WebKind, state: WebState, } | { "type": "online_video", title: string, provider: VideoProvider, embedUrl: string, thumbnailUrl: string | null, playing: boolean, positionS: number, atMs: number, volume: number, } | { "type": "slide", index: number, total: number, slide: PublicSlide, } | { "type": "question" } & AudienceQuestion | { "type": "article", sourceName: string, 
 /**
  * «Artículo 12», «Sección 1.2.1»… (vacío para un término del glosario).
  */

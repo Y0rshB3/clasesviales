@@ -12,9 +12,10 @@ use serde_json::{json, Value};
 use ts_rs::TS;
 
 use crate::classroom::{AudiencePhase, VideoStatus};
-use crate::core::Core;
+use crate::core::{BrowserShow, Core, BROWSER_PREVIEW_ID};
 use crate::error::{ApiError, AppError, AppResult};
 use crate::models::*;
+use crate::platform::BrowserCommand;
 use crate::repo::{classes, legal, misc, questions, resources, sessions};
 
 fn args<T: DeserializeOwned>(v: Value) -> AppResult<T> {
@@ -725,7 +726,7 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
                 patch: Value,
             }
             let x: A = args(a)?;
-            ok(misc::update_settings(&core.db(), &x.patch)?)
+            ok(core.update_settings(&x.patch)?)
         }
         "settings.setGeminiKey" => {
             not_in_demo(core, "la clave de Gemini")?;
@@ -892,6 +893,81 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             ok(core.classroom_set_minutes(x.block, x.minutes)?)
         }
         "classroom.end" => ok(core.classroom_end()?),
+
+        // ---------- Navegador de la clase (páginas web y videos de otras plataformas) ----------
+        // Solo Mi pantalla: `dispatch_audience` no conoce ninguno de estos comandos.
+        "browser.open" => {
+            #[derive(Deserialize)]
+            struct A {
+                place: BrowserShow,
+                text: Option<String>,
+            }
+            let x: A = args(a)?;
+            core.browser_open(x.place, x.text.as_deref()).await?;
+            ok(core.private_view())
+        }
+        "browser.go" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+            }
+            let x: A = args(a)?;
+            core.browser_go(&x.text).await?;
+            ok(core.private_view())
+        }
+        "browser.place" => {
+            #[derive(Deserialize)]
+            struct A {
+                place: BrowserShow,
+            }
+            let x: A = args(a)?;
+            ok(core.browser_place(x.place)?)
+        }
+        "browser.command" => {
+            #[derive(Deserialize)]
+            struct A {
+                action: String,
+                value: Option<f64>,
+                x: Option<f64>,
+                y: Option<f64>,
+                on: Option<bool>,
+                video: Option<String>,
+            }
+            let x: A = args(a)?;
+            let invalid = || AppError::user("Acción no válida.");
+            match x.action.as_str() {
+                "back" => ok(core.browser_command(BrowserCommand::Back)?),
+                "forward" => ok(core.browser_command(BrowserCommand::Forward)?),
+                "reload" => ok(core.browser_command(BrowserCommand::Reload)?),
+                // `value`: fracción de pantalla (0.85 baja casi una pantalla; -0.85 sube).
+                "scroll" => ok(core.browser_command(BrowserCommand::ScrollPages(x.value.ok_or_else(invalid)?))?),
+                // Sobre la foto de Mi pantalla: `x`, `y` de 0 a 1.
+                "click" => ok(core.browser_command(BrowserCommand::Click { x: x.x.ok_or_else(invalid)?, y: x.y.ok_or_else(invalid)? })?),
+                "wheel" => ok(core.browser_command(BrowserCommand::Wheel {
+                    x: x.x.unwrap_or(0.5),
+                    y: x.y.unwrap_or(0.5),
+                    dy: x.value.ok_or_else(invalid)?,
+                })?),
+                // `value` positivo: letra más grande; negativo: más pequeña.
+                "zoom" => ok(core.browser_zoom(x.value.ok_or_else(invalid)? > 0.0)?),
+                // `on`: «solo el video» sí o no; sin él, alterna.
+                "cinema" => ok(core.browser_cinema(x.on)?),
+                "variant" => ok(core.browser_variant().await?),
+                "retry" => ok(core.browser_retry().await?),
+                // `video`: play, pause, toggle, seek, seek_by o volume (como `classroom.video`).
+                "video" => ok(core.browser_video(x.video.as_deref().ok_or_else(invalid)?, x.value)?),
+                _ => Err(invalid()),
+            }
+        }
+        "browser.close" => ok(core.browser_close()?),
+        "browser.adhoc" => ok(core.browser_adhoc()?),
+        "browser.clearData" => {
+            let c = core.clone();
+            tokio::task::spawn_blocking(move || c.browser_clear_data())
+                .await
+                .map_err(|_| AppError::user("No se pudo borrar. Inténtelo de nuevo."))??;
+            ok(())
+        }
 
         // ---------- Proyección ----------
         "projection.monitors" => ok(core.monitors()),
@@ -1244,6 +1320,19 @@ fn import_presentation(
 
 /// Sirve un material por su id (protocolo `aula://` en Tauri, `/resource/` en el puente).
 pub fn serve_resource(core: &Core, id: &str, range: Option<&str>) -> crate::library::FileResponse {
+    // «~navegador»: la foto de lo que proyecta el navegador de la clase. El anfitrión
+    // solo se la da a Mi pantalla; existe únicamente mientras la página se proyecta.
+    if id == BROWSER_PREVIEW_ID {
+        return match core.browser_preview() {
+            Some(body) => crate::library::FileResponse {
+                status: 200,
+                content_type: if body.starts_with(&[0xFF, 0xD8]) { "image/jpeg" } else { "image/png" },
+                headers: vec![("Cache-Control", "no-store".to_string()), ("X-Content-Type-Options", "nosniff".to_string())],
+                body,
+            },
+            None => crate::library::FileResponse::error(404),
+        };
+    }
     let rel = {
         let db = core.db();
         // «<id>~fondo»: el fondo sin textos de un PowerPoint.

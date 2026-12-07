@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod api;
 pub mod backup;
+pub mod browser;
 pub mod classroom;
 pub mod convert;
 pub mod core;
