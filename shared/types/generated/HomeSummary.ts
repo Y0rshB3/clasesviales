@@ -2,4 +2,8 @@
 import type { ClassSummary } from "./ClassSummary";
 import type { SessionSummary } from "./SessionSummary";
 
-export type HomeSummary = { moduleCount: number, classCount: number, questionCount: number, draftQuestionCount: number, resourceCount: number, missingResourceCount: number, onlineResourceCount: number, nextClass: ClassSummary | null, recentClasses: Array<ClassSummary>, recentSessions: Array<SessionSummary>, };
+export type HomeSummary = { moduleCount: number, classCount: number, questionCount: number, draftQuestionCount: number, resourceCount: number, missingResourceCount: number, onlineResourceCount: number, 
+/**
+ * Guías de estudio con secciones guardadas (por ejemplo, el manual de conducción).
+ */
+guideCount: number, nextClass: ClassSummary | null, recentClasses: Array<ClassSummary>, recentSessions: Array<SessionSummary>, };

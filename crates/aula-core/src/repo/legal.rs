@@ -918,7 +918,10 @@ mod tests {
             section("", "Berma", "Parte de la vía junto a la calzada.", "Glosario", 118),
             section("", "Vía férrea", "Vía para trenes.", "Glosario", 125),
         ];
+        assert_eq!(crate::repo::misc::home_summary(&conn).unwrap().guide_count, 0);
         let r = import_articles(&mut conn, &guide_target("Manual"), &first).unwrap();
+        // Inicio ya sabe que hay una guía cargada (la lista «Para empezar»).
+        assert_eq!(crate::repo::misc::home_summary(&conn).unwrap().guide_count, 1);
         let source = r.source_id.clone();
         let existing = ImportTarget { source_id: Some(source.clone()), new_source: None, resource_id: None };
         let all = |conn: &Connection| list_articles(conn, &ArticleFilter { source_id: Some(source.clone()), ..Default::default() }).unwrap();

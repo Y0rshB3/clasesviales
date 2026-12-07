@@ -53,4 +53,8 @@ browserEnabled: boolean,
 /**
  * Tamaño de la letra de las páginas web (1.0 = normal; de 0.75 a 2.5).
  */
-browserZoom: number, };
+browserZoom: number, 
+/**
+ * El profesor quitó de Inicio la lista «Para empezar».
+ */
+firstStepsHidden: boolean, };

@@ -16,6 +16,22 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 > **Importante:** todo se guarda solo. No existe un botón «Guardar».
 
+### «Para empezar»: cuatro pasos en Inicio
+
+Después de la bienvenida, en **Inicio** aparece la lista **Para empezar**. Son los cuatro pasos para dejar lista su primera clase, y cada uno tiene un botón que lo lleva al sitio:
+
+1. **Traiga el manual oficial de conducción** → abre Normativa en «Traer artículos», en la pestaña «Desde un PDF» (vea [El manual oficial de conducción como base](#el-manual-oficial-de-conducción-como-base)).
+2. **Cree su primera clase.**
+3. **Prepare preguntas para sus alumnos.**
+4. **Dicte la clase con el proyector.**
+
+![Para empezar, en Inicio](capturas/02-inicio.jpg)
+
+- Los pasos se marcan solos como «Listo» cuando ya los hizo; no tiene que marcar nada.
+- Puede hacerlos en el orden que quiera. Ninguno es obligatorio.
+- Cuando los cuatro están listos, la lista desaparece sola. Si no la quiere ver, pulse **No mostrar más** (el aviso trae «Deshacer» por si fue sin querer).
+- En la Demostración no aparece.
+
 ### ¿Quiere verla funcionando primero? La demostración
 
 La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre Aula Digital con clases, materiales, preguntas y resultados de ejemplo. Puede iniciar una clase, proyectarla y responder con su celular, sin preparar nada.

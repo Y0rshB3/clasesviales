@@ -151,7 +151,33 @@ a) Sí
 
     await goTo(teacher, '/')
     await expect(teacher.getByTestId('continue-card')).toContainText('Señalización vial')
+    // «Para empezar»: ya hay una clase y preguntas; faltan el manual y dictar la clase.
+    const steps = teacher.getByTestId('first-steps')
+    await expect(steps.getByTestId('first-steps-count')).toHaveText('2 de 4 listos')
+    await expect(steps.getByTestId('first-step-manual')).toHaveAttribute('data-done', 'false')
+    await expect(steps.getByTestId('first-step-class')).toHaveAttribute('data-done', 'true')
+    await expect(steps.getByTestId('first-step-questions')).toHaveAttribute('data-done', 'true')
+    await expect(steps.getByTestId('first-step-teach')).toHaveAttribute('data-done', 'false')
     await shot(teacher, '02-inicio')
+
+    // «Traer el manual» lleva directo a elegir el PDF.
+    await steps.getByTestId('first-step-manual-go').click()
+    await expect(teacher.getByTestId('law-pick-pdf')).toBeVisible()
+    await expect(teacher.getByRole('dialog')).toContainText('manual de conducción')
+    await teacher.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click()
+
+    // Se puede quitar de Inicio (y deshacer); queda guardado.
+    await goTo(teacher, '/')
+    await teacher.getByTestId('first-steps-hide').click()
+    await expect(teacher.getByTestId('first-steps')).toHaveCount(0)
+    await teacher.reload()
+    await expect(teacher.getByTestId('continue-card')).toBeVisible()
+    await expect(teacher.getByTestId('first-steps')).toHaveCount(0)
+    await teacher.evaluate(() =>
+      fetch('/api/invoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'settings.update', args: { patch: { firstStepsHidden: false } } }) }),
+    )
+    await teacher.reload()
+    await expect(teacher.getByTestId('first-steps')).toBeVisible()
   })
 
   test('4. Iniciar la clase: el proyector empieza en espera', async () => {

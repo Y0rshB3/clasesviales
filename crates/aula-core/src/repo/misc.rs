@@ -212,6 +212,10 @@ pub fn home_summary(conn: &Connection) -> AppResult<HomeSummary> {
         resource_count: count("SELECT count(*) FROM resources WHERE deleted_at IS NULL")?,
         missing_resource_count: count("SELECT count(*) FROM resources WHERE deleted_at IS NULL AND status <> 'ok'")?,
         online_resource_count: count("SELECT count(*) FROM resources WHERE deleted_at IS NULL AND kind = 'link'")?,
+        guide_count: count(
+            "SELECT count(*) FROM legal_sources s WHERE s.deleted_at IS NULL AND s.kind = 'guide'
+             AND EXISTS (SELECT 1 FROM legal_articles a WHERE a.source_id = s.id AND a.deleted_at IS NULL)",
+        )?,
         next_class,
         recent_classes: recent,
         recent_sessions: super::sessions::list_sessions(conn, None, 5)?,

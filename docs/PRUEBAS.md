@@ -7,7 +7,7 @@
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
 | Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase y enlaces) | `cargo test -p aula-core` | 287 | ✅ 287 de 287 |
-| Lógica de la interfaz | Vitest | 69 | ✅ 69 de 69 |
+| Lógica de la interfaz | Vitest | 71 | ✅ 71 de 71 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 6 archivos | ✅ |
 | Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas (navegador de la clase simulado) | Playwright + `aula-bridge` | 89 | ✅ 89 de 89 |
@@ -208,7 +208,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 **Sugerencias** (`repo/suggestions.rs`): no se guardan vacías; se marcan como enviadas una sola vez y se pueden borrar.
 
-## 2. Interfaz: Vitest (69 pruebas)
+## 2. Interfaz: Vitest (71 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -222,6 +222,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
+- **«Para empezar»** (`firstSteps`): los cuatro pasos en orden; cada uno queda listo con lo que el profesor ya tiene (un manual con secciones, una clase, una pregunta —también en borrador—, una clase dictada) y no antes.
 - **Resumen de «traer de nuevo»** (`importSummary`): «3 secciones nuevas, 2 actualizadas y 146 quedaron igual», con el género y el número correctos, y sin lo que no pasó.
 - **Textos de los enlaces y del navegador de la clase** (`linkTexts`): la pista del diálogo, las etiquetas de Materiales, las cuatro opciones de «Cómo abrirlo», el estado de la página (cerrada, falló, mostrando, solo para mí) y el botón de reintento según el fallo. Ya no hay un detector de enlaces en TypeScript: lo dice el núcleo.
 - **La foto de la página** (`browserMirror`): un clic sobre la foto se convierte en un punto de la página (de 0 a 1) con cualquier proporción; un clic en las franjas no cuenta.
@@ -254,7 +255,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 |---|---|---|
 | 1 | Bienvenida | Detecta 2 pantallas y crea un módulo y una clase de 90 min con 7 partes que suman 90 |
 | 2 | Armar la clase | Agrega un PDF (6 páginas, usa 1 a 3), un video, el mismo PDF (páginas 4 a 6) desde la biblioteca, una imagen, 3 preguntas pegadas desde Word y una nota privada |
-| 3 | Normativa, materiales, preguntas, inicio | Fuente y artículo «Pendiente de validación»; 3 materiales; 3 preguntas; «Continuar» |
+| 3 | Normativa, materiales, preguntas, inicio | Fuente y artículo «Pendiente de validación»; 3 materiales; 3 preguntas; «Continuar»; «Para empezar» con «2 de 4 listos», «Traer el manual» abre el diálogo en «Desde un PDF», «No mostrar más» se conserva al recargar |
 | 4 | Iniciar clase | El proyector abre en la pantalla 2 y muestra la espera con el título y el grupo |
 | 5 | Presentación | Páginas 1 a 3 con las flechas; la nota privada se ve en Mi pantalla y **no** en el proyector |
 | 6 | Emergencia | La tecla B oculta todo y vuelve a mostrar |
@@ -452,6 +453,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
 - [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, agrupadas por los temas del índice (plegados), el glosario y que «Ver en el PDF» abra la página correcta.
+- [ ] En **Inicio**, con la aplicación recién instalada: la lista **Para empezar** aparece; **Traer el manual** abre Normativa en «Desde un PDF»; después de traerlo, el paso queda «Listo».
 - [ ] Traer **otra vez** el mismo PDF: avisa «Ya tiene…», no duplica y dice cuántas quedaron igual. Pulsar **Ya revisé todo** y comprobar que nada queda «Pendiente de validación».
 - [ ] Poner en una clase una **sección larga** del manual y proyectarla: se lee desde el fondo del salón, dice «1 de N», «Siguiente» pasa de pantalla y nada queda cortado ni tapa la nota amarilla. Probarlo en el proyector real (si no es panorámico, la letra puede bajar un poco: debe seguir leyéndose).
 - [ ] Instalar desde **Releases** la versión publicada; luego publicar una versión siguiente (por ejemplo 1.0.1) y comprobar que la copia instalada avisa, actualiza sola y muestra las novedades, sin perder clases.

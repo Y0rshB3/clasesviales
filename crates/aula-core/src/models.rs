@@ -689,6 +689,8 @@ pub struct HomeSummary {
     pub resource_count: i32,
     pub missing_resource_count: i32,
     pub online_resource_count: i32,
+    /// Guías de estudio con secciones guardadas (por ejemplo, el manual de conducción).
+    pub guide_count: i32,
     pub next_class: Option<ClassSummary>,
     pub recent_classes: Vec<ClassSummary>,
     pub recent_sessions: Vec<SessionSummary>,
@@ -750,6 +752,8 @@ pub struct Settings {
     pub browser_enabled: bool,
     /// Tamaño de la letra de las páginas web (1.0 = normal; de 0.75 a 2.5).
     pub browser_zoom: f64,
+    /// El profesor quitó de Inicio la lista «Para empezar».
+    pub first_steps_hidden: bool,
 }
 
 /// Límites del tamaño de la letra de las páginas web.
@@ -791,6 +795,7 @@ impl Default for Settings {
             whats_new: String::new(),
             browser_enabled: true,
             browser_zoom: BROWSER_ZOOM_DEFAULT,
+            first_steps_hidden: false,
         }
     }
 }

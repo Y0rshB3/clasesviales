@@ -16,7 +16,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ sources: LegalSource[]; initialQuery?: string }>()
+const props = defineProps<{ sources: LegalSource[]; initialQuery?: string; initialOrigin?: 'web' | 'pdf' | 'paste' }>()
 const emit = defineEmits<{ close: []; saved: [sourceId: string] }>()
 const ui = useUi()
 
@@ -27,7 +27,7 @@ interface Row extends ArticleDraft {
   editing: boolean
 }
 
-const origin = ref<Origin>('web')
+const origin = ref<Origin>(props.initialOrigin ?? 'web')
 const query = ref(props.initialQuery ?? '')
 const url = ref('')
 const pasted = ref('')
@@ -274,7 +274,10 @@ const depth = (r: ArticleDraft) => (mode.value === 'sections' && r.number ? Math
       </div>
 
       <div v-else-if="origin === 'pdf'" class="col" style="margin-top: 14px">
-        <p>Elija el PDF oficial de la norma (por ejemplo, el que descargó de la página del gobierno). No necesita Internet.</p>
+        <p>
+          Elija el PDF oficial: la norma o el <strong>manual de conducción</strong> que descargó de la página del gobierno (ANSV o Ministerio de Transporte).
+          No necesita Internet.
+        </p>
         <p class="hint">El PDF también queda en Materiales, por si quiere proyectar sus páginas.</p>
         <div><button class="btn btn-primary btn-lg" :disabled="!!busy" data-testid="law-pick-pdf" @click="pickPdf"><FileText :size="20" /> Elegir el PDF</button></div>
       </div>

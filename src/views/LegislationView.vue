@@ -41,7 +41,9 @@ onMounted(async () => {
   // Desde el asistente: «Buscar y guardar artículos» abre «Traer artículos» con lo que escribió.
   const q = route.query.traer
   if (typeof q === 'string' && q) {
-    importQuery.value = q === '1' ? '' : q
+    // «manual»: desde «Para empezar», directo a elegir el PDF del manual.
+    importOrigin.value = q === 'manual' ? 'pdf' : 'web'
+    importQuery.value = q === '1' || q === 'manual' ? '' : q
     importing.value = true
   }
 })
@@ -298,6 +300,7 @@ async function removeInfraction(i: Infraction) {
 // ---------- Traer artículos ----------
 const importing = ref(false)
 const importQuery = ref('')
+const importOrigin = ref<'web' | 'pdf'>('web')
 async function afterImport(id: string) {
   search.value = ''
   sourceId.value = id
@@ -665,7 +668,14 @@ async function saveSummary() {
       </template>
     </Modal>
 
-    <ImportLawDialog v-if="importing" :sources="sources" :initial-query="importQuery" @close="importing = false" @saved="afterImport" />
+    <ImportLawDialog
+      v-if="importing"
+      :sources="sources"
+      :initial-query="importQuery"
+      :initial-origin="importOrigin"
+      @close="importing = false; importOrigin = 'web'"
+      @saved="afterImport"
+    />
 
     <Modal v-if="confirmValidate && current" title="¿Ya comparó todo con el documento oficial?" @close="confirmValidate = false">
       <p>

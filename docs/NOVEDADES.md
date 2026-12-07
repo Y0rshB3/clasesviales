@@ -23,6 +23,7 @@ Y el manual de conducción, más fácil de usar en Normativa.
 • Si vuelve a traer el mismo manual (o una edición nueva), no se duplica: se actualiza lo que cambió y se conservan sus resúmenes, favoritos y preguntas.
 • Botón «Ya revisé todo»: cuando termine de comparar con el documento oficial, lo marca todo como validado de una vez.
 • Al buscar ya no importan las tildes ni las mayúsculas: «senal» encuentra «Señal».
+• En Inicio, la lista «Para empezar»: cuatro pasos (traer el manual, crear la clase, preparar preguntas y dictarla) que se van marcando solos.
 
 ## 1.0.0
 
