@@ -1,0 +1,106 @@
+name: Publicar versión
+
+# Al fusionar en main con un número de versión nuevo (src-tauri/tauri.conf.json) se
+# compila el instalador para Windows y se publica en «Releases» con sus novedades
+# (docs/NOVEDADES.md). Las copias instaladas la encuentran con «Buscar actualizaciones».
+#
+# Lo que se configura en GitHub (Settings → Secrets and variables → Actions):
+# - Secreto TAURI_SIGNING_PRIVATE_KEY: clave privada que firma las versiones nuevas
+#   (sin ella se publica el instalador, pero las copias instaladas no se actualizan solas).
+# - Opcional: variable AULA_REPO_VERSIONES (dueño/nombre de un repositorio PÚBLICO solo
+#   para las versiones) y secreto AULA_TOKEN_VERSIONES (token con permiso de escritura
+#   en ese repositorio). Si no se indican, se publica en este mismo repositorio.
+# - Opcional: variables AULA_SUGERENCIAS_WHATSAPP y AULA_SUGERENCIAS_CORREO, a dónde
+#   envía el profesor sus sugerencias (Ayuda → Sugerencias).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar-version
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    name: Instalador para Windows y página de la versión
+    runs-on: windows-latest
+    env:
+      REPO_VERSIONES: ${{ vars.AULA_REPO_VERSIONES || github.repository }}
+      GH_TOKEN: ${{ secrets.AULA_TOKEN_VERSIONES || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ¿Hay una versión nueva para publicar?
+        id: v
+        shell: bash
+        run: |
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "owner=${REPO_VERSIONES%%/*}" >> "$GITHUB_OUTPUT"
+          echo "repo=${REPO_VERSIONES##*/}" >> "$GITHUB_OUTPUT"
+          if [ "$REPO_VERSIONES" = "${{ github.repository }}" ]; then echo "commitish=${{ github.sha }}" >> "$GITHUB_OUTPUT"; else echo "commitish=main" >> "$GITHUB_OUTPUT"; fi
+          if gh release view "v$v" --repo "$REPO_VERSIONES" > /dev/null 2>&1; then
+            echo "publicada=true" >> "$GITHUB_OUTPUT"
+            echo "La versión $v ya está publicada en $REPO_VERSIONES: no se hace nada. (Para publicar otra, cambie el número de versión.)"
+          else
+            echo "publicada=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Novedades y configuración de la versión
+        if: steps.v.outputs.publicada == 'false'
+        id: notas
+        shell: bash
+        env:
+          CLAVE: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node scripts/release-notes.mjs "${{ steps.v.outputs.version }}" > novedades.txt
+          {
+            echo "texto<<FIN_NOVEDADES"
+            cat novedades.txt
+            echo "FIN_NOVEDADES"
+          } >> "$GITHUB_OUTPUT"
+          firmado=false
+          if [ -n "$CLAVE" ]; then firmado=true; fi
+          echo "firmado=$firmado" >> "$GITHUB_OUTPUT"
+          node scripts/release-config.mjs "$REPO_VERSIONES" "$firmado" > src-tauri/tauri.release.conf.json
+          cat src-tauri/tauri.release.conf.json
+          if [ "$firmado" = false ]; then
+            echo "::warning::Falta el secreto TAURI_SIGNING_PRIVATE_KEY: se publica el instalador, pero las copias instaladas no podrán actualizarse solas a esta versión."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.publicada == 'false'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.v.outputs.publicada == 'false'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.v.outputs.publicada == 'false'
+      - run: npm ci
+        if: steps.v.outputs.publicada == 'false'
+
+      - name: Compilar y publicar
+        if: steps.v.outputs.publicada == 'false'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ env.GH_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_SUGERENCIAS_CORREO: ${{ vars.AULA_SUGERENCIAS_CORREO }}
+          VITE_SUGERENCIAS_WHATSAPP: ${{ vars.AULA_SUGERENCIAS_WHATSAPP }}
+        with:
+          owner: ${{ steps.v.outputs.owner }}
+          repo: ${{ steps.v.outputs.repo }}
+          commitish: ${{ steps.v.outputs.commitish }}
+          tagName: v__VERSION__
+          releaseName: Aula Digital __VERSION__
+          releaseBody: ${{ steps.notas.outputs.texto }}
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: ${{ steps.notas.outputs.firmado == 'true' }}
+          args: --config src-tauri/tauri.release.conf.json

@@ -407,6 +407,34 @@ impl ValidationStatus {
     }
 }
 
+/// Qué tipo de fuente es: una norma (ley, decreto, resolución) o una guía de estudio
+/// (por ejemplo, el «Manual de referencia para la conducción de vehículos»), que enseña
+/// pero no reemplaza la norma.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SourceKind {
+    #[default]
+    Law,
+    Guide,
+}
+
+impl SourceKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SourceKind::Law => "law",
+            SourceKind::Guide => "guide",
+        }
+    }
+    pub fn parse(s: &str) -> SourceKind {
+        if s == "guide" {
+            SourceKind::Guide
+        } else {
+            SourceKind::Law
+        }
+    }
+}
+
 /// Estado del resumen de un artículo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -451,6 +479,9 @@ pub struct LegalSource {
     pub validation_status: ValidationStatus,
     pub article_count: i32,
     pub infraction_count: i32,
+    pub kind: SourceKind,
+    /// El PDF de la fuente en Materiales (para «Ver en el PDF»), si sigue ahí.
+    pub resource_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -473,6 +504,23 @@ pub struct LegalArticle {
     /// Cómo se actualizó, una nota por línea («Artículo modificado por el artículo 15 de la Ley … de 2016»).
     pub modifications: String,
     pub favorite: bool,
+    pub source_kind: SourceKind,
+    /// Página del PDF de la fuente donde empieza.
+    pub page: Option<i32>,
+    /// El PDF de la fuente en Materiales, si sigue ahí.
+    pub pdf_id: Option<String>,
+}
+
+impl LegalArticle {
+    /// «Artículo 12», «Sección 1.2.1», «Capítulo 3» o nada (término del glosario).
+    pub fn label(&self) -> String {
+        match (self.source_kind, self.number.is_empty()) {
+            (_, true) => String::new(),
+            (SourceKind::Law, false) => format!("Artículo {}", self.number),
+            (SourceKind::Guide, false) if !self.number.contains('.') => format!("Capítulo {}", self.number),
+            (SourceKind::Guide, false) => format!("Sección {}", self.number),
+        }
+    }
 }
 
 /// Una infracción de tránsito con su multa (por ejemplo, «C11»).
@@ -620,6 +668,11 @@ pub struct Settings {
     pub gemini_key_set: bool,
     /// El profesor aceptó el aviso de privacidad de la IA en línea.
     pub remote_ai_consent: bool,
+    /// Buscar versiones nuevas al abrir la aplicación (si hay Internet).
+    pub check_updates: bool,
+    /// Versión que se acaba de instalar y sus novedades (se muestran una vez).
+    pub whats_new_version: String,
+    pub whats_new: String,
 }
 
 impl Default for Settings {
@@ -642,6 +695,9 @@ impl Default for Settings {
             gemini_model: String::new(),
             gemini_key_set: false,
             remote_ai_consent: false,
+            check_updates: true,
+            whats_new_version: String::new(),
+            whats_new: String::new(),
         }
     }
 }

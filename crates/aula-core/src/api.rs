@@ -511,6 +511,17 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             }
             ok(crate::lawtext::split_articles(&x.text))
         }
+        "legal.parseSections" => {
+            #[derive(Deserialize)]
+            struct A {
+                text: String,
+            }
+            let x: A = args(a)?;
+            if x.text.len() > 30 * 1024 * 1024 {
+                return Err(AppError::user("El texto es demasiado largo."));
+            }
+            ok(crate::guidetext::split_sections(&x.text))
+        }
         "legal.fetchUrl" => {
             #[derive(Deserialize)]
             struct A {
@@ -673,6 +684,41 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
 
         // ---------- Ajustes ----------
         "settings.get" => ok(core.settings()?),
+        "suggestions.list" => ok(crate::repo::suggestions::list(&core.db())?),
+        "suggestions.create" => {
+            #[derive(Deserialize)]
+            struct A {
+                kind: crate::repo::suggestions::SuggestionKind,
+                text: String,
+            }
+            let x: A = args(a)?;
+            let version = core.updater().current_version();
+            ok(crate::repo::suggestions::create(&core.db(), x.kind, &x.text, &version)?)
+        }
+        "suggestions.markSent" => {
+            #[derive(Deserialize)]
+            struct A {
+                ids: Vec<String>,
+            }
+            let x: A = args(a)?;
+            ok(crate::repo::suggestions::mark_sent(&core.db(), &x.ids)?)
+        }
+        "suggestions.delete" => {
+            #[derive(Deserialize)]
+            struct A {
+                id: String,
+            }
+            let x: A = args(a)?;
+            crate::repo::suggestions::delete(&core.db(), &x.id)?;
+            ok(())
+        }
+        "update.version" => ok(crate::update::version(core)),
+        "update.check" => ok(crate::update::check(core).await?),
+        "update.install" => {
+            crate::update::install(core).await?;
+            ok(())
+        }
+        "update.progress" => ok(core.update_progress()),
         "settings.update" => {
             #[derive(Deserialize)]
             struct A {

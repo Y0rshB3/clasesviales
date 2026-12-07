@@ -141,8 +141,8 @@ const articleSize = computed(() => {
     <article v-else-if="stage.type === 'article'" class="article">
       <p class="article-source">{{ stage.sourceName }}</p>
       <h1 class="article-title">
-        <span v-if="stage.number">Artículo {{ stage.number }}</span>
-        <span v-if="stage.number && stage.title"> · </span>{{ stage.title }}
+        <span v-if="stage.label">{{ stage.label }}</span>
+        <span v-if="stage.label && stage.title"> · </span>{{ stage.title }}
       </h1>
       <template v-if="stage.summary">
         <p class="article-summary-label">En palabras simples</p>

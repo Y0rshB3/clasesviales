@@ -80,6 +80,9 @@ pub struct Inner {
     pub converters: Mutex<Option<Arc<Vec<Box<dyn crate::convert::Converter>>>>>,
     /// Últimas pantallas conocidas (con sus apodos), para avisar a la interfaz cuando cambian.
     monitors: Mutex<Vec<MonitorInfo>>,
+    /// Versiones nuevas de la aplicación (lo pone el anfitrión).
+    updater: Mutex<Arc<dyn crate::update::AppUpdater>>,
+    update_progress: Mutex<Option<crate::update::UpdateProgress>>,
 }
 
 #[derive(Clone)]
@@ -135,7 +138,34 @@ impl Core {
             ai_jobs: Mutex::new(HashMap::new()),
             converters: Mutex::new(None),
             monitors: Mutex::new(vec![]),
+            updater: Mutex::new(Arc::new(crate::update::NoUpdater)),
+            update_progress: Mutex::new(None),
         })))
+    }
+
+    pub fn set_updater(&self, updater: Arc<dyn crate::update::AppUpdater>) {
+        *lock(&self.updater) = updater;
+    }
+
+    pub fn updater(&self) -> Arc<dyn crate::update::AppUpdater> {
+        lock(&self.updater).clone()
+    }
+
+    pub fn update_progress(&self) -> Option<crate::update::UpdateProgress> {
+        lock(&self.update_progress).clone()
+    }
+
+    pub fn set_update_progress(&self, p: Option<crate::update::UpdateProgress>) {
+        *lock(&self.update_progress) = p;
+    }
+
+    /// Hay una clase (o un ensayo) en curso.
+    pub fn classroom_active(&self) -> bool {
+        lock(&self.classroom).session.is_some()
+    }
+
+    pub fn update_settings(&self, patch: &serde_json::Value) -> AppResult<Settings> {
+        repo::misc::update_settings(&self.db(), patch)
     }
 
     /// Convertidores disponibles. `refresh` vuelve a buscarlos (p. ej. tras instalar LibreOffice).

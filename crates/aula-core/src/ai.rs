@@ -14,7 +14,7 @@ use ts_rs::TS;
 
 use crate::core::Core;
 use crate::error::{AppError, AppResult};
-use crate::models::{LegalArticle, Settings};
+use crate::models::{LegalArticle, Settings, SourceKind};
 
 pub const GEMINI_SECRET: &str = "gemini_api_key";
 const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
@@ -365,14 +365,21 @@ fn articles_context(articles: &[LegalArticle]) -> String {
         return "No se entregan artículos de referencia: no cites ningún artículo ni ley (sourceReferences vacío).".into();
     }
     let mut out = String::from("Artículos de referencia (usa SOLO estos y cita su id exacto en sourceReferences):\n");
+    // Una sección de una guía puede ser larga: con pocos artículos se envía más texto de cada uno.
+    let per_article = (9000 / articles.len()).max(3000);
     for a in articles {
+        let label = match a.source_kind {
+            SourceKind::Law if !a.number.is_empty() => format!("Art. {}", a.number),
+            _ => a.label(),
+        };
+        let kind = if a.source_kind == SourceKind::Guide { " (guía de estudio, no es la ley)" } else { "" };
         out.push_str(&format!(
-            "- id: {} | {} {} | {}\n  Texto: {}\n",
+            "- id: {} | {}{kind} {} | {}\n  Texto: {}\n",
             a.id,
             a.source_name,
-            if a.number.is_empty() { String::new() } else { format!("Art. {}", a.number) },
+            label,
             a.title,
-            a.text.chars().take(3000).collect::<String>()
+            a.text.chars().take(per_article).collect::<String>()
         ));
     }
     out

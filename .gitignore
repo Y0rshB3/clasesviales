@@ -7,3 +7,4 @@ test-results/
 playwright-report/
 src-tauri/gen/
 *.log
+src-tauri/tauri.release.conf.json

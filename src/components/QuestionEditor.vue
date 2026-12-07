@@ -7,6 +7,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { questionKinds, questionStatuses } from '@/texts/es'
 import Modal from './Modal.vue'
+import { articleLabel } from '@shared/lawFormat'
 
 const props = defineProps<{ question?: Question | null }>()
 const emit = defineEmits<{ close: []; saved: [q: Question] }>()
@@ -140,7 +141,7 @@ async function save() {
           :aria-pressed="articleIds.includes(a.id)"
           @click="articleIds = articleIds.includes(a.id) ? articleIds.filter((x) => x !== a.id) : [...articleIds, a.id]"
         >
-          {{ a.number ? `Art. ${a.number}` : a.title }} · {{ a.sourceName }}
+          {{ articleLabel(a, true) || a.title }} · {{ a.sourceName }}
         </button>
       </div>
       <p v-else class="hint">Aún no hay artículos. Puede cargarlos en «Normativa».</p>

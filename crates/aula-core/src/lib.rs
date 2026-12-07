@@ -12,6 +12,8 @@ pub mod core;
 pub mod db;
 pub mod demo;
 pub mod error;
+pub mod guidetext;
+pub mod update;
 pub mod lawtext;
 pub mod library;
 pub mod live;

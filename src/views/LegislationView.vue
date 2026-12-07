@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUp, BookText, ChevronsUpDown, Download, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
+import { ArrowUp, BookOpen, BookText, ChevronsUpDown, Download, FileText, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
 import type { ArticleInput, Infraction, InfractionInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
-import { lawParts } from '@shared/lawFormat'
+import { articleLabel, articleName, lawParts } from '@shared/lawFormat'
 import ArticleBody from '@shared/components/ArticleBody.vue'
+import AudienceStage from '@shared/components/AudienceStage.vue'
+import { pageCount } from '@shared/pdf'
 import { finePesos, fineUnits, formatPesos, parseAmount } from '@/lib/fines'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
@@ -18,7 +20,7 @@ const sourceId = ref<string | null>(null)
 const articles = ref<LegalArticle[]>([])
 const search = ref('')
 const sourceForm = ref<(SourceInput & { id: string | null }) | null>(null)
-const articleForm = ref<(ArticleInput & { id: string | null }) | null>(null)
+const articleForm = ref<(ArticleInput & { id: string | null; kind: LegalArticle['sourceKind'] }) | null>(null)
 
 async function loadSources() {
   sources.value = (await ui.attempt(() => api.legal.sources())) ?? []
@@ -51,6 +53,24 @@ watch(search, () => {
 })
 
 const current = computed(() => sources.value.find((s) => s.id === sourceId.value) ?? null)
+/** La fuente elegida es una guía de estudio (manual): se habla de «secciones». */
+const isGuide = computed(() => !search.value && current.value?.kind === 'guide')
+const countLabel = (s: LegalSource) =>
+  s.kind === 'guide' ? `${s.articleCount} ${s.articleCount === 1 ? 'sección' : 'secciones'}` : `${s.articleCount} artículo${s.articleCount === 1 ? '' : 's'}`
+/** Sangría de una sección según su nivel (1.2.1 más adentro que 1.2). */
+const depth = (a: LegalArticle) => (a.sourceKind === 'guide' && a.number ? Math.min(3, a.number.split('.').length - 1) : 0)
+
+// ---------- Ver la página del PDF ----------
+const pdfView = ref<{ resourceId: string; page: number; count: number; title: string } | null>(null)
+async function openPdf(a: LegalArticle) {
+  if (!a.pdfId) return
+  pdfView.value = { resourceId: a.pdfId, page: a.page ?? 1, count: 0, title: [articleName(a), a.sourceName].join(' · ') }
+  const n = await ui.attempt(() => pageCount(a.pdfId!))
+  if (n && pdfView.value) pdfView.value.count = n
+}
+const pdfStage = computed(() =>
+  pdfView.value ? { revision: 1, stage: { type: 'pdf' as const, resourceId: pdfView.value.resourceId, page: pdfView.value.page } } : null,
+)
 
 function newSource() {
   sourceForm.value = { id: null, name: '', issuer: '', url: '', consultedAt: new Date().toISOString().slice(0, 10), notes: '', validationStatus: 'pending' }
@@ -80,7 +100,7 @@ async function removeSource(s: LegalSource) {
 
 function newArticle() {
   if (!sourceId.value) return
-  articleForm.value = { id: null, sourceId: sourceId.value, number: '', title: '', text: '', category: '', modifications: '', validationStatus: 'pending' }
+  articleForm.value = { id: null, sourceId: sourceId.value, number: '', title: '', text: '', category: '', modifications: '', validationStatus: 'pending', kind: current.value?.kind ?? 'law' }
 }
 function editArticle(a: LegalArticle) {
   articleForm.value = {
@@ -92,12 +112,13 @@ function editArticle(a: LegalArticle) {
     category: a.category,
     modifications: a.modifications,
     validationStatus: a.validationStatus,
+    kind: a.sourceKind,
   }
 }
 async function saveArticle() {
   const f = articleForm.value
   if (!f) return
-  const { id, ...input } = f
+  const { id, kind: _kind, ...input } = f
   if (await ui.attempt(() => (id ? api.legal.updateArticle(id, input) : api.legal.createArticle(input)))) {
     articleForm.value = null
     await loadSources()
@@ -107,7 +128,7 @@ async function saveArticle() {
 async function removeArticle(a: LegalArticle) {
   if ((await ui.attempt(() => api.legal.removeArticle(a.id))) === undefined) return
   await loadArticles()
-  ui.toast('Artículo enviado a la papelera.', 'info', { label: 'Deshacer', run: async () => { await api.trash.restore('legal_articles', a.id); await loadArticles() } })
+  ui.toast(a.sourceKind === 'guide' ? 'Sección enviada a la papelera.' : 'Artículo enviado a la papelera.', 'info', { label: 'Deshacer', run: async () => { await api.trash.restore('legal_articles', a.id); await loadArticles() } })
 }
 
 const badge = (v: ValidationStatus) => (v === 'validated' ? 'badge-ok' : 'badge-warn')
@@ -297,6 +318,8 @@ async function saveSummary() {
         Aula Digital no trae legislación incluida. Con <strong>«Traer artículos»</strong> la busca en Internet, la toma de la página o del PDF oficial (o del
         texto que pegue) y usted elige qué artículos e infracciones guardar. Use el texto <strong>vigente</strong>: así se ve cómo se actualizó cada
         artículo («modificado por…»). Todo queda como <strong>«Pendiente de validación»</strong> hasta que lo compare con el texto oficial.
+        También puede traer una <strong>guía de estudio</strong> en PDF, como el manual oficial de conducción del Ministerio de Transporte y la ANSV: se
+        separa por las secciones de su índice.
       </span>
     </div>
 
@@ -311,12 +334,13 @@ async function saveSummary() {
           :style="s.id === sourceId && !search ? 'background: var(--blue-50)' : ''"
           @click="search = ''; sourceId = s.id"
         >
-          <Scale :size="18" />
+          <BookOpen v-if="s.kind === 'guide'" :size="18" />
+          <Scale v-else :size="18" />
           <span class="spacer">
             <strong>{{ s.name }}</strong><br />
             <span class="subtle"
-              >{{ s.articleCount }} artículo{{ s.articleCount === 1 ? '' : 's'
-              }}<template v-if="s.infractionCount"> · {{ s.infractionCount }} infracci{{ s.infractionCount === 1 ? 'ón' : 'ones' }}</template></span
+              >{{ countLabel(s) }}<template v-if="s.kind === 'guide'"> · guía de estudio</template
+              ><template v-if="s.infractionCount"> · {{ s.infractionCount }} infracci{{ s.infractionCount === 1 ? 'ón' : 'ones' }}</template></span
             >
           </span>
           <span class="badge" :class="badge(s.validationStatus)">{{ s.validationStatus === 'validated' ? '✓' : '!' }}</span>
@@ -334,15 +358,21 @@ async function saveSummary() {
               </p>
               <a v-if="current.url" :href="current.url" class="small" target="_blank" rel="noreferrer">{{ current.url }}</a>
             </div>
+            <span v-if="current.kind === 'guide'" class="badge badge-blue" data-testid="source-guide"><BookOpen :size="14" /> Guía de estudio</span>
             <span class="badge" :class="badge(current.validationStatus)">{{ validationStatuses[current.validationStatus] }}</span>
             <button class="btn btn-sm" @click="editSource(current)"><Pencil :size="16" /> Editar</button>
             <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar fuente" @click="removeSource(current)"><Trash2 :size="16" /></button>
-            <button class="btn btn-primary" data-testid="new-article" @click="newArticle"><Plus :size="18" /> Artículo</button>
+            <button class="btn btn-primary" data-testid="new-article" @click="newArticle"><Plus :size="18" /> {{ current.kind === 'guide' ? 'Sección' : 'Artículo' }}</button>
           </div>
+          <p v-if="current.kind === 'guide'" class="small subtle" style="margin: 8px 0 0" data-testid="source-guide-note">
+            Material oficial para aprender y sacar preguntas. No reemplaza la norma: para lo que dice la ley y las multas, use la norma vigente.
+          </p>
         </div>
         <div class="row law-tabs">
           <div class="chips" role="tablist">
-            <button class="chip" role="tab" :aria-pressed="tab === 'articles'" data-testid="tab-articles" @click="tab = 'articles'">Artículos ({{ articles.length }})</button>
+            <button class="chip" role="tab" :aria-pressed="tab === 'articles'" data-testid="tab-articles" @click="tab = 'articles'">
+              {{ isGuide ? 'Secciones' : 'Artículos' }} ({{ articles.length }})
+            </button>
             <button class="chip" role="tab" :aria-pressed="tab === 'infractions'" data-testid="tab-infractions" @click="tab = 'infractions'">
               Infracciones ({{ infractions.length }})
             </button>
@@ -357,9 +387,9 @@ async function saveSummary() {
         <template v-if="tab === 'articles'">
           <section v-for="(g, gi) in groups" :key="gi" class="col" style="gap: 12px">
             <h3 v-if="g.category" class="law-group" data-testid="law-group">{{ g.category }}</h3>
-            <article v-for="a in g.items" :key="a.id" class="card law-card" data-testid="article-card">
+            <article v-for="a in g.items" :key="a.id" class="card law-card" :style="{ marginLeft: `${depth(a) * 20}px` }" data-testid="article-card">
               <div class="row law-card-head">
-                <span class="law-chip">{{ a.number ? `Artículo ${a.number}` : 'Artículo' }}</span>
+                <span v-if="articleLabel(a) || a.sourceKind !== 'guide'" class="law-chip">{{ articleLabel(a) || 'Artículo' }}</span>
                 <span v-if="search" class="badge">{{ a.sourceName }}</span>
                 <span class="spacer" />
                 <button
@@ -371,6 +401,9 @@ async function saveSummary() {
                   @click="toggleFavorite('article', a)"
                 >
                   <Heart :size="22" :fill="a.favorite ? 'currentColor' : 'none'" />
+                </button>
+                <button v-if="a.pdfId && a.page" class="btn btn-sm" data-testid="article-pdf" @click="openPdf(a)">
+                  <FileText :size="16" /> Ver en el PDF · pág. {{ a.page }}
                 </button>
                 <button class="btn btn-sm" data-testid="article-summary" @click="openSummary(a)">
                   <MessageSquareText :size="16" /> {{ a.summary ? 'Resumen' : 'Resumir' }}
@@ -394,7 +427,9 @@ async function saveSummary() {
               </div>
             </article>
           </section>
-          <p v-if="current && !articles.length" class="card empty">{{ favorites ? 'No hay artículos favoritos todavía. Toque el ♥ de un artículo.' : 'Esta fuente aún no tiene artículos.' }}</p>
+          <p v-if="current && !articles.length" class="card empty">
+            {{ favorites ? 'No hay favoritos todavía. Toque el ♥ de un artículo o sección.' : isGuide ? 'Esta guía aún no tiene secciones.' : 'Esta fuente aún no tiene artículos.' }}
+          </p>
         </template>
 
         <!-- Infracciones -->
@@ -487,9 +522,17 @@ async function saveSummary() {
       </template>
     </Modal>
 
-    <Modal v-if="articleForm" :title="articleForm.id ? 'Editar artículo' : 'Nuevo artículo'" wide @close="articleForm = null">
+    <Modal
+      v-if="articleForm"
+      :title="articleForm.kind === 'guide' ? (articleForm.id ? 'Editar sección' : 'Nueva sección') : articleForm.id ? 'Editar artículo' : 'Nuevo artículo'"
+      wide
+      @close="articleForm = null"
+    >
       <div class="grid" style="grid-template-columns: 140px 1fr">
-        <label class="field"><span>Número</span><input v-model="articleForm.number" class="input" placeholder="Ej.: 55" data-testid="article-number" /></label>
+        <label class="field">
+          <span>Número</span>
+          <input v-model="articleForm.number" class="input" :placeholder="articleForm.kind === 'guide' ? 'Ej.: 2.1.3' : 'Ej.: 55'" data-testid="article-number" />
+        </label>
         <label class="field"><span>Título</span><input v-model="articleForm.title" class="input" data-testid="article-title" /></label>
       </div>
       <label class="field">
@@ -552,7 +595,18 @@ async function saveSummary() {
 
     <ImportLawDialog v-if="importing" :sources="sources" :initial-query="importQuery" @close="importing = false" @saved="afterImport" />
 
-    <Modal v-if="summaryFor" :title="`Resumen · ${summaryFor.number ? `Artículo ${summaryFor.number}` : summaryFor.title}`" wide @close="closeSummary">
+    <Modal v-if="pdfView" :title="pdfView.title" wide @close="pdfView = null">
+      <div style="aspect-ratio: 16/9; border-radius: 10px; overflow: hidden" data-testid="article-pdf-view">
+        <AudienceStage v-if="pdfStage" :view="pdfStage" />
+      </div>
+      <div class="row">
+        <button class="btn" :disabled="pdfView.page <= 1" @click="pdfView.page--">Anterior</button>
+        <span class="spacer" style="text-align: center" data-testid="article-pdf-page">Página {{ pdfView.page }}<template v-if="pdfView.count"> de {{ pdfView.count }}</template></span>
+        <button class="btn" :disabled="!!pdfView.count && pdfView.page >= pdfView.count" @click="pdfView.page++">Siguiente</button>
+      </div>
+    </Modal>
+
+    <Modal v-if="summaryFor" :title="`Resumen · ${articleLabel(summaryFor) || summaryFor.title}`" wide @close="closeSummary">
       <p class="subtle">{{ summaryFor.sourceName }}</p>
       <div class="field">
         <span>Texto oficial</span>

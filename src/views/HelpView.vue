@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { GraduationCap } from 'lucide-vue-next'
+import UpdateCard from '@/components/UpdateCard.vue'
+import SuggestionsCard from '@/components/SuggestionsCard.vue'
 import { useDemo } from '@/composables/useDemo'
 import { useUi } from '@/stores/ui'
 
@@ -126,6 +128,8 @@ const guides = [
 ]
 
 const list = computed(() => (props.topic ? guides.filter((g) => g.id === props.topic) : guides))
+/** «Ayuda → Sugerencias» muestra solo el buzón de sugerencias. */
+const onlySuggestions = computed(() => props.topic === 'sugerencias')
 </script>
 
 <template>
@@ -137,7 +141,10 @@ const list = computed(() => (props.topic ? guides.filter((g) => g.id === props.t
     </div>
     <div class="chips">
       <RouterLink v-for="g in guides" :key="g.id" :to="`/ayuda/${g.id}`" class="chip" style="display: inline-flex; align-items: center; text-decoration: none" :aria-pressed="topic === g.id">{{ g.title }}</RouterLink>
+      <RouterLink to="/ayuda/sugerencias" class="chip" style="display: inline-flex; align-items: center; text-decoration: none" :aria-pressed="onlySuggestions">Sugerencias</RouterLink>
     </div>
+    <SuggestionsCard v-if="onlySuggestions" />
+    <UpdateCard v-if="!topic" />
     <section v-if="!topic" class="card row" style="align-items: center" data-testid="help-demo">
       <GraduationCap :size="32" color="var(--blue)" style="flex: 0 0 auto" />
       <div class="spacer col" style="gap: 2px">
@@ -150,13 +157,14 @@ const list = computed(() => (props.topic ? guides.filter((g) => g.id === props.t
       <button v-if="!ui.demoActive" class="btn btn-primary" :disabled="demo.busy.value" @click="demo.start()">Ver la demostración</button>
       <button v-else class="btn" @click="ui.demoDialog = 'stop'">Salir de la demostración</button>
     </section>
+    <SuggestionsCard v-if="!topic" />
     <section v-for="g in list" :key="g.id" class="card col">
       <h2>{{ g.title }}</h2>
       <ol style="line-height: 1.8; margin: 0; padding-left: 22px">
         <li v-for="(s, i) in g.steps" :key="i">{{ s }}</li>
       </ol>
     </section>
-    <section class="card col">
+    <section v-if="!onlySuggestions" class="card col">
       <h2>Atajos de teclado en clase</h2>
       <table class="table">
         <tbody>

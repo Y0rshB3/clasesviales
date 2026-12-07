@@ -2,9 +2,12 @@
 // «Traer artículos»: desde la página o el PDF oficial, o pegando el texto. La aplicación
 // los separa, el profesor elige cuáles guardar (y puede recortarlos) y quedan
 // «Pendiente de validación» hasta que los compare con el texto oficial.
+// Una guía o manual (por ejemplo, el manual oficial de conducción) se separa por las
+// secciones de su índice y queda como «guía de estudio».
 import { computed, ref } from 'vue'
-import { ClipboardPaste, FileText, Globe, Search } from 'lucide-vue-next'
-import type { ArticleDraft, InfractionDraft, LegalSource } from '@shared/types'
+import { BookOpen, ClipboardPaste, FileText, Globe, Scale, Search } from 'lucide-vue-next'
+import type { ArticleDraft, InfractionDraft, LegalSource, SourceKind } from '@shared/types'
+import { articleLabel } from '@shared/lawFormat'
 import { fineUnits } from '@/lib/fines'
 import { platform } from '@shared/platform'
 import { extractDocumentText } from '@shared/pdf'
@@ -35,6 +38,11 @@ interface InfRow extends InfractionDraft {
 }
 const infRows = ref<InfRow[]>([])
 const tab = ref<'articles' | 'infractions'>('articles')
+/** Cómo está organizado el documento: por artículos (ley) o por secciones (guía o manual). */
+const mode = ref<'articles' | 'sections'>('articles')
+const drafts = ref<{ articles: ArticleDraft[]; sections: ArticleDraft[] }>({ articles: [], sections: [] })
+const pdfId = ref<string | null>(null)
+const sourceKind = computed<SourceKind>(() => (mode.value === 'sections' ? 'guide' : 'law'))
 const filter = ref('')
 const target = ref<string>('__new')
 const newName = ref('')
@@ -58,13 +66,24 @@ async function withBusy(label: string, fn: () => Promise<void>) {
   }
 }
 
-async function showDrafts(text: string, name: string, sourceUrl = '') {
-  const drafts = await api.legal.parse(text)
-  const infs = await api.legal.parseInfractions(text)
+/** «Manual_de_referencia_conduccion» → «Manual de referencia conduccion». */
+const niceName = (name: string) => name.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim()
+
+function setMode(m: 'articles' | 'sections') {
+  mode.value = m
+  rows.value = drafts.value[m].map((d, i) => ({ ...d, key: i, selected: false, editing: false }))
+  filter.value = ''
+}
+
+async function showDrafts(text: string, name: string, sourceUrl = '', resourceId: string | null = null) {
+  const [articles, sections, infs] = await Promise.all([api.legal.parse(text), api.legal.parseSections(text), api.legal.parseInfractions(text)])
+  drafts.value = { articles, sections }
+  pdfId.value = resourceId
   infRows.value = infs.map((d, i) => ({ ...d, key: i, selected: false }))
-  rows.value = drafts.map((d, i) => ({ ...d, key: i, selected: false, editing: false }))
+  // Un manual casi no tiene «Artículo N»; una ley casi no tiene índice numerado.
+  setMode(sections.length > articles.length ? 'sections' : 'articles')
   tab.value = 'articles'
-  newName.value = name
+  newName.value = niceName(name)
   newUrl.value = sourceUrl
   // Si ya trajo artículos de esta misma dirección, se agregan a esa fuente.
   const same = sourceUrl ? props.sources.find((s) => s.url === sourceUrl) : undefined
@@ -73,7 +92,7 @@ async function showDrafts(text: string, name: string, sourceUrl = '') {
 
 async function fromPdfResource(resourceId: string, name: string, sourceUrl = '') {
   const text = await extractDocumentText(resourceId, (p, n) => (busy.value = `Leyendo el PDF… página ${p} de ${n}`))
-  await showDrafts(text, name, sourceUrl)
+  await showDrafts(text, name, sourceUrl, resourceId)
 }
 
 function fetchUrl() {
@@ -118,7 +137,12 @@ const selectedInfractions = computed(() => infRows.value.filter((r) => r.selecte
 const selectedCount = computed(() => selectedArticles.value + selectedInfractions.value)
 const saveLabel = computed(() => {
   const parts = []
-  if (selectedArticles.value) parts.push(`${selectedArticles.value} artículo${selectedArticles.value === 1 ? '' : 's'}`)
+  if (selectedArticles.value)
+    parts.push(
+      mode.value === 'sections'
+        ? `${selectedArticles.value} ${selectedArticles.value === 1 ? 'sección' : 'secciones'}`
+        : `${selectedArticles.value} artículo${selectedArticles.value === 1 ? '' : 's'}`,
+    )
   if (selectedInfractions.value) parts.push(`${selectedInfractions.value} infracci${selectedInfractions.value === 1 ? 'ón' : 'ones'}`)
   return parts.length ? `Guardar ${parts.join(' y ')}` : 'Guardar'
 })
@@ -132,13 +156,23 @@ function save() {
   const chosen = (rows.value ?? []).filter((r) => r.selected)
   const chosenInf = infRows.value.filter((r) => r.selected)
   if (!chosen.length && !chosenInf.length) return ui.toast('Marque lo que quiere guardar.', 'error')
-  if (target.value === '__new' && !newName.value.trim()) return ui.toast('Escriba el nombre oficial de la norma.', 'error')
+  if (target.value === '__new' && !newName.value.trim())
+    return ui.toast(mode.value === 'sections' ? 'Escriba el nombre de la guía o manual.' : 'Escriba el nombre oficial de la norma.', 'error')
   withBusy('Guardando…', async () => {
     let tgt: { sourceId: string | null; newSource: import('@shared/types').SourceInput | null } =
       target.value === '__new'
         ? {
             sourceId: null,
-            newSource: { name: newName.value, issuer: '', url: newUrl.value, consultedAt: new Date().toISOString().slice(0, 10), notes: '', validationStatus: 'pending' },
+            newSource: {
+              name: newName.value,
+              issuer: '',
+              url: newUrl.value,
+              consultedAt: new Date().toISOString().slice(0, 10),
+              notes: '',
+              validationStatus: 'pending',
+              kind: sourceKind.value,
+              resourceId: pdfId.value ?? undefined,
+            },
           }
         : { sourceId: target.value, newSource: null }
     let sourceId = target.value
@@ -147,7 +181,7 @@ function save() {
     if (chosen.length) {
       const r = await api.legal.importArticles(
         tgt,
-        chosen.map(({ number, title, text, category, modifications }) => ({ number, title, text, category, modifications })),
+        chosen.map(({ number, title, text, category, modifications, page }) => ({ number, title, text, category, modifications, page })),
       )
       articles = r.count
       sourceId = r.sourceId
@@ -162,7 +196,8 @@ function save() {
       sourceId = r.sourceId
     }
     const parts = []
-    if (articles) parts.push(articles === 1 ? '1 artículo' : `${articles} artículos`)
+    const noun = mode.value === 'sections' ? ['sección', 'secciones'] : ['artículo', 'artículos']
+    if (articles) parts.push(articles === 1 ? `1 ${noun[0]}` : `${articles} ${noun[1]}`)
     if (infractions) parts.push(infractions === 1 ? '1 infracción' : `${infractions} infracciones`)
     const one = articles + infractions === 1
     ui.toast(
@@ -176,7 +211,9 @@ function save() {
   })
 }
 
-const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r.title].filter(Boolean).join(' · ')
+const heading = (r: ArticleDraft) => [articleLabel({ number: r.number, sourceKind: sourceKind.value }), r.title].filter(Boolean).join(' · ')
+/** Sangría según el nivel de la sección (1.2.1 va más adentro que 1.2). */
+const depth = (r: ArticleDraft) => (mode.value === 'sections' && r.number ? Math.min(3, r.number.split('.').length - 1) : 0)
 </script>
 
 <template>
@@ -229,17 +266,35 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
 
     <!-- Paso 2: elegir -->
     <template v-else>
+      <div v-if="drafts.articles.length && drafts.sections.length" class="chips" role="tablist" aria-label="Cómo está organizado el documento">
+        <button class="chip" :aria-pressed="mode === 'articles'" data-testid="law-mode-articles" @click="setMode('articles')">
+          <Scale :size="16" /> Por artículos (ley, decreto)
+        </button>
+        <button class="chip" :aria-pressed="mode === 'sections'" data-testid="law-mode-sections" @click="setMode('sections')">
+          <BookOpen :size="16" /> Por secciones (manual, guía)
+        </button>
+      </div>
       <p v-if="!rows.length && !infRows.length" class="notice notice-warn" data-testid="law-none">
-        No se encontraron artículos («Artículo 1.-», «Art. 2.», …). Pruebe con el PDF oficial o pegue el texto.
+        No se encontraron artículos («Artículo 1.-», «Art. 2.», …) ni secciones numeradas («1.2. …»). Pruebe con el PDF oficial o pegue el texto.
       </p>
       <template v-else>
         <div class="row">
-          <p class="spacer" data-testid="law-found">
+          <p v-if="mode === 'sections'" class="spacer" data-testid="law-found">
+            Es una <strong>guía o manual</strong>: se encontraron <strong>{{ rows.length }}</strong> secciones de su índice, en orden. Marque las que quiere
+            guardar (con «Marcar todos», el documento completo).
+          </p>
+          <p v-else class="spacer" data-testid="law-found">
             Se encontraron <strong>{{ rows.length }}</strong> artículos<template v-if="infRows.length">
               y <strong>{{ infRows.length }}</strong> infracciones</template
             >. Marque los que quiere guardar. Con «Recortar» puede quedarse solo con una parte del texto.
           </p>
         </div>
+        <p v-if="mode === 'sections'" class="notice" data-testid="law-guide-note">
+          <span>
+            Se guarda como <strong>guía de estudio</strong>: sirve para enseñar y para sacar preguntas, pero no reemplaza la norma. Para lo que dice la ley y
+            las multas, traiga también la norma vigente.<template v-if="pdfId"> Cada sección recuerda su página para verla en el PDF.</template>
+          </span>
+        </p>
         <div v-if="infRows.length" class="chips" role="tablist">
           <button class="chip" :aria-pressed="tab === 'articles'" data-testid="law-tab-articles" @click="tab = 'articles'">Artículos ({{ rows.length }})</button>
           <button class="chip" :aria-pressed="tab === 'infractions'" data-testid="law-tab-infractions" @click="tab = 'infractions'">
@@ -255,8 +310,13 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
             </select>
           </label>
           <label v-if="target === '__new'" class="field">
-            <span>Nombre oficial de la norma</span>
-            <input v-model="newName" class="input" placeholder="Ej.: Ley de Tránsito (nombre oficial)" data-testid="law-source-name" />
+            <span>{{ mode === 'sections' ? 'Nombre de la guía o manual' : 'Nombre oficial de la norma' }}</span>
+            <input
+              v-model="newName"
+              class="input"
+              :placeholder="mode === 'sections' ? 'Ej.: Manual de referencia para la conducción de vehículos' : 'Ej.: Ley de Tránsito (nombre oficial)'"
+              data-testid="law-source-name"
+            />
           </label>
         </div>
         <div class="row">
@@ -278,7 +338,7 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
           </label>
         </div>
         <div v-else class="list law-list">
-          <div v-for="r in shown" :key="r.key" class="list-item" style="align-items: flex-start" data-testid="law-row">
+          <div v-for="r in shown" :key="r.key" class="list-item" :style="{ alignItems: 'flex-start', paddingLeft: `${depth(r) * 18}px` }" data-testid="law-row">
             <input v-model="r.selected" type="checkbox" class="law-check" :aria-label="`Elegir ${heading(r)}`" />
             <div class="spacer col" style="gap: 4px; min-width: 0">
               <template v-if="!r.editing">
@@ -293,13 +353,18 @@ const heading = (r: ArticleDraft) => [r.number ? `Artículo ${r.number}` : '', r
                 </div>
                 <textarea v-model="r.text" class="textarea" rows="5" aria-label="Texto" data-testid="law-row-text" />
               </template>
-              <span v-if="r.category" class="badge badge-blue" style="justify-self: start">{{ r.category }}</span>
+              <span class="row" style="gap: 6px">
+                <span v-if="r.category" class="badge badge-blue">{{ r.category }}</span>
+                <span v-if="r.page" class="badge" data-testid="law-row-page">pág. {{ r.page }}</span>
+              </span>
             </div>
             <button class="btn btn-sm btn-ghost" data-testid="law-row-edit" @click="r.editing = !r.editing">{{ r.editing ? 'Listo' : 'Recortar' }}</button>
           </div>
         </div>
         <p v-if="filtered.length > LIMIT" class="subtle">Se muestran {{ LIMIT }} de {{ filtered.length }}. Use la búsqueda para encontrar el que necesita.</p>
-        <p class="notice">Todo lo que se trae así queda <strong>«Pendiente de validación»</strong> hasta que usted lo compare con el texto oficial vigente.</p>
+        <p class="notice">
+          <span>Todo lo que se trae así queda <strong>«Pendiente de validación»</strong> hasta que usted lo compare con el texto oficial vigente.</span>
+        </p>
       </template>
     </template>
 

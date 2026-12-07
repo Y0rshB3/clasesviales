@@ -28,6 +28,18 @@ export function lawParts(text: string): LawParts {
   return { intro, blocks }
 }
 
+/** «Artículo 12», «Sección 1.2.1», «Capítulo 3» o vacío (término del glosario de una guía). */
+export function articleLabel(a: { number: string; sourceKind?: 'law' | 'guide' }, short = false): string {
+  if (!a.number) return ''
+  if (a.sourceKind === 'guide') return a.number.includes('.') ? `Sección ${a.number}` : `Capítulo ${a.number}`
+  return short ? `Art. ${a.number}` : `Artículo ${a.number}`
+}
+
+/** Nombre corto para listas: «Art. 12 · Título», «Sección 1.2.1 · Título» o el título. */
+export function articleName(a: { number: string; title: string; sourceKind?: 'law' | 'guide' }): string {
+  return [articleLabel(a, true), a.title].filter(Boolean).join(' · ')
+}
+
 /** Notas de cómo se actualizó (una por línea). */
 export function modificationLines(text: string | string[] | null | undefined): string[] {
   const list = Array.isArray(text) ? text : (text ?? '').split(/\r?\n/)

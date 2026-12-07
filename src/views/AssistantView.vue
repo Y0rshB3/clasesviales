@@ -32,6 +32,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import { blockKinds, fileFilters } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
+import { articleLabel } from '@shared/lawFormat'
 import DurationPicker from '@/components/DurationPicker.vue'
 
 type Goal = 'full_class' | 'slides' | 'questions' | 'law' | 'improve' | 'explain' | 'ideas'
@@ -503,7 +504,7 @@ const canGenerate = computed(() => !!status.value?.available && !running.value)
               :aria-pressed="articleIds.includes(a.id)"
               @click="action === 'explain_article' ? (articleIds = [a.id]) : (articleIds = articleIds.includes(a.id) ? articleIds.filter((x) => x !== a.id) : [...articleIds, a.id])"
             >
-              {{ a.number ? `Art. ${a.number}` : a.title }} · {{ a.sourceName }}
+              {{ articleLabel(a, true) || a.title }} · {{ a.sourceName }}
             </button>
           </div>
           <p v-else class="hint">

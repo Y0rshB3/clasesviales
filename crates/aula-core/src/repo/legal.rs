@@ -13,7 +13,8 @@ pub fn list_sources(conn: &Connection) -> AppResult<Vec<LegalSource>> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.name, s.issuer, s.url, s.consulted_at, s.notes, s.validation_status,
                 (SELECT count(*) FROM legal_articles a WHERE a.source_id = s.id AND a.deleted_at IS NULL),
-                (SELECT count(*) FROM infractions i WHERE i.source_id = s.id AND i.deleted_at IS NULL)
+                (SELECT count(*) FROM infractions i WHERE i.source_id = s.id AND i.deleted_at IS NULL),
+                s.kind, (SELECT r.id FROM resources r WHERE r.id = s.resource_id AND r.deleted_at IS NULL)
          FROM legal_sources s WHERE s.deleted_at IS NULL ORDER BY s.name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -27,6 +28,8 @@ pub fn list_sources(conn: &Connection) -> AppResult<Vec<LegalSource>> {
             validation_status: ValidationStatus::parse(&r.get::<_, String>(6)?),
             article_count: r.get(7)?,
             infraction_count: r.get(8)?,
+            kind: SourceKind::parse(&r.get::<_, String>(9)?),
+            resource_id: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -46,6 +49,14 @@ pub struct SourceInput {
     #[serde(default)]
     pub notes: String,
     pub validation_status: Option<ValidationStatus>,
+    /// Norma o guía de estudio. Al editar, si no se indica, queda como estaba.
+    #[serde(default)]
+    #[ts(optional)]
+    pub kind: Option<SourceKind>,
+    /// El PDF en Materiales de donde se trajo. Al editar, si no se indica, queda como estaba.
+    #[serde(default)]
+    #[ts(optional)]
+    pub resource_id: Option<String>,
 }
 
 fn check_source(s: &SourceInput) -> AppResult<()> {
@@ -69,8 +80,8 @@ pub fn create_source(conn: &Connection, s: &SourceInput) -> AppResult<LegalSourc
     let id = new_id();
     let now = now_ms();
     conn.execute(
-        "INSERT INTO legal_sources (id, name, issuer, url, consulted_at, notes, validation_status, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        "INSERT INTO legal_sources (id, name, issuer, url, consulted_at, notes, validation_status, created_at, updated_at, kind, resource_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10)",
         params![
             id,
             clean_text(&s.name, 200),
@@ -79,7 +90,9 @@ pub fn create_source(conn: &Connection, s: &SourceInput) -> AppResult<LegalSourc
             clean_text(&s.consulted_at, 20),
             clean_text(&s.notes, 4000),
             s.validation_status.unwrap_or(ValidationStatus::Pending).as_str(),
-            now
+            now,
+            s.kind.unwrap_or_default().as_str(),
+            s.resource_id.as_deref().filter(|r| !r.is_empty())
         ],
     )?;
     get_source(conn, &id)
@@ -94,7 +107,7 @@ pub fn update_source(conn: &Connection, id: &str, s: &SourceInput) -> AppResult<
     get_source(conn, id)?;
     conn.execute(
         "UPDATE legal_sources SET name = ?2, issuer = ?3, url = ?4, consulted_at = ?5, notes = ?6,
-                validation_status = ?7, updated_at = ?8 WHERE id = ?1",
+                validation_status = ?7, updated_at = ?8, kind = COALESCE(?9, kind), resource_id = COALESCE(?10, resource_id) WHERE id = ?1",
         params![
             id,
             clean_text(&s.name, 200),
@@ -103,7 +116,9 @@ pub fn update_source(conn: &Connection, id: &str, s: &SourceInput) -> AppResult<
             clean_text(&s.consulted_at, 20),
             clean_text(&s.notes, 4000),
             s.validation_status.unwrap_or(ValidationStatus::Pending).as_str(),
-            now_ms()
+            now_ms(),
+            s.kind.map(|k| k.as_str()),
+            s.resource_id.as_deref().filter(|r| !r.is_empty())
         ],
     )?;
     get_source(conn, id)
@@ -131,7 +146,8 @@ const ARTICLE_SELECT: &str = "
            CASE WHEN a.validation_status = 'validated' AND s.validation_status = 'validated' THEN 'validated' ELSE 'pending' END,
            (SELECT count(*) FROM question_articles qa JOIN questions q ON q.id = qa.question_id
              WHERE qa.article_id = a.id AND q.deleted_at IS NULL),
-           a.summary, a.summary_status, a.modifications, a.favorite
+           a.summary, a.summary_status, a.modifications, a.favorite, s.kind, a.page,
+           (SELECT r.id FROM resources r WHERE r.id = s.resource_id AND r.deleted_at IS NULL)
     FROM legal_articles a JOIN legal_sources s ON s.id = a.source_id
     WHERE a.deleted_at IS NULL AND s.deleted_at IS NULL";
 
@@ -150,6 +166,9 @@ fn article_row(r: &rusqlite::Row) -> rusqlite::Result<LegalArticle> {
         summary_status: SummaryStatus::parse(&r.get::<_, String>(10)?),
         modifications: r.get(11)?,
         favorite: r.get::<_, i64>(12)? != 0,
+        source_kind: SourceKind::parse(&r.get::<_, String>(13)?),
+        page: r.get(14)?,
+        pdf_id: r.get(15)?,
     })
 }
 
@@ -228,7 +247,7 @@ pub fn import_articles(conn: &mut Connection, target: &ImportTarget, drafts: &[c
             modifications: d.modifications.clone(),
             validation_status: Some(ValidationStatus::Pending),
         };
-        create_article(&tx, &input).map_err(|e| match e {
+        insert_article(&tx, &input, d.page).map_err(|e| match e {
             AppError::User(m) => AppError::user(format!("Artículo {} ({}): {m}", if d.number.is_empty() { (i + 1).to_string() } else { d.number.clone() }, i + 1)),
             other => other,
         })?;
@@ -273,7 +292,8 @@ pub fn list_articles(conn: &Connection, f: &ArticleFilter) -> AppResult<Vec<Lega
     if f.favorites {
         sql.push_str(" AND a.favorite = 1");
     }
-    sql.push_str(" ORDER BY s.name COLLATE NOCASE, CAST(a.number AS INTEGER), a.number");
+    // Las guías, en el orden del documento; las normas, por número de artículo.
+    sql.push_str(" ORDER BY s.name COLLATE NOCASE, CASE WHEN s.kind = 'guide' THEN a.position END, CAST(a.number AS INTEGER), a.number");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), article_row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -309,23 +329,34 @@ fn check_article(conn: &Connection, a: &ArticleInput) -> AppResult<()> {
     Ok(())
 }
 
+/// Largo máximo del texto de un artículo o una sección (una sección de una guía
+/// puede tener varias páginas).
+const MAX_TEXT: usize = 120_000;
+
 pub fn create_article(conn: &Connection, a: &ArticleInput) -> AppResult<LegalArticle> {
+    insert_article(conn, a, None)
+}
+
+/// Guarda un artículo al final de su fuente, con la página del PDF si se conoce.
+fn insert_article(conn: &Connection, a: &ArticleInput, page: Option<u32>) -> AppResult<LegalArticle> {
     check_article(conn, a)?;
     let id = new_id();
     let now = now_ms();
     conn.execute(
-        "INSERT INTO legal_articles (id, source_id, number, title, text, category, validation_status, created_at, updated_at, modifications)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
+        "INSERT INTO legal_articles (id, source_id, number, title, text, category, validation_status, created_at, updated_at, modifications, page, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10,
+                 (SELECT COALESCE(MAX(position), 0) + 1 FROM legal_articles WHERE source_id = ?2))",
         params![
             id,
             a.source_id,
             clean_text(&a.number, 40),
             clean_text(&a.title, 300),
-            clean_text(&a.text, 20_000),
+            clean_text(&a.text, MAX_TEXT),
             clean_text(&a.category, 80),
             a.validation_status.unwrap_or(ValidationStatus::Pending).as_str(),
             now,
-            clean_notes(&a.modifications)
+            clean_notes(&a.modifications),
+            page
         ],
     )?;
     get_article(conn, &id)
@@ -342,7 +373,7 @@ pub fn update_article(conn: &Connection, id: &str, a: &ArticleInput) -> AppResul
             a.source_id,
             clean_text(&a.number, 40),
             clean_text(&a.title, 300),
-            clean_text(&a.text, 20_000),
+            clean_text(&a.text, MAX_TEXT),
             clean_text(&a.category, 80),
             a.validation_status.unwrap_or(ValidationStatus::Pending).as_str(),
             now_ms(),
@@ -594,6 +625,8 @@ mod tests {
                 consulted_at: String::new(),
                 notes: String::new(),
                 validation_status: None,
+                kind: None,
+                resource_id: None,
             },
         )
         .unwrap();
@@ -626,8 +659,69 @@ mod tests {
                 consulted_at: String::new(),
                 notes: String::new(),
                 validation_status: Some(ValidationStatus::Validated),
+                kind: None,
+                resource_id: None,
             },
         );
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn guide_sections_keep_document_order_page_and_pdf() {
+        use crate::lawtext::ArticleDraft;
+        let mut conn = crate::db::open_in_memory().unwrap();
+        let draft = |number: &str, title: &str, page: u32| ArticleDraft {
+            number: number.into(),
+            title: title.into(),
+            text: format!("Texto de {title}."),
+            category: String::new(),
+            modifications: String::new(),
+            page: Some(page),
+        };
+        let target = ImportTarget {
+            source_id: None,
+            new_source: Some(SourceInput {
+                name: "Manual de referencia".into(),
+                issuer: String::new(),
+                url: String::new(),
+                consulted_at: String::new(),
+                notes: String::new(),
+                validation_status: Some(ValidationStatus::Validated),
+                kind: Some(SourceKind::Guide),
+                resource_id: Some("pdf-que-no-existe".into()),
+            }),
+        };
+        // «1.10» va después de «1.9» y el glosario al final, como en el documento.
+        let drafts = [draft("", "Presentación", 8), draft("1.9", "Nueve", 10), draft("1.10", "Diez", 11), draft("2", "Dos", 12), draft("", "Glosario", 117)];
+        let (source_id, n) = import_articles(&mut conn, &target, &drafts).unwrap();
+        assert_eq!(n, 5);
+        let src = get_source(&conn, &source_id).unwrap();
+        assert_eq!(src.kind, SourceKind::Guide);
+        // Lo traído queda pendiente; el PDF borrado no se ofrece.
+        assert_eq!(src.validation_status, ValidationStatus::Pending);
+        assert_eq!(src.resource_id, None);
+        let list = list_articles(&conn, &ArticleFilter { source_id: Some(source_id.clone()), ..Default::default() }).unwrap();
+        let rows: Vec<(String, String, Option<i32>)> = list.iter().map(|a| (a.label(), a.title.clone(), a.page)).collect();
+        assert_eq!(
+            rows,
+            [
+                ("".to_string(), "Presentación".to_string(), Some(8)),
+                ("Sección 1.9".into(), "Nueve".into(), Some(10)),
+                ("Sección 1.10".into(), "Diez".into(), Some(11)),
+                ("Capítulo 2".into(), "Dos".into(), Some(12)),
+                ("".into(), "Glosario".into(), Some(117)),
+            ]
+        );
+        // Una sección agregada a mano va al final; editar la fuente no cambia su tipo.
+        let extra = create_article(&conn, &ArticleInput { source_id: source_id.clone(), number: "5".into(), title: "Nota del profesor".into(), text: "Algo más.".into(), category: String::new(), modifications: String::new(), validation_status: None }).unwrap();
+        assert_eq!(extra.page, None);
+        let s = update_source(&conn, &source_id, &SourceInput { name: "Manual".into(), issuer: String::new(), url: String::new(), consulted_at: String::new(), notes: String::new(), validation_status: None, kind: None, resource_id: None }).unwrap();
+        assert_eq!(s.kind, SourceKind::Guide);
+        let last = list_articles(&conn, &ArticleFilter { source_id: Some(source_id), ..Default::default() }).unwrap().pop().unwrap();
+        assert_eq!(last.title, "Nota del profesor");
+        // Una sección larga (varias páginas) no se corta.
+        let long = "Texto largo. ".repeat(4000);
+        let a = create_article(&conn, &ArticleInput { source_id: s.id, number: "6".into(), title: "Larga".into(), text: long.clone(), category: String::new(), modifications: String::new(), validation_status: None }).unwrap();
+        assert_eq!(a.text, long.trim());
     }
 }

@@ -100,6 +100,7 @@ export const api = {
     removeArticle: (id: string) => call<null>('legal.deleteArticle', { id }),
     /** Separa el texto de una norma en artículos (no guarda nada). */
     parse: (text: string) => call<T.ArticleDraft[]>('legal.parse', { text }),
+    parseSections: (text: string) => call<T.ArticleDraft[]>('legal.parseSections', { text }),
     /** Trae la página o el PDF oficial que indicó el profesor. */
     fetchUrl: (url: string) => call<T.FetchedLaw>('legal.fetchUrl', { url }),
     importArticles: (target: T.ImportTarget, articles: T.ArticleDraft[]) =>
@@ -182,6 +183,22 @@ export const api = {
     phase: (phase: T.AudiencePhase) => call<null>('live.phase', { phase }),
     setIp: (ip: string) => call<null>('live.setIp', { ip }),
     remove: (participantId: string) => call<null>('live.remove', { participantId }),
+  },
+
+  /** Sugerencias del profesor (se guardan aquí; él decide cuándo enviarlas). */
+  suggestions: {
+    list: () => call<T.Suggestion[]>('suggestions.list'),
+    create: (kind: T.SuggestionKind, text: string) => call<T.Suggestion>('suggestions.create', { kind, text }),
+    markSent: (ids: string[]) => call<number>('suggestions.markSent', { ids }),
+    remove: (id: string) => call<null>('suggestions.delete', { id }),
+  },
+
+  /** Versiones nuevas de Aula Digital. */
+  update: {
+    version: () => call<T.UpdateStatus>('update.version'),
+    check: () => call<T.UpdateStatus>('update.check'),
+    install: () => call<null>('update.install'),
+    progress: () => call<T.UpdateProgress | null>('update.progress'),
   },
 
   ai: {

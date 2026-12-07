@@ -45,6 +45,35 @@ const PDF_HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><st
 <p>Art. 11.- Casco de prueba.- Quien va en moto de ejemplo usa casco.</p>
 </body></html>`
 
+// Una guía de estudio inventada, con la forma del manual oficial de conducción: portada,
+// índice (títulos y páginas), número de página arriba, título con el número después,
+// listas y glosario. (El manual real no se incluye en el repositorio.)
+const page = (n: number, body: string) => `<section class="page"><p class="num">${n}</p>${body}</section>`
+const GUIDE_HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+body{font-family:Arial,sans-serif;font-size:14px;margin:0}
+.page{break-after:page;padding:40px}
+.toc div{display:flex;justify-content:space-between;width:480px}
+h1{color:#c2410c}
+</style></head><body>
+<section class="page"><h1>Manual de prueba para conducir</h1><p>Conceptos de ejemplo para la prueba</p></section>
+<section class="page toc"><h1>CONTENIDO</h1>
+<div><span>Presentación</span><span>3</span></div>
+<div><span>1. Documentos de prueba</span><span>4</span></div>
+<div><span>1.1. La licencia de prueba</span><span>4</span></div>
+<div><span>1.2. El seguro de prueba</span><span>5</span></div>
+<div><span>2. En la vía de prueba</span><span>6</span></div>
+<div><span>2.1. Velocidad de prueba</span><span>6</span></div>
+<div><span>2.2. Señales de prueba</span><span>7</span></div>
+<div><span>Glosario</span><span>8</span></div>
+</section>
+${page(3, '<h1>PRESENTACIÓN</h1><p>Este manual de prueba es un material para aprender. No reemplaza la norma.</p>')}
+${page(4, '<h1>Documentos de prueba 1.</h1><h2>La licencia de prueba 1.1.</h2><p>Para la licencia de prueba se necesita:</p><p>Saber leer y escribir.</p><p>Aprobar el examen de ejemplo.</p>')}
+${page(5, '<h2>El seguro de prueba 1.2.</h2><p>Todo vehículo de ejemplo lleva el seguro vigente.</p>')}
+${page(6, '<h1>En la vía de prueba 2.</h1><h2>Velocidad de prueba 2.1.</h2><p>En la zona escolar de ejemplo se va despacio.</p>')}
+${page(7, '<h2>Señales de prueba 2.2.</h2><p>Las señales de ejemplo se respetan siempre.</p>')}
+${page(8, '<h1>GLOSARIO</h1><p>Términos de ejemplo.</p><p>Andén. Parte de la vía de prueba para los peatones.</p><p>Berma. Franja de ejemplo junto a la calzada.</p><p>Calzada. Zona de prueba para los vehículos.</p><p>Carril. Parte de la calzada de ejemplo.</p><p>Glorieta. Cruce de prueba con una isla en el centro.</p>')}
+</body></html>`
+
 async function invoke(page: Page, cmd: string, args: object = {}) {
   return page.evaluate(
     async ([c, a]) => (await fetch('/api/invoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: c, args: a }) })).json(),
@@ -63,11 +92,14 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
   let site: Server
   let ai: Server
   let pdf: Buffer
+  let guidePdf: Buffer
 
   test.beforeAll(async ({ browser }) => {
     const maker = await browser.newPage()
     await maker.setContent(PDF_HTML)
     pdf = await maker.pdf({ format: 'A4' })
+    await maker.setContent(GUIDE_HTML)
+    guidePdf = await maker.pdf({ format: 'Letter' })
     await maker.close()
     site = createServer((req, res) => {
       if (req.url === '/ley.html') {
@@ -81,6 +113,10 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
       if (req.url === '/decreto-de-prueba.pdf') {
         res.setHeader('Content-Type', 'application/pdf')
         return res.end(pdf)
+      }
+      if (req.url === '/Manual_de_prueba_para_conducir.pdf') {
+        res.setHeader('Content-Type', 'application/pdf')
+        return res.end(guidePdf)
       }
       res.statusCode = 404
       res.end('no')
@@ -298,6 +334,63 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
     await expect(stage.getByTestId('law-note')).toContainText('Artículo modificado por el artículo 15 de la Ley 9999 de 2016')
     await expect(stage.getByTestId('law-item')).toHaveCount(3)
     await shot(audience, '61-alumnos-articulo-numerales')
+    await invoke(teacher, 'classroom.end')
+    await audience.close()
+  })
+
+  test('7. Un manual completo como guía de estudio, por secciones y con su página', async () => {
+    await teacher.getByTestId('import-law').click()
+    await teacher.getByTestId('law-url').fill(`${SITE}/Manual_de_prueba_para_conducir.pdf`)
+    await teacher.getByTestId('law-fetch').click()
+    const found = teacher.getByTestId('law-found')
+    await expect(found).toContainText('guía o manual', { timeout: 20_000 })
+    await expect(found).toContainText('11 secciones')
+    await expect(teacher.getByTestId('law-guide-note')).toContainText('no reemplaza la norma')
+    const rows = teacher.getByTestId('law-row')
+    await expect(rows.nth(0)).toContainText('Presentación')
+    await expect(rows.nth(1)).toContainText('Sección 1.1 · La licencia de prueba')
+    await expect(rows.nth(1).getByTestId('law-row-page')).toHaveText('pág. 4')
+    await expect(rows.nth(1)).toContainText('Saber leer y escribir.')
+    await expect(rows.nth(5)).toContainText('Glosario')
+    await expect(rows.nth(6)).toContainText('Andén')
+    await expect(teacher.getByTestId('law-source-name')).toHaveValue('Manual de prueba para conducir')
+    await teacher.getByTestId('law-select-all').click()
+    await expect(teacher.getByTestId('law-save')).toHaveText('Guardar 11 secciones')
+    await shot(teacher, '65-traer-manual-por-secciones')
+    await teacher.getByTestId('law-save').click()
+    await expect(teacher.getByText('Se guardaron 11 secciones').last()).toBeVisible()
+
+    await expect(teacher.getByTestId('source-guide')).toBeVisible()
+    await expect(teacher.getByTestId('source-guide-note')).toContainText('No reemplaza la norma')
+    await expect(teacher.getByTestId('tab-articles')).toContainText('Secciones (11)')
+    const cards = teacher.getByTestId('article-card')
+    // En el orden del documento: la presentación primero y el glosario al final.
+    await expect(cards.first()).toContainText('Presentación')
+    await expect(cards.nth(1)).toContainText('Sección 1.1')
+    await expect(cards.last()).toContainText('Glorieta')
+    await expect(teacher.getByTestId('law-group').first()).toContainText('1. Documentos de prueba')
+    await expect(teacher.getByTestId('law-group').last()).toContainText('Glosario')
+    await expect(cards.nth(1)).toContainText('Pendiente de validación')
+    await shot(teacher, '66-normativa-guia-de-estudio')
+
+    // «Ver en el PDF» abre la página donde empieza la sección.
+    const seguro = cards.filter({ hasText: 'El seguro de prueba' })
+    await expect(seguro.getByTestId('article-pdf')).toHaveText(/pág\. 5/)
+    await seguro.getByTestId('article-pdf').click()
+    await expect(teacher.getByTestId('article-pdf-page')).toHaveText('Página 5 de 8')
+    await expect(teacher.getByTestId('article-pdf-view').locator('canvas')).toBeVisible()
+    await shot(teacher, '67-ver-seccion-en-el-pdf')
+    await teacher.getByTestId('modal-close').last().click()
+
+    // En clase, el proyector dice «Sección 2.1».
+    const art = ((await invoke(teacher, 'legal.articles', { search: 'zona escolar de ejemplo' })) as { id: string }[])[0]
+    const cls = await invoke(teacher, 'classes.create', { title: 'Clase con el manual', templateId: 'builtin:empty' })
+    await invoke(teacher, 'items.add', { blockId: cls.blocks[0].id, itemType: 'article', refId: art.id })
+    const audience = await (await teacher.context().browser()!.newContext({ viewport: { width: 1280, height: 720 } })).newPage()
+    await audience.goto('/audience.html')
+    await invoke(teacher, 'classroom.start', { classId: cls.id })
+    await invoke(teacher, 'classroom.show')
+    await expect(audience.getByTestId('audience-stage')).toContainText('Sección 2.1 · Velocidad de prueba')
     await invoke(teacher, 'classroom.end')
     await audience.close()
   })

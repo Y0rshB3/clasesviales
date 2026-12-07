@@ -9,4 +9,8 @@ category: string,
  * Cómo se actualizó, una nota por línea («Artículo modificado por el artículo 15
  * de la Ley 1811 de 2016»), tal como lo dice el texto oficial.
  */
-modifications: string, };
+modifications: string, 
+/**
+ * Página del PDF donde empieza (si se trajo de un PDF).
+ */
+page: number | null, };
