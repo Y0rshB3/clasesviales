@@ -876,3 +876,60 @@ mod tests {
         assert_eq!(cs.mode, StageMode::Item);
     }
 }
+
+#[cfg(test)]
+mod tmp_probe {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tmp_cadena_de_errores() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        async fn server(reply: Option<&'static [u8]>, close: bool) -> u16 {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                loop {
+                    let Ok((mut s, _)) = l.accept().await else { break };
+                    tokio::spawn(async move {
+                        if close { return; }
+                        let mut buf = vec![0u8; 2048];
+                        let _ = s.read(&mut buf).await;
+                        if let Some(r) = reply { let _ = s.write_all(r).await; let _ = s.shutdown().await; } else { tokio::time::sleep(std::time::Duration::from_secs(20)).await; }
+                    });
+                }
+            });
+            port
+        }
+        async fn show(name: &str, url: String) {
+            let c = reqwest::Client::builder().timeout(std::time::Duration::from_secs(2)).no_proxy().build().unwrap();
+            match c.get(&url).send().await {
+                Ok(r) => println!("== {name}: OK {}", r.status()),
+                Err(e) => {
+                    println!("== {name}: connect={} timeout={} request={} body={} decode={}", e.is_connect(), e.is_timeout(), e.is_request(), e.is_body(), e.is_decode());
+                    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(&e);
+                    while let Some(err) = cur {
+                        let io = err.downcast_ref::<std::io::Error>().map(|i| format!("io:{:?}", i.kind()));
+                        println!("     - {err}  [{io:?}]");
+                        cur = err.source();
+                    }
+                }
+            }
+        }
+        let p = server(Some(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"), false).await;
+        show("https contra http", format!("https://127.0.0.1:{p}/")).await;
+        let p = server(None, true).await;
+        show("https, cierra al conectar", format!("https://127.0.0.1:{p}/")).await;
+        let p = server(None, true).await;
+        show("http, cierra al conectar", format!("http://127.0.0.1:{p}/")).await;
+        let p = server(Some(b"basura que no es http\r\n\r\n"), false).await;
+        show("http, responde basura", format!("http://127.0.0.1:{p}/")).await;
+        let p = server(None, false).await;
+        show("http, no responde", format!("http://127.0.0.1:{p}/")).await;
+        let p = server(None, false).await;
+        show("https, no responde", format!("https://127.0.0.1:{p}/")).await;
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p = l.local_addr().unwrap().port();
+        drop(l);
+        show("puerto cerrado", format!("http://127.0.0.1:{p}/")).await;
+        show("https puerto cerrado", format!("https://127.0.0.1:{p}/")).await;
+        show("nombre que no existe", "http://no-existe.invalid/".to_string()).await;
+    }
+}
