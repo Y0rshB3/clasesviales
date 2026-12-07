@@ -1,0 +1,6 @@
+{
+  "identifier": "audience-capability",
+  "description": "Pantalla de alumnos (prueba de humo).",
+  "windows": ["audience"],
+  "permissions": ["allow-key"]
+}

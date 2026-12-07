@@ -47,6 +47,13 @@
   margin: 0;
 }
 
+/* Página web: aviso de que no se pudo mostrar */
+.web-note {
+  font-size: 3.4cqh;
+  color: #fcd34d;
+  margin: 4cqh 0 0;
+}
+
 /* PDF, imagen y video */
 .pdf-box,
 .image-box,

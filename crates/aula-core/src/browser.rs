@@ -13,8 +13,8 @@ pub use reqwest::Url;
 
 use crate::classroom::{BrowserKind, BrowserOrigin, ClassroomState, StageMode};
 use crate::error::{AppError, AppResult};
-use crate::models::{Resource, ResourceKind};
-use crate::online_video::OnlineVideo;
+use crate::models::{LinkInfo, LinkMode, LinkOpts, LinkTargetKind, Resource, ResourceKind};
+use crate::online_video::{classify, site_video_label, LinkTarget, OnlineVideo, VideoSite};
 use crate::platform::{BrowserFailure, BrowserPage, BrowserPlace, BrowserWant, MonitorInfo};
 
 /// Mensaje cuando una dirección no se puede abrir en el navegador de la clase.
@@ -183,13 +183,76 @@ pub fn link_plan(r: &Resource, browser: bool) -> LinkPlan {
     let Some(url) = r.url.as_deref().filter(|_| r.kind == ResourceKind::Link) else {
         return LinkPlan::External;
     };
-    if let Some(v) = crate::online_video::detect(url) {
-        return LinkPlan::Embed(v);
+    plan_link(url, r.link_opts.unwrap_or_default(), browser)
+}
+
+/// Lo mismo que [`link_plan`], a partir de la dirección y de lo que el profesor
+/// eligió en «Cómo abrirlo»:
+///
+/// | Elegido | YouTube, Vimeo, archivo de video | Video de otra plataforma | Otra página |
+/// |---|---|---|---|
+/// | Automático | incrustado | navegador, «solo el video» | navegador, página |
+/// | Como video | navegador, «solo el video» | navegador, «solo el video» | navegador, «solo el video» |
+/// | Como página web | navegador, página | navegador, página | navegador, página |
+/// | Fuera de la aplicación | fuera | fuera | fuera |
+///
+/// Sin navegador de la clase (o con una dirección que no se puede abrir en él)
+/// no hay «navegador»: lo incrustable sigue incrustado y lo demás se abre fuera.
+pub fn plan_link(url: &str, opts: LinkOpts, browser: bool) -> LinkPlan {
+    if opts.mode == LinkMode::External {
+        return LinkPlan::External;
     }
-    match Url::parse(url.trim()) {
-        Ok(u) if browser && allowed_url(&u) => LinkPlan::Browser { kind: BrowserKind::Page, urls: vec![u.to_string()], variant: 0 },
-        _ => LinkPlan::External,
+    let open = |kind: BrowserKind, urls: Vec<String>| {
+        // Por si acaso: solo direcciones que el navegador de la clase puede abrir.
+        let urls: Vec<String> = urls.into_iter().filter(|u| Url::parse(u).is_ok_and(|u| allowed_url(&u))).collect();
+        match urls.len() {
+            0 => LinkPlan::External,
+            n => LinkPlan::Browser { kind, variant: (opts.variant as usize).min(n - 1) as u8, urls },
+        }
+    };
+    // La dirección que pegó el profesor, si hay navegador de la clase y la puede abrir.
+    let pasted = Url::parse(url.trim()).ok().filter(|u| browser && allowed_url(u)).map(|u| u.to_string());
+    match (opts.mode, classify(url), pasted) {
+        (_, LinkTarget::Embed(v), None) | (LinkMode::Auto, LinkTarget::Embed(v), _) => LinkPlan::Embed(v),
+        (_, _, None) | (LinkMode::External, ..) => LinkPlan::External,
+        (LinkMode::Auto | LinkMode::Video, LinkTarget::BrowserVideo { site, urls }, Some(_)) => open(BrowserKind::Video { site }, urls),
+        (LinkMode::Video, _, Some(pasted)) => open(BrowserKind::Video { site: VideoSite::Other }, vec![pasted]),
+        (LinkMode::Auto | LinkMode::Page, _, Some(pasted)) => open(BrowserKind::Page, vec![pasted]),
     }
+}
+
+/// Cómo se le dice al profesor una página que no es un video.
+pub const PAGE_LABEL: &str = "Página web";
+
+/// Qué es un enlace y cómo se abre, para decírselo al profesor (la pista del
+/// diálogo, las etiquetas de Materiales y los botones de la clase).
+/// `None`: el texto no es una dirección web.
+///
+/// `target` es lo que resulta de [`plan_link`]; `label` dice qué es el enlace
+/// («Video de Facebook», «Página web»…) y, si se abre fuera de la aplicación,
+/// sigue diciendo lo que es por su dirección.
+pub fn link_info(url: &str, opts: LinkOpts, browser: bool) -> Option<LinkInfo> {
+    let parsed = Url::parse(url.trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+    let site = parsed.host_str()?.to_ascii_lowercase();
+    let by_address = classify(url);
+    let (provider, video_site) = match &by_address {
+        LinkTarget::Embed(v) => (Some(v.provider), None),
+        LinkTarget::BrowserVideo { site, .. } => (None, Some(*site)),
+        LinkTarget::Page => (None, None),
+    };
+    let video_label = || match (provider, video_site) {
+        (Some(p), _) => p.label().to_string(),
+        (None, Some(s)) => site_video_label(s),
+        (None, None) => site_video_label(VideoSite::Other),
+    };
+    let (target, label, variants) = match plan_link(url, opts, browser) {
+        LinkPlan::Embed(v) => (LinkTargetKind::Embed, v.provider.label().to_string(), 0),
+        LinkPlan::Browser { kind: BrowserKind::Video { .. }, urls, .. } => (LinkTargetKind::BrowserVideo, video_label(), urls.len()),
+        LinkPlan::Browser { kind: BrowserKind::Page, urls, .. } => (LinkTargetKind::Page, PAGE_LABEL.to_string(), urls.len()),
+        LinkPlan::External if provider.is_some() || video_site.is_some() => (LinkTargetKind::External, video_label(), 0),
+        LinkPlan::External => (LinkTargetKind::External, PAGE_LABEL.to_string(), 0),
+    };
+    Some(LinkInfo { target, label, site, provider, video_site, variants: variants as u32 })
 }
 
 // ---------------------------------------------------------------------------
@@ -275,13 +338,16 @@ fn is_network_failure(e: &reqwest::Error) -> bool {
         return true;
     }
     if !e.is_connect() {
+        // Ya había conexión: el sitio respondió algo, aunque no se entendiera.
         return false;
     }
-    // Al conectar: un fallo del cifrado llega como un error de datos; uno de red, no.
+    // Al conectar puede fallar la red (el sistema da su propio tipo de error) o
+    // el cifrado, que llega como un error «de otro tipo» fabricado por el programa.
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(e);
     while let Some(err) = cause {
         if let Some(io) = err.downcast_ref::<std::io::Error>() {
-            if matches!(io.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof) {
+            use std::io::ErrorKind::{InvalidData, Other, UnexpectedEof};
+            if io.raw_os_error().is_none() && matches!(io.kind(), Other | InvalidData | UnexpectedEof) {
                 return false;
             }
         }
@@ -484,6 +550,60 @@ mod tests {
         assert_eq!(site_of(""), "");
     }
 
+    // ---------- Comprobación de conexión: qué error es «no se llega» ----------
+
+    /// Servidor de prueba en este equipo. `reply`: lo que contesta; `None`: cierra sin contestar.
+    async fn local_server(reply: Option<&'static [u8]>) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                tokio::spawn(async move {
+                    if let Some(bytes) = reply {
+                        let mut buf = vec![0u8; 2048];
+                        let _ = socket.read(&mut buf).await;
+                        let _ = socket.write_all(bytes).await;
+                        let _ = socket.shutdown().await;
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    /// El error de pedir `url` directamente (sin proxy), para clasificarlo.
+    async fn request_error(url: &str) -> reqwest::Error {
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(4)).no_proxy().build().unwrap();
+        client.get(url).send().await.expect_err(url)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn solo_los_fallos_de_red_cuentan_como_no_se_llega() {
+        // No se llega: nadie escucha en ese puerto, o el nombre no existe.
+        let closed = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap().port()
+        };
+        assert!(is_network_failure(&request_error(&format!("http://127.0.0.1:{closed}/")).await));
+        assert!(is_network_failure(&request_error(&format!("https://127.0.0.1:{closed}/")).await));
+        assert!(is_network_failure(&request_error("http://sitio-que-no-existe.invalid/").await), "nombre que no existe");
+        assert!(is_network_failure(&request_error("https://sitio-que-no-existe.invalid/").await));
+
+        // Se llega, pero el cifrado falla (aquí: el sitio no habla https, o corta al saludar).
+        // Un sitio oficial antiguo puede fallar así en esta comprobación y abrir bien en el navegador.
+        let plain = local_server(Some(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")).await;
+        assert!(!is_network_failure(&request_error(&format!("https://127.0.0.1:{plain}/")).await), "fallo del cifrado");
+        let hangs_up = local_server(None).await;
+        assert!(!is_network_failure(&request_error(&format!("https://127.0.0.1:{hangs_up}/")).await), "corta al saludar");
+        // Se llega, pero contesta algo que no se entiende o corta sin contestar.
+        let garbage = local_server(Some(b"esto no es una respuesta web\r\n\r\n")).await;
+        assert!(!is_network_failure(&request_error(&format!("http://127.0.0.1:{garbage}/")).await));
+        let hangs_up = local_server(None).await;
+        assert!(!is_network_failure(&request_error(&format!("http://127.0.0.1:{hangs_up}/")).await));
+    }
+
     // ---------- Cómo se abre un enlace ----------
 
     fn link(url: &str) -> Resource {
@@ -502,6 +622,8 @@ mod tests {
             usage_count: 1,
             tags: vec![],
             editable_texts: false,
+            link_opts: None,
+            link_info: None,
         }
     }
 
@@ -525,6 +647,116 @@ mod tests {
         let mut pdf = link("https://ejemplo.org/x");
         pdf.kind = ResourceKind::Pdf;
         assert_eq!(link_plan(&pdf, true), LinkPlan::External);
+    }
+
+    const FB: &str = "https://www.facebook.com/ansvcol/videos/1234567890123456";
+    const FB_PLAYER: &str = "https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Fwatch%2F%3Fv%3D1234567890123456&show_text=false";
+    const YT: &str = "https://youtu.be/dQw4w9WgXcQ";
+    const PAGE: &str = "https://www.runt.gov.co/consulta";
+
+    fn opts(mode: LinkMode, variant: u8) -> LinkOpts {
+        LinkOpts { mode, variant }
+    }
+
+    fn video_plan(site: VideoSite, urls: &[&str], variant: u8) -> LinkPlan {
+        LinkPlan::Browser { kind: BrowserKind::Video { site }, urls: urls.iter().map(|u| u.to_string()).collect(), variant }
+    }
+
+    fn page_plan(url: &str) -> LinkPlan {
+        LinkPlan::Browser { kind: BrowserKind::Page, urls: vec![url.to_string()], variant: 0 }
+    }
+
+    #[test]
+    fn un_video_de_otra_plataforma_se_abre_en_el_navegador_de_la_clase() {
+        // Automático: primero el reproductor del sitio, después la dirección que se pegó.
+        assert_eq!(link_plan(&link(FB), true), video_plan(VideoSite::Facebook, &[FB_PLAYER, FB], 0));
+        // Sin navegador de la clase queda como siempre: fuera de la aplicación.
+        assert_eq!(link_plan(&link(FB), false), LinkPlan::External);
+        // La forma que funcionó la última vez se usa primero; una que ya no existe, no rompe nada.
+        assert_eq!(plan_link(FB, opts(LinkMode::Auto, 1), true), video_plan(VideoSite::Facebook, &[FB_PLAYER, FB], 1));
+        assert_eq!(plan_link(FB, opts(LinkMode::Auto, 9), true), video_plan(VideoSite::Facebook, &[FB_PLAYER, FB], 1));
+        // Un enlace corto solo tiene una forma.
+        assert_eq!(plan_link("https://fb.watch/abC12dEfGh/", opts(LinkMode::Auto, 3), true), video_plan(VideoSite::Facebook, &["https://fb.watch/abC12dEfGh/"], 0));
+        // El material lleva guardado lo que eligió el profesor.
+        let mut r = link(FB);
+        r.link_opts = Some(opts(LinkMode::Page, 0));
+        assert_eq!(link_plan(&r, true), page_plan(FB));
+    }
+
+    #[test]
+    fn como_abrirlo_manda_sobre_la_direccion() {
+        use LinkMode::*;
+        // «Como video»: «solo el video» en cualquier página, también en una de YouTube.
+        assert_eq!(plan_link(PAGE, opts(Video, 0), true), video_plan(VideoSite::Other, &[PAGE], 0));
+        assert_eq!(plan_link(YT, opts(Video, 0), true), video_plan(VideoSite::Other, &[YT], 0));
+        assert_eq!(plan_link(FB, opts(Video, 0), true), video_plan(VideoSite::Facebook, &[FB_PLAYER, FB], 0));
+        // «Como página web»: la página entera, aunque sea un video.
+        assert_eq!(plan_link(FB, opts(Page, 1), true), page_plan(FB));
+        assert_eq!(plan_link(YT, opts(Page, 0), true), page_plan(YT));
+        assert_eq!(plan_link(PAGE, opts(Page, 0), true), page_plan(PAGE));
+        // «Fuera de la aplicación»: como antes de que existiera el navegador, haya o no navegador.
+        for with_browser in [true, false] {
+            for url in [FB, YT, PAGE, "https://ejemplo.org/video.mp4"] {
+                assert_eq!(plan_link(url, opts(External, 0), with_browser), LinkPlan::External, "{url}");
+            }
+        }
+        // Sin navegador de la clase no hay «como video» ni «como página»: lo incrustable sigue
+        // incrustado y lo demás se abre fuera, exactamente como antes.
+        for mode in [Auto, Video, Page] {
+            assert!(matches!(plan_link(YT, opts(mode, 0), false), LinkPlan::Embed(_)), "{mode:?}");
+            assert_eq!(plan_link(FB, opts(mode, 0), false), LinkPlan::External, "{mode:?}");
+            assert_eq!(plan_link(PAGE, opts(mode, 0), false), LinkPlan::External, "{mode:?}");
+        }
+        // Este mismo equipo no se abre en el navegador de la clase, se elija lo que se elija.
+        for mode in [Auto, Video, Page] {
+            assert_eq!(plan_link("http://localhost:3000/", opts(mode, 0), true), LinkPlan::External);
+            assert_eq!(plan_link("http://aula.localhost/abc", opts(mode, 0), true), LinkPlan::External);
+            assert!(matches!(plan_link("http://127.0.0.1/video.mp4", opts(mode, 0), true), LinkPlan::Embed(_)), "un archivo de video sigue incrustado");
+        }
+    }
+
+    #[test]
+    fn lo_que_se_le_dice_al_profesor_de_cada_enlace() {
+        use LinkMode::*;
+        let info = |url: &str, mode: LinkMode, browser: bool| {
+            let i = link_info(url, opts(mode, 0), browser).unwrap_or_else(|| panic!("{url}"));
+            (i.target, i.label, i.variants)
+        };
+        let is = |t: LinkTargetKind, label: &str, variants: u32| (t, label.to_string(), variants);
+        // Automático, con navegador de la clase.
+        assert_eq!(info(FB, Auto, true), is(LinkTargetKind::BrowserVideo, "Video de Facebook", 2));
+        assert_eq!(info("https://vm.tiktok.com/ZTR45GpSF/", Auto, true), is(LinkTargetKind::BrowserVideo, "Video de TikTok", 1));
+        assert_eq!(info("https://www.instagram.com/reel/Chunk8-jurw/", Auto, true), is(LinkTargetKind::BrowserVideo, "Video de Instagram", 2));
+        assert_eq!(info(YT, Auto, true), is(LinkTargetKind::Embed, "Video de YouTube", 0));
+        assert_eq!(info("https://vimeo.com/76979871", Auto, true), is(LinkTargetKind::Embed, "Video de Vimeo", 0));
+        assert_eq!(info("https://ejemplo.org/clase.mp4", Auto, true), is(LinkTargetKind::Embed, "Video en línea", 0));
+        assert_eq!(info(PAGE, Auto, true), is(LinkTargetKind::Page, "Página web", 1));
+        // Lo que eligió el profesor.
+        assert_eq!(info(PAGE, Video, true), is(LinkTargetKind::BrowserVideo, "Video en línea", 1));
+        assert_eq!(info(YT, Video, true), is(LinkTargetKind::BrowserVideo, "Video de YouTube", 1));
+        assert_eq!(info(FB, Page, true), is(LinkTargetKind::Page, "Página web", 1));
+        // Fuera de la aplicación: sigue diciendo qué es.
+        assert_eq!(info(FB, External, true), is(LinkTargetKind::External, "Video de Facebook", 0));
+        assert_eq!(info(YT, External, true), is(LinkTargetKind::External, "Video de YouTube", 0));
+        assert_eq!(info(PAGE, External, true), is(LinkTargetKind::External, "Página web", 0));
+        // Sin navegador de la clase.
+        assert_eq!(info(FB, Auto, false), is(LinkTargetKind::External, "Video de Facebook", 0));
+        assert_eq!(info(PAGE, Auto, false), is(LinkTargetKind::External, "Página web", 0));
+        assert_eq!(info(YT, Page, false), is(LinkTargetKind::Embed, "Video de YouTube", 0));
+        // El resto de los datos.
+        let i = link_info("  https://WWW.Facebook.com/reel/1195289147628387?x=1  ", opts(Auto, 0), true).unwrap();
+        assert_eq!((i.site.as_str(), i.video_site, i.provider), ("www.facebook.com", Some(VideoSite::Facebook), None));
+        let i = link_info(YT, opts(Auto, 0), true).unwrap();
+        assert_eq!((i.site.as_str(), i.video_site, i.provider), ("youtu.be", None, Some(crate::online_video::VideoProvider::Youtube)));
+        // Lo que no es una dirección web no tiene pista.
+        for bad in ["", "glorietas", "www.runt.gov.co", "javascript:alert(1)", "file:///C:/video.mp4", "mailto:x@ejemplo.org"] {
+            assert!(link_info(bad, opts(Auto, 0), true).is_none(), "{bad}");
+        }
+        // En JSON, como lo recibe la interfaz.
+        assert_eq!(
+            serde_json::to_value(link_info(FB, opts(Auto, 0), true).unwrap()).unwrap(),
+            serde_json::json!({"target": "browser_video", "label": "Video de Facebook", "site": "www.facebook.com", "provider": null, "videoSite": "facebook", "variants": 2})
+        );
     }
 
     // ---------- La regla única ----------
@@ -874,62 +1106,5 @@ mod tests {
         cs.browser_caps = None;
         settle_browser(&mut cs);
         assert_eq!(cs.mode, StageMode::Item);
-    }
-}
-
-#[cfg(test)]
-mod tmp_probe {
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn tmp_cadena_de_errores() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        async fn server(reply: Option<&'static [u8]>, close: bool) -> u16 {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let port = l.local_addr().unwrap().port();
-            tokio::spawn(async move {
-                loop {
-                    let Ok((mut s, _)) = l.accept().await else { break };
-                    tokio::spawn(async move {
-                        if close { return; }
-                        let mut buf = vec![0u8; 2048];
-                        let _ = s.read(&mut buf).await;
-                        if let Some(r) = reply { let _ = s.write_all(r).await; let _ = s.shutdown().await; } else { tokio::time::sleep(std::time::Duration::from_secs(20)).await; }
-                    });
-                }
-            });
-            port
-        }
-        async fn show(name: &str, url: String) {
-            let c = reqwest::Client::builder().timeout(std::time::Duration::from_secs(2)).no_proxy().build().unwrap();
-            match c.get(&url).send().await {
-                Ok(r) => println!("== {name}: OK {}", r.status()),
-                Err(e) => {
-                    println!("== {name}: connect={} timeout={} request={} body={} decode={}", e.is_connect(), e.is_timeout(), e.is_request(), e.is_body(), e.is_decode());
-                    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(&e);
-                    while let Some(err) = cur {
-                        let io = err.downcast_ref::<std::io::Error>().map(|i| format!("io:{:?}", i.kind()));
-                        println!("     - {err}  [{io:?}]");
-                        cur = err.source();
-                    }
-                }
-            }
-        }
-        let p = server(Some(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"), false).await;
-        show("https contra http", format!("https://127.0.0.1:{p}/")).await;
-        let p = server(None, true).await;
-        show("https, cierra al conectar", format!("https://127.0.0.1:{p}/")).await;
-        let p = server(None, true).await;
-        show("http, cierra al conectar", format!("http://127.0.0.1:{p}/")).await;
-        let p = server(Some(b"basura que no es http\r\n\r\n"), false).await;
-        show("http, responde basura", format!("http://127.0.0.1:{p}/")).await;
-        let p = server(None, false).await;
-        show("http, no responde", format!("http://127.0.0.1:{p}/")).await;
-        let p = server(None, false).await;
-        show("https, no responde", format!("https://127.0.0.1:{p}/")).await;
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let p = l.local_addr().unwrap().port();
-        drop(l);
-        show("puerto cerrado", format!("http://127.0.0.1:{p}/")).await;
-        show("https puerto cerrado", format!("https://127.0.0.1:{p}/")).await;
-        show("nombre que no existe", "http://no-existe.invalid/".to_string()).await;
     }
 }

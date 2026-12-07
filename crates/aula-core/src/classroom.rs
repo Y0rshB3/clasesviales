@@ -316,6 +316,9 @@ pub struct BrowserSession {
     /// Formas de abrir el mismo enlace; `variant` dice cuál se usa.
     pub urls: Vec<String>,
     pub variant: u8,
+    /// La forma que está guardada en el enlace. Si el profesor prueba otra y el
+    /// video arranca, se guarda la nueva (ver `Core::on_browser_event`).
+    pub variant_saved: u8,
     /// «Ver solo yo».
     pub private: bool,
     /// «Mostrar a los alumnos».
@@ -333,6 +336,10 @@ pub struct BrowserSession {
     /// (para avisar si el video no arranca).
     pub play_asked_at: Option<i64>,
     pub play_asked_t: f64,
+    /// El video llegó al final: nada más puede empezar solo (una lista de
+    /// videos no debe seguir con el siguiente delante de los alumnos). Se quita
+    /// cuando el profesor vuelve a pulsar «Reproducir» o cambia de página.
+    pub ended_hold: bool,
     pub preview_rev: u64,
 }
 
@@ -346,6 +353,7 @@ impl BrowserSession {
             url,
             urls,
             variant,
+            variant_saved: variant,
             private: false,
             shown: false,
             cinema: matches!(kind, BrowserKind::Video { .. }),
@@ -356,8 +364,14 @@ impl BrowserSession {
             blocked_rev: 0,
             play_asked_at: None,
             play_asked_t: 0.0,
+            ended_hold: false,
             preview_rev: 0,
         }
+    }
+
+    /// Modo video: es un video de otra plataforma o el profesor puso «solo el video».
+    pub fn video_mode(&self) -> bool {
+        self.cinema || matches!(self.kind, BrowserKind::Video { .. })
     }
 
     /// La ventana existe y la página no falló.
@@ -372,6 +386,7 @@ impl BrowserSession {
         self.error = None;
         self.status = BrowserStatus { loading: true, ..Default::default() };
         self.play_asked_at = None;
+        self.ended_hold = false;
     }
 }
 
@@ -839,6 +854,9 @@ pub struct SessionView {
     pub mode: StageMode,
     /// Notas privadas de la diapositiva actual (solo Mi pantalla).
     pub slide_notes: Option<String>,
+    /// Si el punto actual es un enlace: qué es y cómo se abre AHORA (según su
+    /// dirección, lo que eligió el profesor y si hay navegador de la clase).
+    pub current_link: Option<LinkInfo>,
 }
 
 pub fn build_session_view(state: &ClassroomState) -> Option<SessionView> {
@@ -862,6 +880,11 @@ pub fn build_session_view(state: &ClassroomState) -> Option<SessionView> {
         planned_minutes: (0..s.class.blocks.len()).map(|b| s.planned_minutes(b)).collect(),
         mode: state.mode,
         slide_notes: s.current_slide().map(|(d, i)| d.slides[i].notes.clone()).filter(|n| !n.is_empty()),
+        current_link: s
+            .current_item()
+            .and_then(|i| i.resource.as_ref())
+            .filter(|r| r.kind == ResourceKind::Link)
+            .and_then(|r| crate::browser::link_info(r.url.as_deref()?, r.link_opts.unwrap_or_default(), state.browser_caps.is_some())),
     })
 }
 
@@ -956,6 +979,8 @@ mod tests {
                 usage_count: 1,
                 tags: vec![],
                 editable_texts: false,
+                link_opts: None,
+                link_info: None,
             }),
             question: None,
             article: None,

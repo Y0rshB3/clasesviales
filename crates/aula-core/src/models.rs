@@ -233,6 +233,78 @@ pub struct Resource {
     pub tags: Vec<String>,
     /// PowerPoint (.pptx) guardado: sus textos se pueden editar sobre el diseño.
     pub editable_texts: bool,
+    /// Solo enlaces: cómo eligió el profesor abrirlo («Cómo abrirlo»).
+    #[serde(default)]
+    pub link_opts: Option<LinkOpts>,
+    /// Solo enlaces: qué es y cómo se abre (calculado; no se guarda). Supone
+    /// que el navegador de la clase está disponible; durante la clase vale
+    /// `SessionView.currentLink`, que sí lo sabe.
+    #[serde(default)]
+    pub link_info: Option<LinkInfo>,
+}
+
+/// «Cómo abrirlo»: lo que el profesor elige para un enlace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkMode {
+    /// «Automático»: lo decide la dirección.
+    #[default]
+    Auto,
+    /// «Como video (solo el video)»: en el navegador de la clase, aunque la
+    /// dirección no se reconozca como un video.
+    Video,
+    /// «Como página web»: en el navegador de la clase, la página entera.
+    Page,
+    /// «Fuera de la aplicación (otro navegador)»: como antes de que existiera
+    /// el navegador de la clase.
+    External,
+}
+
+/// Opciones guardadas de un enlace (`resources.link_opts`, en JSON).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct LinkOpts {
+    pub mode: LinkMode,
+    /// Forma de abrir un video de otra plataforma que funcionó la última vez
+    /// («Probar de otra forma»). 0: la primera.
+    pub variant: u8,
+}
+
+/// Dónde se ve un enlace en clase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkTargetKind {
+    /// Reproductor incrustado en la pantalla de alumnos (YouTube, Vimeo, archivo de video).
+    Embed,
+    /// Video de otra plataforma: navegador de la clase, «solo el video».
+    BrowserVideo,
+    /// Página web: navegador de la clase.
+    Page,
+    /// Fuera de la aplicación («Abrir en el navegador»): el profesor lo eligió
+    /// así, la dirección no se puede abrir dentro o no hay navegador de la clase.
+    External,
+}
+
+/// Qué es un enlace y cómo se abre, para decírselo al profesor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LinkInfo {
+    pub target: LinkTargetKind,
+    /// «Video de Facebook», «Video de YouTube», «Página web»…
+    pub label: String,
+    /// Nombre del sitio («www.facebook.com»).
+    pub site: String,
+    /// Reproductor incrustado que le corresponde por su dirección, si lo tiene.
+    pub provider: Option<crate::online_video::VideoProvider>,
+    /// Plataforma del video, si se reconoce por su dirección.
+    pub video_site: Option<crate::online_video::VideoSite>,
+    /// Formas de abrirlo en el navegador de la clase («Probar de otra forma»
+    /// sirve si hay más de una).
+    pub variants: u32,
 }
 
 /// Un tema y cuántos materiales lo tienen.

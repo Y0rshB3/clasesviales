@@ -1,0 +1,12 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>PAGINA CON REPRODUCTOR DE OTRO SITIO</title>
+<style>body{margin:0;font-family:sans-serif;background:#eee}#cab{background:#b91c1c;color:#fff;padding:10px;font-size:20px}iframe{width:640px;height:420px;border:0;margin:20px;display:block}</style></head>
+<body><div id="cab">Un artículo con un video incrustado de otro sitio</div>
+<iframe id="marco" allow="autoplay" src=""></iframe><p id="pie">Texto del artículo debajo del video.</p>
+<script>
+// El reproductor vive en OTRO origen (otro puerto): la página no puede tocarlo por dentro.
+var q = new URLSearchParams(location.search)
+if (q.get('grande')) document.getElementById('marco').style.cssText = 'width:90vw;height:75vh'
+document.getElementById('marco').src = 'http://' + (q.get('sitio') || '127.0.0.1') + ':' + (q.get('puerto') || '18533') + '/' + (q.get('pagina') || 'reproductor.html')
+window.marco = null
+window.addEventListener('message', function (e) { if (e.data && e.data.reproductor) window.marco = e.data.reproductor })
+</script></body></html>

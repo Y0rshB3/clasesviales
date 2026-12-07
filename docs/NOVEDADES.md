@@ -4,6 +4,18 @@ Cada versión publicada toma de aquí lo que trae (la sección con su número). 
 que ve el profesor en «Versión nueva» y en «Novedades» después de actualizar: escríbalo
 en palabras sencillas.
 
+## 1.1.0
+
+Páginas web y videos de otras plataformas, en la pantalla de alumnos.
+
+• Los videos de Facebook, TikTok, Instagram y otras plataformas ahora se ven en la pantalla de alumnos, solo el video. Usted los reproduce, los pausa y les cambia el volumen desde Mi pantalla, como cualquier otro video.
+• Las páginas web (una página oficial, un mapa, una búsqueda) también se ven en la pantalla de alumnos. Pulse «Mostrar a los alumnos», o «Ver solo yo» para revisarlas antes en su pantalla.
+• Botón nuevo «Navegador» durante la clase: busque algo que no tenía preparado y muéstrelo cuando usted lo decida.
+• La tecla B esconde la página y apaga su sonido al instante. «Siguiente» la cierra y sigue con la clase.
+• Si un video no arranca, pulse «Probar de otra forma». Al editar un enlace puede elegir «Cómo abrirlo».
+• Si algo no funciona bien en su equipo, apague esta función en Ajustes → «Páginas web en clase»: los enlaces vuelven a abrirse en el navegador del computador, como antes.
+• Todo esto necesita Internet. El resto de la clase sigue funcionando sin Internet.
+
 ## 1.0.0
 
 Primera versión para el aula.

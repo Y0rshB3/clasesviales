@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta charset="utf-8"><title>marco de terceros</title></head><body style="margin:0;background:#fde68a;font:14px sans-serif">marco de terceros (como un reproductor incrustado)
+<script>(async function(){var out;try{var c=new AbortController();setTimeout(function(){c.abort()},2500);var r=await fetch('aula://localhost/secreto.txt',{signal:c.signal});out='HTTP '+r.status+' '+(await r.text()).slice(0,30)}catch(e){out='ERROR '+e}
+var inv;try{inv=typeof window.__TAURI_INTERNALS__}catch(e){inv='exc'}
+parent.postMessage({marco:'aula='+out+' | internals='+inv},'*')})()</script></body></html>

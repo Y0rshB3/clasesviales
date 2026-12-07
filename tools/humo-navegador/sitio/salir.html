@@ -1,0 +1,2 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>NO ME DEJES</title></head><body><h1>Página con beforeunload</h1><button id="b" onclick="window.x=1" style="font-size:40px;padding:40px">clic</button>
+<script>window.onbeforeunload=function(e){e.preventDefault();e.returnValue='x';return 'x'};window.addEventListener('beforeunload',function(e){e.preventDefault();e.returnValue='x'})</script></body></html>

@@ -10,9 +10,11 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   Lock,
   Minus,
   Monitor,
+  MonitorUp,
   MonitorX,
   Pause,
   Play,
@@ -26,7 +28,6 @@ import {
   UserX,
 } from 'lucide-vue-next'
 import AudienceStage from '@shared/components/AudienceStage.vue'
-import { linkVideoProvider } from '@/lib/onlineVideo'
 import type { VideoStatus } from '@shared/types'
 import { platform } from '@shared/platform'
 import { formatDuration, optionLabel } from '@shared/format'
@@ -36,6 +37,9 @@ import { monitorLabel, useMonitors } from '@/composables/useMonitors'
 import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import Modal from '@/components/Modal.vue'
+import BrowserControls from '@/components/BrowserControls.vue'
+import BrowserMirror from '@/components/BrowserMirror.vue'
+import { browserTexts } from '@/lib/linkTexts'
 
 const router = useRouter()
 const ui = useUi()
@@ -118,8 +122,45 @@ function stopIndexOf(b: number, i: number | null): number {
 
 const run = (fn: () => Promise<unknown>) => ui.attempt(fn)
 
+/** Si el punto actual es un enlace: qué es y cómo se abre ahora (lo decide el núcleo). */
+const link = computed(() => s.value?.currentLink ?? null)
 /** Enlace de video (YouTube, Vimeo o archivo): se proyecta dentro de la app y se controla como un video. */
-const onlineVideo = computed(() => item.value?.resource?.kind === 'link' && !!linkVideoProvider(item.value.resource.url))
+const onlineVideo = computed(() => link.value?.target === 'embed')
+/** Página web o video de otra plataforma: se ve en el navegador de la clase. */
+const inBrowser = computed(() => link.value?.target === 'page' || link.value?.target === 'browser_video')
+/** Página abierta en el navegador de la clase (del punto actual o de la navegación libre). */
+const browser = computed(() => view.value?.browser ?? null)
+/** Hay navegador de la clase (si no, los enlaces se abren fuera, como siempre). */
+const browserOn = computed(() => !!view.value?.browserCaps)
+/** Navegación libre: el profesor pulsó «Navegador». */
+const adhoc = computed(() => s.value?.mode === 'browser')
+/** La página se está proyectando: el recuadro muestra su foto (o su tarjeta), no la tarjeta de espera. */
+const projecting = computed(() => browser.value?.place === 'projected')
+/**
+ * La página está abierta solo para el profesor, en una ventana encima de Mi pantalla que puede
+ * tapar los controles: «Mostrar a los alumnos» se repite en la barra inferior, que queda a la vista.
+ */
+const privatePage = computed(() => !!browser.value && !browser.value.error && !browser.value.shown && browser.value.place === 'private')
+/** ¿Hay un video que la barra espaciadora pueda reproducir o pausar? */
+const canToggleVideo = computed(() => {
+  if (adhoc.value) return !!browser.value?.video
+  return item.value?.resource?.kind === 'video' || onlineVideo.value || link.value?.target === 'browser_video' || (inBrowser.value && !!browser.value?.video)
+})
+
+// Lo que una página quiso hacer y no se le permitió (descargar un archivo…): se dice una sola vez.
+watch(
+  () => browser.value?.blockedRev ?? 0,
+  (rev, before) => {
+    const msg = browser.value?.blockedMessage
+    if (rev > before && msg) ui.toast(msg, 'info', undefined, 8000)
+  },
+)
+
+/**
+ * YouTube o Vimeo que no se deja ver incrustado: se abre su página en el navegador de la clase,
+ * solo el video, y se reproduce. Vale para esta clase; lo guardado en el enlace no cambia.
+ */
+const openAsPage = () => run(() => api.classroom.linkMode('video', false, true))
 
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement | null
@@ -142,8 +183,16 @@ function onKey(e: KeyboardEvent) {
       e.preventDefault()
       run(() => api.classroom.blank())
       break
+    case 'ArrowUp':
+    case 'ArrowDown':
+      // Con una página web abierta, las flechas la suben y la bajan.
+      if (browser.value && !browser.value.error) {
+        e.preventDefault()
+        run(() => api.browser.command('scroll', { value: e.key === 'ArrowDown' ? 0.85 : -0.85 }))
+      }
+      break
     case ' ':
-      if (item.value?.resource?.kind === 'video' || onlineVideo.value) {
+      if (canToggleVideo.value) {
         e.preventDefault()
         run(() => api.classroom.video('toggle'))
       }
@@ -276,12 +325,16 @@ const seekBar = computed(() => {
           <span v-if="!projectorOpen" class="badge">Sin proyector</span>
         </div>
         <div class="cr-mirror" :class="{ 'is-hidden': view.blank }" data-testid="mirror">
-          <AudienceStage :view="view.audience" :muted="projectorOpen" :report-video="!projectorOpen" @video-status="onVideoStatus" />
+          <BrowserMirror v-if="browser && projecting" :browser="browser" :preview="!!view.browserCaps?.preview" />
+          <AudienceStage v-else :view="view.audience" :muted="projectorOpen" :report-video="!projectorOpen" @video-status="onVideoStatus" />
         </div>
 
         <!-- Controles según el contenido -->
         <div class="card cr-controls">
-          <template v-if="!s.showing">
+          <!-- Navegación libre: la página no es de ningún punto de la clase -->
+          <BrowserControls v-if="adhoc" key="adhoc" adhoc :browser="browser" :link="null" :url="null" :blank="view.blank" :projector-open="projectorOpen" />
+
+          <template v-else-if="!s.showing">
             <p class="muted spacer">El proyector está en la pantalla de espera. Nada se muestra hasta que usted lo decida.</p>
             <button class="btn btn-primary btn-xl" data-testid="show-first" @click="run(() => api.classroom.show())"><Play :size="22" /> Mostrar</button>
           </template>
@@ -325,10 +378,30 @@ const seekBar = computed(() => {
             <label class="row small">Volumen
               <input type="range" min="0" max="1" step="0.1" :value="s.video.volume" @change="run(() => api.classroom.video('volume', Number(($event.target as HTMLInputElement).value)))" />
             </label>
-            <button v-if="onlineVideo" class="btn btn-ghost btn-sm" title="Necesita Internet. Si no se ve, ábralo en el navegador." @click="run(() => platform.openExternal(item!.resource!.url!))">
+            <button
+              v-if="onlineVideo && browserOn"
+              class="btn btn-ghost btn-sm"
+              title="Necesita Internet. Si el video no se ve aquí, ábralo como página: se verá en la pantalla de alumnos."
+              data-testid="open-as-page"
+              @click="openAsPage"
+            >
+              <Globe :size="16" /> {{ browserTexts.openAsPage }}
+            </button>
+            <button v-else-if="onlineVideo" class="btn btn-ghost btn-sm" title="Necesita Internet. Si no se ve, ábralo en el navegador." @click="run(() => platform.openExternal(item!.resource!.url!))">
               <ExternalLink :size="16" /> Navegador
             </button>
           </template>
+
+          <!-- Página web o video de otra plataforma: en el navegador de la clase -->
+          <BrowserControls
+            v-else-if="inBrowser"
+            :key="`punto-${s.stopIndex}`"
+            :browser="browser"
+            :link="link"
+            :url="item?.resource?.url ?? null"
+            :blank="view.blank"
+            :projector-open="projectorOpen"
+          />
 
           <template v-else-if="item?.resource?.kind === 'link'">
             <ExternalLink :size="22" />
@@ -451,6 +524,25 @@ const seekBar = computed(() => {
         <EyeOff :size="22" /> {{ view.blank ? 'Pantalla oculta · Mostrar' : 'Ocultar pantalla' }} <span class="kbd">B</span>
       </button>
       <button class="btn btn-xl" @click="pauseDialog = true"><Coffee :size="22" /> Pausa</button>
+      <button
+        v-if="browserOn"
+        class="btn btn-xl"
+        :disabled="adhoc"
+        title="Abra una página web o haga una búsqueda. Los alumnos la ven cuando usted lo decida."
+        data-testid="browser-adhoc"
+        @click="run(() => api.browser.adhoc())"
+      >
+        <Globe :size="22" /> Navegador
+      </button>
+      <button
+        v-if="privatePage"
+        class="btn btn-primary btn-xl"
+        title="La página está abierta solo en su pantalla. Pulse aquí para que la vean los alumnos."
+        data-testid="browser-show-footer"
+        @click="run(() => api.browser.place('students'))"
+      >
+        <MonitorUp :size="22" /> {{ browserTexts.show }}
+      </button>
       <span class="spacer" />
       <button class="btn btn-xl" data-testid="prev" @click="run(() => api.classroom.prev())"><ChevronLeft :size="24" /> Anterior</button>
       <button class="btn btn-primary btn-xl" data-testid="next" @click="run(() => api.classroom.next())">Siguiente <ChevronRight :size="24" /></button>
@@ -518,6 +610,9 @@ const seekBar = computed(() => {
   font-weight: 700;
 }
 .cr-body {
+  /* Siempre en la fila que se estira (haya o no avisos encima): la barra inferior
+     queda pegada abajo aunque el plan y el contenido sean cortos. */
+  grid-row: 4;
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr) 300px;
   gap: 16px;
@@ -577,10 +672,23 @@ const seekBar = computed(() => {
   font-weight: 650;
 }
 .cr-center {
-  display: grid;
+  /* En columna: si los controles necesitan más espacio (una página web o un video en
+     línea tienen varias filas), el recuadro se encoge; si aun así no caben, esta
+     columna se desplaza. Nunca queda un botón escondido debajo de la barra inferior. */
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  align-content: start;
   min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.cr-center > * {
+  flex: 0 0 auto;
+}
+.cr-center > .cr-mirror {
+  flex: 0 1 auto;
+  min-height: 190px;
 }
 .cr-mirror {
   aspect-ratio: 16 / 9;
@@ -627,7 +735,10 @@ const seekBar = computed(() => {
   height: 100%;
 }
 .cr-bottom {
+  grid-row: 5;
   display: flex;
+  /* En una ventana angosta, con un botón más («Mostrar a los alumnos»), pasan a dos renglones. */
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   padding: 12px 16px;

@@ -1,0 +1,9 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>ATAQUE</title></head><body><h1>Página hostil</h1><pre id="r"></pre>
+<script>(async function(){var R={};
+try{R.invoke=await Promise.race([window.__TAURI_INTERNALS__.invoke('secreto'),new Promise(function(_,x){setTimeout(function(){x('TIMEOUT')},2500)})])}catch(e){R.invoke='RECHAZADO '+String(e&&e.message||e).slice(0,140)}
+async function leer(u){try{var c=new AbortController();setTimeout(function(){c.abort()},2500);var r=await fetch(u,{signal:c.signal});return 'HTTP '+r.status+' '+(await r.text()).slice(0,40)}catch(e){return 'ERROR '+e}}
+R.aula=await leer('aula://localhost/secreto.txt');R.foto=await leer('aula://localhost/~navegador');
+// La página tampoco puede dar órdenes al guion de la aplicación ni fingir teclas del presentador.
+try{R.sinClave=String(window.__aulaNav('adivinada','poll',{hold:false,sound:true}))}catch(e){R.sinClave='EXC '+e}
+window.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',bubbles:true}));window.dispatchEvent(new KeyboardEvent('keydown',{key:'b',bubbles:true}));
+window.resultado=R;document.getElementById('r').textContent=JSON.stringify(R,null,1);document.title='ATAQUE-LISTO'})()</script></body></html>

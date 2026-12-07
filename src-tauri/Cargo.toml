@@ -14,11 +14,23 @@ aula-core = { path = "../crates/aula-core" }
 keyring = "4.2.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-tauri = { version = "2", features = [] }
+# Se fija la versión menor: `with_webview` expone tipos de `webview2-com` y de `webkit2gtk`
+# (navegador de la clase), que pueden cambiar de una versión menor de Tauri a otra.
+tauri = { version = "~2.12", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
 tokio = "1.54.1"
+
+# Navegador de la clase: lo que Tauri no expone de cada motor (src/navegador_win.rs y
+# src/navegador_linux.rs). Son las mismas versiones que ya usa Tauri: no entra ningún paquete nuevo.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+cairo-rs = { version = "0.18", features = ["png"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -1,0 +1,5 @@
+# Lo genera la compilación.
+/gen/
+/permissions/
+/web/pdfjs/
+/salida/

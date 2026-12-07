@@ -1,0 +1,5 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>PAGINA QUE RECUERDA</title></head>
+<body style="font-family:sans-serif;font-size:28px"><h1>Esta página recuerda las visitas</h1><p id="n"></p>
+<script>var n=Number(localStorage.getItem('visitas')||0)+1;localStorage.setItem('visitas',String(n));
+var c=/(?:^|; )cuenta=([^;]*)/.exec(document.cookie);window.visitas=n;window.cuenta=c?c[1]:null;
+document.cookie='cuenta=abierta; max-age=86400; path=/';document.getElementById('n').textContent='visitas: '+n+' · cuenta: '+window.cuenta</script></body></html>

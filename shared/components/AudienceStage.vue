@@ -49,6 +49,14 @@ function percent(i: number): number {
   return total === 0 ? 0 : Math.round((s.counts[i] * 100) / total)
 }
 
+/** Bajo el título de una página web: qué es. Si el título ya lo dice, el nombre del sitio. */
+const webSubtitle = computed(() => {
+  const st = props.view.stage
+  if (st.type !== 'web_page') return ''
+  const kind = st.kind === 'video' ? 'Video en línea' : 'Página web'
+  return st.title === kind && st.site ? st.site : kind
+})
+
 /** Artículos largos (muchos numerales) con letra más chica, para que quepan. */
 const articleSize = computed(() => {
   const st = props.view.stage
@@ -135,6 +143,15 @@ const articleSize = computed(() => {
     <div v-else-if="stage.type === 'link'" class="standby">
       <h1 class="standby-title">{{ stage.title }}</h1>
       <p class="standby-sub">Contenido en línea</p>
+    </div>
+
+    <!-- Página web o video de otra plataforma: se ve en la ventana del navegador de la
+         clase, encima de esta tarjeta. Aquí nunca hay dirección ni título de la página. -->
+    <div v-else-if="stage.type === 'web_page'" class="standby" data-testid="web-page-card" :data-state="stage.state">
+      <h1 class="standby-title">{{ stage.title }}</h1>
+      <p class="standby-sub">{{ webSubtitle }}</p>
+      <p v-if="stage.state === 'offline'" class="web-note" data-testid="web-page-note">No hay Internet. Esta página no se puede mostrar ahora.</p>
+      <p v-else-if="stage.state === 'failed'" class="web-note" data-testid="web-page-note">Esta página no se pudo abrir.</p>
     </div>
 
     <!-- Artículo -->

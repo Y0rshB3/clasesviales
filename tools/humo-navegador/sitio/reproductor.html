@@ -1,0 +1,8 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>reproductor de otro sitio</title>
+<style>html,body{margin:0;background:#111;color:#fff;font:16px sans-serif}video{width:400px;display:block}#barra{padding:6px}button,input{font-size:18px}</style></head>
+<body><video id="v" src="/video.webm" autoplay playsinline></video>
+<div id="barra"><button id="boton" onclick="window.n=(window.n||0)+1">Me gusta</button> <input id="campo" placeholder="comentar"> RedDeVideos</div>
+<script>var v=document.getElementById('v');window.n=0;window.teclas=[]
+window.addEventListener('keydown',function(e){window.teclas.push(e.key)})
+// Cuenta su estado a la página que lo incrusta (solo para que la prueba pueda mirarlo).
+setInterval(function(){var b=v.getBoundingClientRect();parent.postMessage({reproductor:{t:+v.currentTime.toFixed(2),paused:v.paused,muted:v.muted,vol:v.volume,ancho:Math.round(b.width),alto:Math.round(b.height),vw:innerWidth,vh:innerHeight,n:window.n,teclas:window.teclas,barra:getComputedStyle(document.getElementById('barra')).visibility,campo:document.getElementById('campo').value}},'*')},200)</script></body></html>

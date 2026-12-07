@@ -26,6 +26,7 @@ import type { Block, BlockItem, BlockKind, ClassDetail, ItemType, Module } from 
 import { formatDuration } from '@shared/format'
 import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
+import { useClassroom } from '@/stores/classroom'
 import { useImport } from '@/composables/useImport'
 import { useDropTarget } from '@/composables/useDrop'
 import { blockKinds } from '@/texts/es'
@@ -34,12 +35,13 @@ import SyncedInput from '@/components/SyncedInput.vue'
 import ContentPicker from '@/components/ContentPicker.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 import DurationPicker from '@/components/DurationPicker.vue'
-import { linkVideoLabel, linkVideoProvider } from '@/lib/onlineVideo'
+import { linkMeta } from '@/lib/linkTexts'
 import { articleName } from '@shared/lawFormat'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
 const ui = useUi()
+const cr = useClassroom()
 const { importPaths, pickAndImport } = useImport()
 
 const detail = ref<ClassDetail | null>(null)
@@ -129,10 +131,8 @@ function itemMeta(it: BlockItem): string {
   if (it.resource?.kind === 'pdf') return it.resource.pageCount ? `${it.resource.pageCount} páginas` : 'Presentación'
   if (it.resource?.kind === 'video') return it.resource.durationS ? `Video · ${formatDuration(it.resource.durationS)}` : 'Video'
   if (it.resource?.kind === 'image') return 'Imagen'
-  if (it.resource?.kind === 'link') {
-    const v = linkVideoProvider(it.resource.url)
-    return v ? `${linkVideoLabel[v]} · se ve dentro de la app · necesita Internet` : 'Enlace en línea · necesita Internet'
-  }
+  // Qué es el enlace lo dice el núcleo; dónde se ve depende de si hay navegador de la clase.
+  if (it.resource?.kind === 'link') return linkMeta(it.resource.linkInfo, !!cr.view?.browserCaps)
   if (it.resource?.kind === 'slides') return `${it.resource.pageCount ?? 0} diapositivas`
   if (it.question) {
     const c = it.question.options.findIndex((o) => o.isCorrect)

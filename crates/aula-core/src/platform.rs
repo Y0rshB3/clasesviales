@@ -247,7 +247,7 @@ pub enum BrowserKey {
 }
 
 /// El video más grande de la página, si tiene alguno.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct BrowserVideo {
@@ -260,6 +260,13 @@ pub struct BrowserVideo {
     /// Volumen, de 0 a 1.
     pub vol: f64,
     pub ended: bool,
+}
+
+impl Default for BrowserVideo {
+    /// Lo que vale un dato que el anfitrión no envía: al principio, andando y con todo el volumen.
+    fn default() -> Self {
+        BrowserVideo { t: 0.0, d: None, paused: false, muted: false, vol: 1.0, ended: false }
+    }
 }
 
 /// Estado de la página, tal como lo informa el anfitrión.

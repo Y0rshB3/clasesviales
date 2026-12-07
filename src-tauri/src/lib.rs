@@ -1,18 +1,23 @@
 //! Aplicación de escritorio (Tauri 2). Solo conecta el núcleo con Windows:
-//! ventanas, monitores, protocolo de archivos, almacén seguro de claves y
-//! versiones nuevas (actualizador firmado de Tauri).
+//! ventanas, monitores, protocolo de archivos, almacén seguro de claves,
+//! versiones nuevas (actualizador firmado de Tauri) y el navegador de la clase
+//! (`navegador.rs`: páginas web y videos de otras plataformas).
+
+mod navegador;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aula_core::classroom::AudienceView;
-use aula_core::platform::{EventSink, MonitorInfo, SecretStore, WindowHost};
+use aula_core::platform::{BrowserEvent, EventSink, MonitorInfo, SecretStore, WindowHost};
 use aula_core::update::{AppUpdater, BoxFuture, Progress, UpdateInfo};
 use aula_core::{api, ApiError, Core, PrivateView};
 use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, PhysicalPosition, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_updater::UpdaterExt;
+
+use navegador::{AulaAccess, TauriBrowser, NAV};
 
 const MAIN: &str = "main";
 const AUDIENCE: &str = "audience";
@@ -173,6 +178,15 @@ fn forbidden() -> ApiError {
     ApiError { code: "forbidden".into(), message: "Esta ventana no tiene permiso para realizar esa acción.".into() }
 }
 
+/// Origen del servidor de desarrollo (`tauri dev`): allí las páginas de la aplicación no
+/// vienen de `tauri://localhost`. En la aplicación instalada no existe.
+fn dev_origin(app: &AppHandle) -> Option<String> {
+    if !tauri::is_dev() {
+        return None;
+    }
+    app.config().build.dev_url.as_ref().map(|u| u.origin().ascii_serialization())
+}
+
 /// Único comando de Mi pantalla. Solo la ventana `main` puede usarlo
 /// (lo exigen los permisos de Tauri y, además, esta comprobación).
 #[tauri::command]
@@ -198,7 +212,7 @@ fn subscribe(window: tauri::WebviewWindow, host: tauri::State<'_, Arc<TauriHost>
     match window.label() {
         MAIN => {
             *host.main_channel.lock().unwrap() = Some(channel);
-            core.emit();
+            core.publish();
         }
         AUDIENCE => {
             *host.audience_channel.lock().unwrap() = Some(channel);
@@ -218,24 +232,29 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Materiales por identificador: aula://localhost/<id> (http://aula.localhost/<id> en Windows).
+        // Solo los leen las páginas de la propia aplicación: se exige la etiqueta de la ventana
+        // (`main` o `audience`; la foto del navegador de la clase, solo `main`) Y el origen. La
+        // etiqueta sola no basta: un reproductor de YouTube incrustado en la pantalla de alumnos
+        // comparte su etiqueta, pero no su origen. La ventana `navegador` nunca lee nada.
         .register_asynchronous_uri_scheme_protocol("aula", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
+            let label = ctx.webview_label().to_string();
             std::thread::spawn(move || {
                 let id = request.uri().path().trim_start_matches('/').to_string();
                 let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(String::from);
+                // Vacío en las peticiones sin CORS (<img>, <video>).
+                let origin = request.headers().get("origin").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                let access = navegador::aula_access(&label, &origin, api::is_private_resource(&id), dev_origin(&app).as_deref());
+                let viewer = match access {
+                    AulaAccess::Main => api::Viewer::Main,
+                    AulaAccess::Audience => api::Viewer::Audience,
+                    AulaAccess::Denied => return responder.respond(navegador::aula_forbidden()),
+                };
                 let resp = match app.try_state::<Core>() {
-                    Some(core) => api::serve_resource(&core, &id, range.as_deref()),
+                    Some(core) => api::serve_resource_to(&core, viewer, &id, range.as_deref()),
                     None => aula_core::library::FileResponse::error(503),
                 };
-                let mut b = tauri::http::Response::builder()
-                    .status(resp.status)
-                    .header("Content-Type", resp.content_type)
-                    .header("Access-Control-Allow-Origin", "*")
-                    .header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length");
-                for (k, v) in resp.headers {
-                    b = b.header(k, v);
-                }
-                responder.respond(b.body(resp.body).unwrap_or_default());
+                responder.respond(navegador::aula_response(&origin, resp));
             });
         })
         .invoke_handler(tauri::generate_handler![api, audience, subscribe])
@@ -252,6 +271,26 @@ pub fn run() {
                 .map_err(|e| Box::<dyn std::error::Error>::from(ApiError::from(e).message))?;
             core.set_updater(Arc::new(TauriUpdater(handle.clone())));
             app.manage(core.clone());
+            // Navegador de la clase: una ventana aparte, sin ningún permiso, con su propia carpeta
+            // de datos. Sus avisos llegan al núcleo desde el hilo del navegador, nunca desde
+            // dentro de `apply` ni de `command`.
+            let notify_handle = handle.clone();
+            let browser = TauriBrowser::start(
+                handle.clone(),
+                navegador::Options {
+                    allowed: aula_core::browser::allowed_url,
+                    browser_args: BROWSER_ARGS,
+                    data_dir: data_dir.join("navegador-web"),
+                    script_key: None,
+                },
+                Arc::new(move |epoch: u64, event: BrowserEvent| {
+                    if let Some(core) = notify_handle.try_state::<Core>() {
+                        core.on_browser_event(epoch, event);
+                    }
+                }),
+            );
+            app.manage(browser.clone());
+            core.set_browser(browser);
             // Vigila las pantallas: si se desconecta el proyector, la clase sigue; si el
             // profesor arrastra Mi pantalla a otra, Ajustes y el proyector se enteran al momento.
             std::thread::spawn(move || {
@@ -279,10 +318,23 @@ pub fn run() {
                         core.on_audience_closed();
                     }
                 }
-                // Al cerrar Mi pantalla se cierra también la de alumnos.
+                // El profesor cerró la ventana del navegador de la clase (X, Alt+F4): el núcleo
+                // lo recibe como «cerrada». Si la destruyó la aplicación, el aviso no hace nada.
+                (NAV, WindowEvent::Destroyed) => {
+                    if let Some(browser) = app.try_state::<Arc<TauriBrowser>>() {
+                        browser.window_destroyed();
+                    }
+                }
+                // Al cerrar Mi pantalla se cierran también la de alumnos y el navegador de la
+                // clase (si quedara alguna ventana, el proceso seguiría vivo).
                 (MAIN, WindowEvent::CloseRequested { .. }) => {
-                    if let Some(w) = app.get_webview_window(AUDIENCE) {
-                        let _ = w.destroy();
+                    if let Some(browser) = app.try_state::<Arc<TauriBrowser>>() {
+                        browser.shutdown();
+                    }
+                    for label in [NAV, AUDIENCE] {
+                        if let Some(w) = app.get_webview_window(label) {
+                            let _ = w.destroy();
+                        }
                     }
                 }
                 _ => {}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ExternalLink, FolderOpen, LayoutPanelTop, Link, Pencil, Tags, Trash2, Upload } from 'lucide-vue-next'
 import type { Resource, ResourceKind, TagCount } from '@shared/types'
@@ -7,17 +7,22 @@ import { formatBytes, formatDate, formatDuration } from '@shared/format'
 import { platform } from '@shared/platform'
 import AudienceStage from '@shared/components/AudienceStage.vue'
 import { api } from '@/services/api'
-import { linkVideoLabel, linkVideoProvider } from '@/lib/onlineVideo'
+import { linkBadge, linkInApp } from '@/lib/linkTexts'
 import { useUi } from '@/stores/ui'
+import { useClassroom } from '@/stores/classroom'
 import { useImport } from '@/composables/useImport'
 import { useDropTarget } from '@/composables/useDrop'
 import { resourceKinds } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
+import LinkDialog from '@/components/LinkDialog.vue'
 import ResourceThumb from '@/components/ResourceThumb.vue'
 import TagInput from '@/components/TagInput.vue'
 
 const ui = useUi()
+const cr = useClassroom()
 const router = useRouter()
+/** Hay navegador de la clase: las páginas web y los videos de otras plataformas se ven dentro de la aplicación. */
+const browserOn = computed(() => !!cr.view?.browserCaps)
 const { importPaths, pickAndImport } = useImport()
 const items = ref<Resource[]>([])
 const kind = ref<ResourceKind | null>(null)
@@ -27,8 +32,8 @@ const tag = ref<string | null>(null)
 const tags = ref<TagCount[]>([])
 const tagsFor = ref<Resource | null>(null)
 const tagsDraft = ref<string[]>([])
-/** Agregar un enlace (sin `id`) o editar un material: nombre y, si es enlace, su dirección. */
-const linkDialog = ref<{ id?: string; kind: ResourceKind; title: string; url: string } | null>(null)
+/** Agregar un enlace (`edit: null`) o editar un material: nombre y, si es enlace, su dirección y cómo abrirlo. */
+const linkDialog = ref<{ edit: Resource | null } | null>(null)
 const preview = ref<{ r: Resource; page: number; count: number } | null>(null)
 
 async function load() {
@@ -77,29 +82,15 @@ async function add() {
   await load()
 }
 
-async function addLink() {
-  const d = linkDialog.value
-  if (!d) return
-  if (d.id) {
-    const id = d.id
-    const changes = d.kind === 'link' ? { title: d.title, url: d.url } : { title: d.title }
-    if (await ui.attempt(() => api.resources.update(id, changes))) {
-      linkDialog.value = null
-      ui.toast('Cambios guardados.', 'ok')
-      await load()
-    }
-    return
-  }
-  const r = await ui.attempt(() => api.resources.addLink(d.title, d.url))
-  if (r) {
-    linkDialog.value = null
-    await tagNew([r])
-    await load()
-  }
+async function onLinkSaved(r: Resource, created: boolean) {
+  linkDialog.value = null
+  if (created) await tagNew([r])
+  else ui.toast('Cambios guardados.', 'ok')
+  await load()
 }
 
 function rename(r: Resource) {
-  linkDialog.value = { id: r.id, kind: r.kind, title: r.title, url: r.url ?? '' }
+  linkDialog.value = { edit: r }
 }
 
 async function remove(r: Resource) {
@@ -145,7 +136,7 @@ function previewView(p: { r: Resource; page: number }) {
         <p class="page-sub">Presentaciones (PowerPoint o PDF), diapositivas propias, videos MP4, imágenes y enlaces. Se guardan en este equipo y funcionan sin Internet.</p>
       </div>
       <span class="spacer" />
-      <button class="btn btn-lg" @click="linkDialog = { kind: 'link', title: '', url: '' }"><Link :size="20" /> Agregar enlace</button>
+      <button class="btn btn-lg" @click="linkDialog = { edit: null }"><Link :size="20" /> Agregar enlace</button>
       <button class="btn btn-lg" data-testid="library-create-slides" @click="createSlides"><LayoutPanelTop :size="20" /> Crear diapositivas</button>
       <button class="btn btn-primary btn-lg" data-testid="library-add" @click="add"><Upload :size="20" /> Agregar archivos</button>
     </div>
@@ -194,7 +185,9 @@ function previewView(p: { r: Resource; page: number }) {
         <div class="row" style="gap: 6px">
           <span v-if="r.status === 'missing'" class="badge badge-danger">Falta el archivo</span>
           <span v-else-if="r.status === 'unplayable'" class="badge badge-danger">No se puede reproducir</span>
-          <span v-else-if="r.kind === 'link' && linkVideoProvider(r.url)" class="badge badge-blue">{{ linkVideoLabel[linkVideoProvider(r.url)!] }} · se ve en la app</span>
+          <span v-else-if="r.kind === 'link' && r.linkInfo" class="badge" :class="{ 'badge-blue': linkInApp(r.linkInfo, browserOn) }" data-testid="link-badge">
+            {{ linkBadge(r.linkInfo, browserOn) }}
+          </span>
           <span v-if="r.kind === 'link'" class="badge badge-warn">Necesita Internet</span>
           <span v-else class="badge badge-ok">Sin conexión ✓</span>
           <span class="badge">{{ r.usageCount ? `En ${r.usageCount} ${r.usageCount === 1 ? 'clase' : 'clases'}` : 'Sin usar' }}</span>
@@ -235,34 +228,7 @@ function previewView(p: { r: Resource; page: number }) {
       </template>
     </Modal>
 
-    <Modal
-      v-if="linkDialog"
-      :title="!linkDialog.id ? 'Agregar enlace en línea' : linkDialog.kind === 'link' ? 'Editar enlace' : 'Cambiar nombre'"
-      @close="linkDialog = null"
-    >
-      <p v-if="!linkDialog.id" class="small muted">
-        Los videos de <strong>YouTube</strong> y <strong>Vimeo</strong> (y los enlaces a archivos .mp4 o .webm) se ven dentro de Aula Digital, en el
-        proyector, y se controlan desde Mi pantalla. Otras páginas se abren en el navegador. Todos necesitan Internet durante la clase; si
-        tiene permiso para guardar el video, es más seguro descargarlo y agregarlo como archivo MP4.
-      </p>
-      <p v-else-if="linkDialog.kind === 'link'" class="small muted">
-        Corrija el nombre o pegue otra dirección. Las clases que usan este enlace tomarán los cambios solas.
-      </p>
-      <template v-if="linkDialog.kind === 'link'">
-        <label class="field"><span>Dirección (https://…)</span><input v-model="linkDialog.url" class="input" placeholder="https://www.youtube.com/watch?v=…" data-testid="link-url" /></label>
-        <p v-if="linkVideoProvider(linkDialog.url)" class="notice notice-ok small" data-testid="link-is-video">
-          {{ linkVideoLabel[linkVideoProvider(linkDialog.url)!] }}: se verá dentro de la aplicación.
-        </p>
-      </template>
-      <label class="field">
-        <span>Nombre</span>
-        <input v-model="linkDialog.title" class="input" placeholder="Ej.: Video sobre glorietas" data-testid="link-title" @keydown.enter="addLink" />
-      </label>
-      <template #footer>
-        <button class="btn" @click="linkDialog = null">Cancelar</button>
-        <button class="btn btn-primary" data-testid="link-save" @click="addLink">{{ linkDialog.id ? 'Guardar' : 'Agregar' }}</button>
-      </template>
-    </Modal>
+    <LinkDialog v-if="linkDialog" :edit="linkDialog.edit" @close="linkDialog = null" @saved="onLinkSaved" />
 
     <Modal v-if="preview" :title="preview.r.title" wide @close="preview = null">
       <div style="aspect-ratio: 16/9; border-radius: 10px; overflow: hidden">

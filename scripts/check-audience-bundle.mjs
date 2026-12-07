@@ -19,7 +19,24 @@ while (queue.length) {
     if (existsSync(join(dist, next))) queue.push(next)
   }
 }
-const forbidden = ['Mis notas', 'Notas de la clase', 'Asistente IA', 'classroom.start', 'settings.setGeminiKey', 'Terminar clase', 'Respuestas por alumno']
+const forbidden = [
+  'Mis notas',
+  'Notas de la clase',
+  'Asistente IA',
+  'classroom.start',
+  'settings.setGeminiKey',
+  'Terminar clase',
+  'Respuestas por alumno',
+  // Navegador de la clase: los controles y la dirección son solo de Mi pantalla.
+  'browser.open',
+  'browser.go',
+  'browser.command',
+  'classroom.linkMode',
+  'links.inspect',
+  'Mostrar a los alumnos',
+  'Ver solo yo',
+  '~navegador',
+]
 const problems = []
 for (const f of seen) {
   const code = readFileSync(join(dist, f), 'utf8')

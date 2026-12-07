@@ -4,6 +4,9 @@ import type * as T from '@shared/types'
 
 const call = <R>(cmd: string, args: object = {}) => platform.invoke<R>(cmd, args)
 
+/** Órdenes para la página abierta en el navegador de la clase. */
+export type BrowserAction = 'back' | 'forward' | 'reload' | 'scroll' | 'click' | 'wheel' | 'zoom' | 'cinema' | 'variant' | 'retry'
+
 export const api = {
   appInfo: () => call<T.AppInfo>('app.info'),
   home: () => call<T.HomeSummary>('home.summary'),
@@ -54,13 +57,20 @@ export const api = {
     list: (f: Partial<T.ResourceFilter> = {}) => call<T.Resource[]>('resources.list', f),
     /** `forSlides`: desde el editor de diapositivas (el archivo queda dentro de la presentación). */
     import: (paths: string[], moduleId?: string | null, forSlides = false) => call<T.ImportResult[]>('resources.import', { paths, moduleId, forSlides }),
-    addLink: (title: string, url: string) => call<T.Resource>('resources.addLink', { title, url }),
+    /** `mode`: «Cómo abrirlo» (sin él, automático). */
+    addLink: (title: string, url: string, mode?: T.LinkMode) =>
+      call<T.Resource>('resources.addLink', { title, url, linkOpts: mode ? { mode } : undefined }),
     update: (id: string, patch: Partial<T.ResourcePatch>) => call<T.Resource>('resources.update', { id, patch }),
     setMeta: (id: string, meta: Partial<T.ResourceMeta>) => call<T.Resource>('resources.setMeta', { id, meta }),
     remove: (id: string) => call<null>('resources.delete', { id }),
     /** Temas en uso, con cuántos materiales tiene cada uno. */
     tags: () => call<T.TagCount[]>('resources.tags'),
     setTags: (id: string, tags: string[]) => call<T.Resource>('resources.setTags', { id, tags }),
+  },
+
+  links: {
+    /** Qué es esa dirección y cómo se abrirá en clase (`null` si todavía no es una dirección web). */
+    inspect: (url: string, mode?: T.LinkMode) => call<T.LinkInfo | null>('links.inspect', { url, mode }),
   },
 
   converters: {
@@ -160,6 +170,11 @@ export const api = {
     setPage: (page: number) => call<null>('classroom.setPage', { page }),
     blank: (blank?: boolean) => call<boolean>('classroom.blank', { blank: blank ?? null }),
     video: (action: string, value?: number) => call<null>('classroom.video', { action, value: value ?? null }),
+    /**
+     * «Cómo abrirlo» para el enlace del punto actual, sin salir de la clase.
+     * `remember`: también queda guardado en el enlace. `play`: se reproduce enseguida de la forma nueva.
+     */
+    linkMode: (mode: T.LinkMode, remember = true, play = false) => call<null>('classroom.linkMode', { mode, remember, play }),
     question: (action: 'show' | 'close' | 'results' | 'reveal') => call<null>('classroom.question', { action }),
     countdown: (minutes: number, message = '') => call<null>('classroom.countdown', { minutes, message }),
     countdownStop: () => call<null>('classroom.countdownStop'),
@@ -167,6 +182,23 @@ export const api = {
     showJoin: () => call<null>('classroom.showJoin'),
     setMinutes: (block: number, minutes: number) => call<null>('classroom.setMinutes', { block, minutes }),
     end: () => call<null>('classroom.end'),
+  },
+
+  /** Navegador de la clase: páginas web y videos de otras plataformas (solo Mi pantalla). */
+  browser: {
+    /** «Ver solo yo» o «Mostrar a los alumnos» para el enlace del punto actual. */
+    open: (place: T.BrowserShow) => call<T.PrivateView>('browser.open', { place }),
+    /** «Ir»: una dirección o lo que se quiere buscar. */
+    go: (text: string) => call<T.PrivateView>('browser.go', { text }),
+    /** Cambia a quién se le muestra la página abierta. */
+    place: (place: T.BrowserShow) => call<null>('browser.place', { place }),
+    command: <R = null>(action: BrowserAction, extra: { value?: number; x?: number; y?: number; on?: boolean } = {}) =>
+      call<R>('browser.command', { action, ...extra }),
+    /** «Cerrar la página» / «Volver al contenido». */
+    close: () => call<null>('browser.close'),
+    /** «Navegador»: navegación libre (no abre nada ni cambia lo que ven los alumnos). */
+    adhoc: () => call<null>('browser.adhoc'),
+    clearData: () => call<null>('browser.clearData'),
   },
 
   projection: {

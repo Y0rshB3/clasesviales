@@ -291,9 +291,23 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
                 title: String,
                 url: String,
                 module_id: Option<String>,
+                /// «Cómo abrirlo»; sin él, automático.
+                link_opts: Option<resources::LinkOptsPatch>,
             }
             let x: A = args(a)?;
-            ok(resources::add_link(&core.db(), &x.title, &x.url, x.module_id.as_deref())?)
+            ok(resources::add_link(&core.db(), &x.title, &x.url, x.module_id.as_deref(), x.link_opts)?)
+        }
+        // Pista del diálogo de enlaces: qué es esa dirección y cómo se abrirá en clase.
+        // `null` si todavía no es una dirección web.
+        "links.inspect" => {
+            #[derive(Deserialize)]
+            struct A {
+                url: String,
+                #[serde(default)]
+                mode: LinkMode,
+            }
+            let x: A = args(a)?;
+            ok(core.inspect_link(&x.url, x.mode))
         }
         "resources.update" => {
             #[derive(Deserialize)]
@@ -855,7 +869,24 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
                 value: Option<f64>,
             }
             let x: A = args(a)?;
-            ok(core.classroom_video(&x.action, x.value)?)
+            ok(core.classroom_video(&x.action, x.value).await?)
+        }
+        // «Cómo abrirlo» para el enlace del punto actual, sin salir de la clase.
+        "classroom.linkMode" => {
+            #[derive(Deserialize)]
+            struct A {
+                mode: LinkMode,
+                /// Guardarlo en el enlace para las clases siguientes (sí, si no se dice).
+                remember: Option<bool>,
+                /// Reproducir enseguida de la forma nueva («Abrir como página»).
+                play: Option<bool>,
+            }
+            let x: A = args(a)?;
+            core.classroom_link_mode(x.mode, x.remember.unwrap_or(true))?;
+            if x.play == Some(true) {
+                core.classroom_video("play", None).await?;
+            }
+            ok(())
         }
         "classroom.question" => {
             #[derive(Deserialize)]
@@ -1318,11 +1349,39 @@ fn import_presentation(
     result
 }
 
-/// Sirve un material por su id (protocolo `aula://` en Tauri, `/resource/` en el puente).
+/// Quién pide un material: Mi pantalla o la pantalla de alumnos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Viewer {
+    /// Mi pantalla (ventana `main`).
+    Main,
+    /// La pantalla de alumnos (ventana `audience`).
+    Audience,
+}
+
+/// ¿Este identificador es solo para Mi pantalla? Hoy, la foto de lo que
+/// proyecta el navegador de la clase (`~navegador`). El anfitrión lo usa para
+/// rechazar la petición si no viene de la ventana `main`.
+pub fn is_private_resource(id: &str) -> bool {
+    id == BROWSER_PREVIEW_ID
+}
+
+/// Sirve un material por su id (protocolo `aula://` en Tauri, `/resource/` en el puente),
+/// tal como lo puede recibir la pantalla de alumnos: lo que es solo para Mi
+/// pantalla (la foto del navegador) NO sale por aquí. Para Mi pantalla,
+/// [`serve_resource_to`] con [`Viewer::Main`].
 pub fn serve_resource(core: &Core, id: &str, range: Option<&str>) -> crate::library::FileResponse {
-    // «~navegador»: la foto de lo que proyecta el navegador de la clase. El anfitrión
-    // solo se la da a Mi pantalla; existe únicamente mientras la página se proyecta.
-    if id == BROWSER_PREVIEW_ID {
+    serve_resource_to(core, Viewer::Audience, id, range)
+}
+
+/// Sirve un material a quien lo pide. El anfitrión dice quién es (por la
+/// etiqueta de la ventana); ante la duda, [`Viewer::Audience`].
+pub fn serve_resource_to(core: &Core, viewer: Viewer, id: &str, range: Option<&str>) -> crate::library::FileResponse {
+    // «~navegador»: la foto de lo que proyecta el navegador de la clase. Solo para
+    // Mi pantalla, y existe únicamente mientras la página se proyecta.
+    if is_private_resource(id) {
+        if viewer != Viewer::Main {
+            return crate::library::FileResponse::error(404);
+        }
         return match core.browser_preview() {
             Some(body) => crate::library::FileResponse {
                 status: 200,

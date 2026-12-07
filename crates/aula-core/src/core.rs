@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::Connection;
@@ -109,6 +109,8 @@ pub struct BrowserView {
     pub cinema: bool,
     /// El video de la página, si tiene alguno que se pueda manejar.
     pub video: Option<BrowserVideo>,
+    /// El profesor pulsó «Reproducir» y todavía se espera a que el video arranque.
+    pub play_asked: bool,
     /// Pasaron 8 segundos desde «Reproducir» y el video no arrancó.
     pub no_video_yet: bool,
     /// Formas de abrir este enlace («Probar de otra forma» sirve si hay más de una) y cuál se usa.
@@ -120,8 +122,9 @@ pub struct BrowserView {
 }
 
 /// A quién se le muestra la página.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum BrowserShow {
     /// «Ver solo yo» / «Traer a mi pantalla».
     Private,
@@ -134,7 +137,7 @@ pub enum BrowserShow {
 pub const BROWSER_PREVIEW_ID: &str = "~navegador";
 
 /// Tiempo que se espera a que arranque un video antes de avisar al profesor.
-const VIDEO_START_MS: i64 = 8_000;
+pub const VIDEO_START_MS: i64 = 8_000;
 
 /// Carpeta de la demostración, dentro de la carpeta de datos. Se borra al salir
 /// de la demostración y, si quedó algo (por ejemplo, si se cerró la aplicación
@@ -165,9 +168,13 @@ pub struct Inner {
     browser: Mutex<Arc<dyn BrowserHost>>,
     /// Un solo hilo a la vez le dice al navegador qué hacer, y en orden.
     browser_sync: Mutex<()>,
+    /// Hay cambios sin aplicar (ver `sync_browser`).
+    browser_dirty: AtomicBool,
     /// Lo último que se le pidió al navegador (solo se le avisa cuando cambia).
     browser_applied: Mutex<BrowserWant>,
     browser_epoch: AtomicU64,
+    /// Cuánto se espera a que arranque un video (ver `set_video_start_ms`).
+    video_start_ms: AtomicI64,
 }
 
 #[derive(Clone)]
@@ -227,8 +234,10 @@ impl Core {
             update_progress: Mutex::new(None),
             browser: Mutex::new(Arc::new(NoBrowser)),
             browser_sync: Mutex::new(()),
+            browser_dirty: AtomicBool::new(false),
             browser_applied: Mutex::new(BrowserWant::none()),
             browser_epoch: AtomicU64::new(0),
+            video_start_ms: AtomicI64::new(VIDEO_START_MS),
         })))
     }
 
@@ -267,6 +276,27 @@ impl Core {
         let changed = cs.browser_caps != caps;
         cs.browser_caps = caps;
         changed
+    }
+
+    /// Cuánto se espera a que arranque un video antes de avisar «El video no
+    /// arrancó» (8 segundos). Solo lo cambian las pruebas, para no esperar.
+    pub fn set_video_start_ms(&self, ms: i64) {
+        self.video_start_ms.store(ms.clamp(0, 600_000), Ordering::SeqCst);
+    }
+
+    pub fn video_start_ms(&self) -> i64 {
+        self.video_start_ms.load(Ordering::SeqCst)
+    }
+
+    /// Qué es una dirección y cómo se abriría en clase ahora mismo: la pista del
+    /// diálogo de enlaces. `None`: todavía no es una dirección web.
+    pub fn inspect_link(&self, url: &str, mode: LinkMode) -> Option<LinkInfo> {
+        let url = url.trim();
+        if url.len() > 2000 || url.contains(char::is_whitespace) {
+            return None;
+        }
+        let browser = lock(&self.classroom).browser_caps.is_some();
+        crate::browser::link_info(url, LinkOpts { mode, variant: 0 }, browser)
     }
 
     pub fn update_progress(&self) -> Option<crate::update::UpdateProgress> {
@@ -416,7 +446,7 @@ impl Core {
         }
         let now = now_ms();
         let monitors = lock(&self.monitors).clone();
-        let browser = cs.browser.as_ref().map(|b| browser_view(b, browser_want(&cs, &monitors).place, now));
+        let browser = cs.browser.as_ref().map(|b| browser_view(b, browser_want(&cs, &monitors).place, now, self.video_start_ms()));
         let view = PrivateView {
             session: build_session_view(&cs),
             audience: AudienceView { revision: cs.audience_revision, stage },
@@ -448,30 +478,44 @@ impl Core {
         self.sync_browser();
     }
 
-    /// Nombre anterior de [`Core::publish`] (lo usan los anfitriones).
-    pub fn emit(&self) {
-        self.publish();
-    }
-
     /// Calcula lo que debe hacer el navegador y, si cambió, se lo pide al anfitrión.
+    ///
+    /// Un solo hilo aplica a la vez, y siempre lo último. Nadie espera aquí: si
+    /// otro hilo tiene el turno (o esta misma llamada más arriba, si un anfitrión
+    /// avisara algo desde dentro de `apply`), se deja la marca de «hay cambios» y
+    /// quien tiene el turno vuelve a calcular antes de soltarlo.
     fn sync_browser(&self) {
-        let _turn = lock(&self.browser_sync);
-        let want = {
-            let cs = lock(&self.classroom);
-            let monitors = lock(&self.monitors);
-            browser_want(&cs, &monitors)
-        };
-        // Desde aquí, sin el candado de la clase: el anfitrión puede tardar.
-        let changed = {
-            let mut applied = lock(&self.browser_applied);
-            let changed = *applied != want;
-            if changed {
-                *applied = want.clone();
+        self.browser_dirty.store(true, Ordering::SeqCst);
+        loop {
+            let turn = match self.browser_sync.try_lock() {
+                Ok(turn) => turn,
+                Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => return,
+            };
+            while self.browser_dirty.swap(false, Ordering::SeqCst) {
+                let want = {
+                    let cs = lock(&self.classroom);
+                    let monitors = lock(&self.monitors);
+                    browser_want(&cs, &monitors)
+                };
+                // Desde aquí, sin el candado de la clase: el anfitrión puede tardar.
+                let changed = {
+                    let mut applied = lock(&self.browser_applied);
+                    let changed = *applied != want;
+                    if changed {
+                        *applied = want.clone();
+                    }
+                    changed
+                };
+                if changed {
+                    self.browser().apply(&want);
+                }
             }
-            changed
-        };
-        if changed {
-            self.browser().apply(&want);
+            drop(turn);
+            // Un cambio que llegó justo al soltar el turno no se pierde.
+            if !self.browser_dirty.load(Ordering::SeqCst) {
+                return;
+            }
         }
     }
 
@@ -699,7 +743,101 @@ impl Core {
         Ok(v)
     }
 
-    pub fn classroom_video(&self, action: &str, value: Option<f64>) -> AppResult<()> {
+    /// «Reproducir», «Pausar», ±10 s y volumen del video del punto actual, sea cual sea:
+    ///
+    /// - un video de la biblioteca o incrustado (YouTube, Vimeo, archivo) se
+    ///   maneja en la pantalla de alumnos, como siempre;
+    /// - un video de otra plataforma (Facebook, TikTok…) se maneja en el
+    ///   navegador de la clase. «Reproducir» con la página cerrada la abre
+    ///   proyectada y reproduce: un solo clic, como cualquier otro video.
+    ///
+    /// Si el punto actual no es un video, no cambia nada y lo dice.
+    pub async fn classroom_video(&self, action: &str, value: Option<f64>) -> AppResult<()> {
+        if !matches!(action, "play" | "pause" | "toggle" | "seek" | "seek_by" | "volume") {
+            return Err(AppError::user("Acción de video no válida."));
+        }
+        let route = {
+            let mut cs = lock(&self.classroom);
+            settle_browser(&mut cs);
+            video_route(&cs)?
+        };
+        let (ready, private, playing) = match route {
+            VideoRoute::Stage => return self.stage_video(action, value),
+            VideoRoute::Page => return self.browser_video(action, value),
+            VideoRoute::Browser { ready, private, playing } => (ready, private, playing),
+        };
+        let play = action == "play" || (action == "toggle" && !playing);
+        if !play {
+            if !ready {
+                return Err(AppError::user("El video todavía no está abierto. Pulse «Reproducir»."));
+            }
+            return self.browser_video(action, value);
+        }
+        // «Reproducir» es para los alumnos, salvo que el profesor esté revisando el video solo él.
+        if !(ready && private) {
+            self.browser_open(BrowserShow::Students, None).await?;
+            // Sin Internet no se abrió nada (el aviso ya está en Mi pantalla), o la clase siguió mientras tanto.
+            let opened = lock(&self.classroom).browser.as_ref().is_some_and(|b| b.healthy());
+            if !opened {
+                return Ok(());
+            }
+        }
+        self.browser_video("play", None)
+    }
+
+    /// Cambia, desde ya, cómo se abre el enlace del punto actual («Cómo abrirlo»
+    /// sin salir de la clase). Sirve para rescatar un video de YouTube que no se
+    /// deja incrustar («Abrir como página») o para sacar de la aplicación un
+    /// enlace que da problemas. Lo que estuviera abierto de la forma anterior
+    /// se cierra. Con `remember`, queda guardado en el enlace para las clases
+    /// siguientes.
+    pub fn classroom_link_mode(&self, mode: LinkMode, remember: bool) -> AppResult<()> {
+        let (resource_id, before) = {
+            let cs = lock(&self.classroom);
+            let s = cs.session.as_ref().ok_or_else(|| AppError::user("No hay ninguna clase en curso."))?;
+            let link = s.current_item().and_then(|i| i.resource.as_ref()).filter(|r| r.kind == ResourceKind::Link && r.url.is_some());
+            let r = link.ok_or_else(|| AppError::user("El punto actual no es un enlace."))?;
+            (r.id.clone(), r.link_opts.unwrap_or_default())
+        };
+        // La forma de abrir que se recordaba era del modo anterior.
+        let after = LinkOpts { mode, variant: if mode == before.mode { before.variant } else { 0 } };
+        if remember {
+            let patch = repo::resources::ResourcePatch {
+                link_opts: Some(repo::resources::LinkOptsPatch { mode: Some(mode), variant: None }),
+                ..Default::default()
+            };
+            // Sin el candado de la clase. Si el material ya no está (se envió a la papelera
+            // durante la clase), el cambio vale igual para esta clase.
+            let saved = repo::resources::update_resource(&self.db(), &resource_id, &patch);
+            if let Err(e) = saved {
+                eprintln!("[aula-core] no se pudo guardar cómo abrir el enlace: {e}");
+            }
+        }
+        {
+            let mut guard = lock(&self.classroom);
+            let cs = &mut *guard;
+            if let Some(s) = cs.session.as_mut() {
+                let resources = s.class.blocks.iter_mut().flat_map(|b| b.items.iter_mut()).filter_map(|i| i.resource.as_mut());
+                for r in resources.filter(|r| r.id == resource_id) {
+                    r.link_opts = Some(after);
+                    r.link_info = r.url.as_deref().and_then(|url| crate::browser::link_info(url, after, true));
+                }
+                // Lo que estaba sonando o abierto era de la forma anterior.
+                s.video.position_s = s.video.current(now_ms());
+                s.video.playing = false;
+                s.video.at_ms = now_ms();
+            }
+            if matches!(cs.browser.as_ref().map(|b| b.origin), Some(BrowserOrigin::Item { .. })) {
+                cs.browser = None;
+            }
+            cs.video_status = None;
+        }
+        self.publish();
+        Ok(())
+    }
+
+    /// Video de la biblioteca o incrustado: lo reproduce la pantalla de alumnos.
+    fn stage_video(&self, action: &str, value: Option<f64>) -> AppResult<()> {
         self.with_session(|cs| {
             let reported = cs.video_status.as_ref().map(|v| v.position_s);
             let duration = cs.video_status.as_ref().and_then(|v| v.duration_s);
@@ -1118,8 +1256,12 @@ impl Core {
     }
 
     /// «Probar de otra forma»: abre el mismo enlace con su dirección siguiente.
+    ///
+    /// Si el profesor ya había pulsado «Reproducir», la forma nueva arranca sola
+    /// (y la espera del aviso «El video no arrancó» empieza de nuevo). Cuando el
+    /// video por fin se reproduce, esa forma queda guardada en el enlace.
     pub async fn browser_variant(&self) -> AppResult<()> {
-        let load = {
+        let (load, replay) = {
             let mut cs = lock(&self.classroom);
             settle_browser(&mut cs);
             browser_ready(&cs)?;
@@ -1128,10 +1270,19 @@ impl Core {
                 return Err(AppError::user("Este enlace solo se puede abrir de una forma."));
             }
             let variant = (b.variant as usize + 1) % b.urls.len();
-            BrowserLoad { variant: variant as u8, url: b.urls[variant].clone(), ..BrowserLoad::again(b, None) }
+            let replay = b.play_asked_at.is_some() || b.status.video.as_ref().is_some_and(|v| !v.paused && !v.ended);
+            (BrowserLoad { variant: variant as u8, url: b.urls[variant].clone(), ..BrowserLoad::again(b, None) }, replay)
         };
         let reachable = self.browser().preflight(&load.url).await;
-        self.browser_finish(load, true, reachable)
+        let url = load.url.clone();
+        self.browser_finish(load, true, reachable)?;
+        if replay {
+            let loaded = lock(&self.classroom).browser.as_ref().is_some_and(|b| b.healthy() && b.url == url);
+            if loaded {
+                self.browser_video("play", None)?;
+            }
+        }
+        Ok(())
     }
 
     /// Anota el resultado de la comprobación de conexión y publica.
@@ -1238,6 +1389,8 @@ impl Core {
                 VideoCommand::Play => {
                     b.play_asked_at = Some(now_ms());
                     b.play_asked_t = b.status.video.as_ref().map(|v| v.t).unwrap_or(0.0);
+                    // El profesor quiere verlo (otra vez): ya no se retiene.
+                    b.ended_hold = false;
                 }
                 VideoCommand::Pause => b.play_asked_at = None,
                 _ => {}
@@ -1250,8 +1403,9 @@ impl Core {
             // El aviso «El video no arrancó» debe aparecer aunque la página no informe nada más.
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 let core = self.clone();
+                let wait = self.video_start_ms().max(0) as u64 + 200;
                 runtime.spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(VIDEO_START_MS as u64 + 200)).await;
+                    tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                     core.publish();
                 });
             }
@@ -1309,8 +1463,11 @@ impl Core {
     /// El anfitrión avisa lo que pasa en la página. Los avisos de una página que
     /// ya no es la abierta (otro `epoch`) se ignoran.
     pub fn on_browser_event(&self, epoch: u64, event: BrowserEvent) {
+        let mut pause = false;
+        let mut remember = None;
         let key = {
-            let mut cs = lock(&self.classroom);
+            let mut guard = lock(&self.classroom);
+            let cs = &mut *guard;
             let Some(b) = cs.browser.as_mut().filter(|b| b.epoch == epoch) else {
                 return;
             };
@@ -1327,12 +1484,30 @@ impl Core {
                     None
                 }
                 other => {
-                    note_browser_event(b, other);
+                    let noted = note_browser_event(b, other);
+                    pause = noted.pause;
+                    // El video se reproduce con una forma de abrirlo distinta de la guardada: se recuerda.
+                    if noted.playing && b.variant != b.variant_saved {
+                        if let BrowserOrigin::Item { stop } = b.origin {
+                            let resource = cs.session.as_ref().filter(|s| s.stop_index == stop).and_then(|s| s.current_item()).and_then(|i| i.resource.as_ref());
+                            if let Some(r) = resource {
+                                b.variant_saved = b.variant;
+                                remember = Some((r.id.clone(), b.variant));
+                            }
+                        }
+                    }
                     None
                 }
             }
         };
-        // Ya sin el candado: estas funciones lo vuelven a tomar y publican.
+        // Ya sin el candado de la clase: el anfitrión, la base de datos y las
+        // funciones de la clase (que lo vuelven a tomar y publican).
+        if pause {
+            self.browser().command(BrowserCommand::Video(VideoCommand::Pause));
+        }
+        if let Some((resource_id, variant)) = remember {
+            self.remember_variant(&resource_id, variant);
+        }
         match key {
             Some(BrowserKey::Blank) => {
                 let _ = self.classroom_blank(None);
@@ -1344,6 +1519,23 @@ impl Core {
                 let _ = self.classroom_prev();
             }
             None => self.publish(),
+        }
+    }
+
+    /// Guarda en el enlace la forma de abrir el video que funcionó, para que la
+    /// próxima vez se use esa primero. También en la copia de la clase en curso.
+    fn remember_variant(&self, resource_id: &str, variant: u8) {
+        // Primero la base de datos y después la clase: nunca los dos candados a la vez.
+        let saved = repo::resources::remember_link_variant(&self.db(), resource_id, variant);
+        if let Err(e) = saved {
+            eprintln!("[aula-core] no se pudo recordar la forma de abrir el video: {e}");
+            return;
+        }
+        let mut cs = lock(&self.classroom);
+        let Some(s) = cs.session.as_mut() else { return };
+        let resources = s.class.blocks.iter_mut().flat_map(|b| b.items.iter_mut()).filter_map(|i| i.resource.as_mut());
+        for r in resources.filter(|r| r.id == resource_id) {
+            r.link_opts = Some(LinkOpts { variant, ..r.link_opts.unwrap_or_default() });
         }
     }
 
@@ -1710,8 +1902,18 @@ fn sane_command(cmd: BrowserCommand) -> BrowserCommand {
     }
 }
 
+/// Lo que hay que hacer después de anotar un aviso del anfitrión.
+#[derive(Default)]
+struct Noted {
+    /// Algo empezó a reproducirse solo después de que el video terminó: hay que pausarlo.
+    pause: bool,
+    /// El video se está reproduciendo de verdad (su tiempo avanza).
+    playing: bool,
+}
+
 /// Anota en la sesión lo que avisó el anfitrión (menos teclas y cierre, que cambian la clase).
-fn note_browser_event(b: &mut BrowserSession, event: BrowserEvent) {
+fn note_browser_event(b: &mut BrowserSession, event: BrowserEvent) -> Noted {
+    let mut noted = Noted::default();
     match event {
         BrowserEvent::Status(mut status) => {
             status.url = status.url.chars().take(4000).collect();
@@ -1724,6 +1926,19 @@ fn note_browser_event(b: &mut BrowserSession, event: BrowserEvent) {
                 if b.play_asked_at.is_some() && !v.paused && (v.t - b.play_asked_t).abs() > 0.25 {
                     b.play_asked_at = None;
                 }
+                if v.ended {
+                    // Terminó: ya no se espera que arranque, y en modo video nada más empieza solo.
+                    b.play_asked_at = None;
+                    if b.video_mode() {
+                        b.ended_hold = true;
+                    }
+                } else if b.ended_hold && !v.paused {
+                    // La página siguió sola con otra cosa (el video siguiente de una lista, un anuncio).
+                    noted.pause = true;
+                } else if !v.paused {
+                    // Avanza respecto al aviso anterior de esta misma página (al cargar otra se borra).
+                    noted.playing = b.status.video.as_ref().is_some_and(|before| !before.ended && v.t > before.t + 0.2);
+                }
             }
             b.status = status;
         }
@@ -1735,10 +1950,52 @@ fn note_browser_event(b: &mut BrowserSession, event: BrowserEvent) {
         BrowserEvent::Preview => b.preview_rev += 1,
         BrowserEvent::Key(_) | BrowserEvent::Closed => {}
     }
+    noted
+}
+
+/// A dónde va una orden de video («Reproducir», «Pausar»…).
+enum VideoRoute {
+    /// Video de la biblioteca o incrustado: lo reproduce la pantalla de alumnos.
+    Stage,
+    /// Video de otra plataforma, en el navegador de la clase. `ready`: la página
+    /// está abierta y sin fallos; `private`: el profesor la mira solo él.
+    Browser { ready: bool, private: bool, playing: bool },
+    /// Una página web abierta que tiene un video.
+    Page,
+}
+
+/// Decide quién reproduce el video del punto actual. Si no es un video, lo dice.
+fn video_route(cs: &ClassroomState) -> AppResult<VideoRoute> {
+    let session = cs.session.as_ref().ok_or_else(|| AppError::user("No hay ninguna clase en curso."))?;
+    let open = cs.browser.as_ref().filter(|b| b.healthy());
+    let page_video = open.is_some_and(|b| b.status.video.is_some());
+    let not_a_video = || AppError::user("El punto actual no es un video.");
+    if cs.mode == StageMode::Browser {
+        // Navegación libre: el único video que hay es el de la página abierta.
+        return match page_video {
+            true => Ok(VideoRoute::Page),
+            false => Err(AppError::user("Esta página no tiene un video que se pueda manejar desde aquí.")),
+        };
+    }
+    let resource = session.current_item().and_then(|i| i.resource.as_ref()).ok_or_else(not_a_video)?;
+    match resource.kind {
+        ResourceKind::Video => Ok(VideoRoute::Stage),
+        ResourceKind::Link => match link_plan(resource, cs.browser_caps.is_some()) {
+            LinkPlan::Embed(_) => Ok(VideoRoute::Stage),
+            LinkPlan::Browser { kind: BrowserKind::Video { .. }, .. } => Ok(VideoRoute::Browser {
+                ready: open.is_some(),
+                private: open.is_some_and(|b| b.private && !b.shown),
+                playing: open.and_then(|b| b.status.video.as_ref()).is_some_and(|v| !v.paused && !v.ended),
+            }),
+            LinkPlan::Browser { kind: BrowserKind::Page, .. } if page_video => Ok(VideoRoute::Page),
+            _ => Err(not_a_video()),
+        },
+        _ => Err(not_a_video()),
+    }
 }
 
 /// La página abierta, para Mi pantalla.
-fn browser_view(b: &BrowserSession, place: BrowserPlace, now: i64) -> BrowserView {
+fn browser_view(b: &BrowserSession, place: BrowserPlace, now: i64, video_start_ms: i64) -> BrowserView {
     let url = if b.status.url.is_empty() { b.url.clone() } else { b.status.url.clone() };
     BrowserView {
         place,
@@ -1764,7 +2021,8 @@ fn browser_view(b: &BrowserSession, place: BrowserPlace, now: i64) -> BrowserVie
         zoom: b.zoom,
         cinema: b.cinema,
         video: b.status.video.clone(),
-        no_video_yet: b.error.is_none() && b.play_asked_at.is_some_and(|at| now - at >= VIDEO_START_MS),
+        play_asked: b.error.is_none() && b.play_asked_at.is_some(),
+        no_video_yet: b.error.is_none() && b.play_asked_at.is_some_and(|at| now - at >= video_start_ms),
         variants: b.urls.len() as u32,
         variant: b.variant as u32,
         preview_rev: b.preview_rev,
