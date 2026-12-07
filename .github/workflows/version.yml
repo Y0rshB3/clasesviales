@@ -96,7 +96,7 @@ jobs:
         with:
           owner: ${{ steps.v.outputs.owner }}
           repo: ${{ steps.v.outputs.repo }}
-          commitish: ${{ steps.v.outputs.commitish }}
+          releaseCommitish: ${{ steps.v.outputs.commitish }}
           tagName: v__VERSION__
           releaseName: Aula Digital __VERSION__
           releaseBody: ${{ steps.notas.outputs.texto }}
