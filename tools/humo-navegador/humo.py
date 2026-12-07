@@ -68,7 +68,10 @@ PDF_BYTES = os.path.getsize(os.path.join(materiales, "lectura.pdf"))
 
 env = dict(os.environ)
 env.update(DISPLAY=DISPLAY, HOME=home, HUMO_CTRL=str(CTRL), HUMO_MATERIALES=materiales, WEBKIT_DISABLE_DMABUF_RENDERER="1",
-           WEBKIT_DISABLE_COMPOSITING_MODE="1", GDK_BACKEND="x11", NO_AT_BRIDGE="1", no_proxy="127.0.0.1,localhost", LANG="es_CO.UTF-8")
+           WEBKIT_DISABLE_COMPOSITING_MODE="1", GDK_BACKEND="x11", NO_AT_BRIDGE="1", no_proxy="127.0.0.1,localhost",
+           # Una configuración regional que existe en cualquier máquina: con una que no está instalada
+           # todo queda en «C» y las herramientas de X escriben los títulos con tildes como «\\302\\267».
+           LANG="C.UTF-8", LC_ALL="C.UTF-8")
 for k, d in (("XDG_DATA_HOME", "data"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config")):
     env[k] = os.path.join(home, d)
     os.makedirs(env[k], exist_ok=True)
@@ -197,13 +200,22 @@ def wid(title):
     return out[-1] if out else None
 
 
+def sin_escapes(texto):
+    """xprop escribe los bytes que no son ASCII como «\\302\\267» si no está en UTF-8: se devuelven a letras."""
+    crudo = re.sub(rb"\\([0-3][0-7]{2})", lambda m: bytes([int(m.group(1), 8)]), texto.encode("utf-8"))
+    return crudo.decode("utf-8", "replace")
+
+
+assert sin_escapes("Aula Digital \\302\\267 P\\303\\241gina web") == "Aula Digital · Página web" == sin_escapes("Aula Digital · Página web")
+
+
 def stacking():
     """Orden de apilado (de abajo a arriba) con el título de cada ventana."""
     ids = re.findall(r"0x[0-9a-f]+", sh("xprop -root _NET_CLIENT_LIST_STACKING").stdout)
     out = []
     for i in ids:
         m = re.search(r'= "(.*)"', sh(f"xprop -id {i} _NET_WM_NAME").stdout)
-        out.append(m.group(1) if m else i)
+        out.append(sin_escapes(m.group(1)) if m else i)
     return out
 
 
@@ -213,7 +225,7 @@ def wm_state(title):
 
 
 def active():
-    return sh("xdotool getactivewindow getwindowname").stdout.strip()
+    return sin_escapes(sh("xdotool getactivewindow getwindowname").stdout.strip())
 
 
 def ventanas():
