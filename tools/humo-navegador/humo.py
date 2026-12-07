@@ -74,6 +74,11 @@ for k, d in (("XDG_DATA_HOME", "data"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFI
     os.makedirs(env[k], exist_ok=True)
 for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "WAYLAND_DISPLAY"):
     env.pop(k, None)
+# Sin servicios del escritorio: en una máquina con sesión de D-Bus (la de GitHub), GTK y WebKit
+# les preguntan cosas al portal, a dconf o a gvfs, que ahí no contestan y frenan el arranque.
+env["XDG_RUNTIME_DIR"] = os.path.join(home, "run")
+os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
+env.update(DBUS_SESSION_BUS_ADDRESS="disabled:", GTK_USE_PORTAL="0", GIO_USE_VFS="local", GSETTINGS_BACKEND="memory")
 
 procs = []
 
@@ -92,14 +97,42 @@ time.sleep(0.8)
 applog = open(os.path.join(OUT, "app.log"), "w")
 app = subprocess.Popen([BIN], env=env, stdout=applog, stderr=subprocess.STDOUT, cwd=OUT)
 procs.append(app)
+
+
+def cola_del_registro(lineas=80):
+    """Lo último que escribió la aplicación (el informe de GitHub solo muestra esta salida)."""
+    try:
+        applog.flush()
+        texto = open(os.path.join(OUT, "app.log"), errors="replace").read().splitlines()
+    except OSError as e:
+        texto = [f"(no se pudo leer app.log: {e})"]
+    say(f"\n--- app.log (últimas {min(lineas, len(texto))} de {len(texto)} líneas) ---")
+    for linea in texto[-lineas:]:
+        say("  " + linea[:600])
+    say("--- fin de app.log ---")
+
+
 sock = None
-for _ in range(150):
+t0 = time.time()
+# La primera vez que arranca WebKit en una máquina fría puede tardar: se espera con paciencia.
+while time.time() - t0 < 180 and app.poll() is None:
     try:
         sock = socket.create_connection(("127.0.0.1", CTRL), timeout=1)
         break
     except OSError:
         time.sleep(0.2)
-assert sock, "la aplicación de humo no abrió el puerto de control"
+say(f"arranque de la aplicación: {time.time() - t0:.1f} s")
+if not sock:
+    say("LA APLICACIÓN DE HUMO NO ABRIÓ EL PUERTO DE CONTROL · código de salida:", app.poll())
+    say(sh("ps -eo pid,etimes,stat,args | grep -i -E 'humo|webkit|xvfb|openbox' | grep -v grep").stdout)
+    say(sh("xwininfo -root -tree | head -40").stdout)
+    cola_del_registro(200)
+    for p in reversed(procs):
+        try:
+            p.terminate()
+        except Exception:
+            pass
+    sys.exit(1)
 sock.settimeout(40)
 rf = sock.makefile("r")
 
@@ -999,6 +1032,8 @@ except Exception as e:
     say(traceback.format_exc())
     fallas.append("la prueba se interrumpió")
 finally:
+    if fallas:
+        cola_del_registro()
     say("\nRESULTADO:", f"TODO PASA ({total} comprobaciones)" if not fallas else f"{len(fallas)} FALLAS de {total}: {fallas}")
     try:
         if app.poll() is None:
