@@ -49,12 +49,13 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 
 - ¿Tiene un PowerPoint? Arrástrelo tal cual: se convierte solo (ver la sección siguiente).
 - Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).
-- **Videos de YouTube o Vimeo:** en Materiales → **Agregar enlace**, pegue la dirección del video. En clase se ve **dentro de Aula Digital**, en el proyector, y se controla desde Mi pantalla con **Reproducir**, **Pausar**, **±10 s** y el volumen, como un video propio. Si el enlace dice dónde empezar (por ejemplo, `?t=90`), empieza ahí. Necesita Internet; si algo falla, el botón **Navegador** lo abre aparte.
+- **Videos de YouTube o Vimeo:** en Materiales → **Agregar enlace**, pegue la dirección del video. En clase se ve **dentro de Aula Digital**, en el proyector, y se controla desde Mi pantalla con **Reproducir**, **Pausar**, **±10 s** y el volumen, como un video propio. Si el enlace dice dónde empezar (por ejemplo, `?t=90`), empieza ahí. Necesita Internet; si el video no se deja ver ahí, el botón **Abrir como página** lo muestra en la pantalla de alumnos de otra forma (sección 6 bis).
 
   ![Enlace de video](capturas/50-enlace-video.jpg)
 - **¿Se equivocó de enlace?** En Materiales, pulse el **lápiz** del enlace: puede cambiar el **nombre** y también la **dirección**. Las clases que lo usan toman el enlace corregido solas, sin volver a armarlas.
 
   ![Editar enlace](capturas/53-editar-enlace.jpg)
+- **Videos de Facebook, TikTok o Instagram y páginas web:** se agregan igual, con **Agregar enlace** (también desde el editor de la clase, en **Material**). En clase se ven en la pantalla de alumnos: vea la sección 6 bis.
 - **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
 
 ### Ordenar los materiales por tema
@@ -327,6 +328,94 @@ Así lo ven los alumnos:
 
 ---
 
+## 6 bis. Páginas web y videos de Facebook y otras plataformas
+
+Los videos de **Facebook, TikTok, Instagram** y otras plataformas, y cualquier **página web** (una página oficial, un mapa, una búsqueda), se ven **en la pantalla de alumnos**, dentro de Aula Digital. Usted los maneja desde Mi pantalla, sin mostrar otra ventana. Necesitan Internet.
+
+### Agregar el enlace
+
+1. En **Materiales** (o en el editor de la clase, en **Material**) pulse **Agregar enlace**.
+2. Pegue la dirección. Aula Digital le dice qué es y cómo se verá: «Video de Facebook: se verá en la pantalla de alumnos», «Página web: se verá en la pantalla de alumnos»…
+3. Póngale un nombre y pulse **Agregar**.
+
+![Agregar un enlace a una página web](capturas/72-enlace-pagina-web.jpg)
+
+### Una página web en clase
+
+Al llegar a ese punto, los alumnos ven una tarjeta con el nombre. **Nada se abre solo.**
+
+![Página web en la clase](capturas/74-pagina-web-en-clase.jpg)
+
+- **Mostrar a los alumnos:** la página se abre en la pantalla de alumnos, a pantalla completa.
+- **Ver solo yo:** la página se abre en su pantalla, sin sonido, para revisarla antes (cerrar un aviso, llegar a la parte que quiere mostrar). Los alumnos siguen viendo la tarjeta. Después pulse **Mostrar a los alumnos**: es la misma página, en el mismo lugar.
+  - La página se abre en una ventana aparte, encima de Mi pantalla. Si tapa los botones, **Mostrar a los alumnos** está también en la barra de abajo; la ventana se puede mover arrastrándola por su borde de arriba.
+
+| Lo que ven los alumnos antes | «Ver solo yo» |
+|---|---|
+| ![Tarjeta de la página](capturas/75-alumnos-tarjeta-pagina-web.jpg) | ![Solo en su pantalla](capturas/77-pagina-web-solo-yo.jpg) |
+
+Mientras la página se muestra, usted la maneja desde Mi pantalla:
+
+![Página web mostrándose](capturas/76-pagina-web-mostrando.jpg)
+
+- **Subir** y **Bajar** (o las flechas **↑** y **↓** del teclado) mueven la página. **Letra +** y **Letra −** cambian el tamaño.
+- **Atrás**, **Adelante** y **Recargar**, como en cualquier navegador.
+- En la caja, escriba **otra dirección o lo que quiere buscar** y pulse **Ir**.
+- En el recuadro ve una **foto de lo que ven los alumnos**. Puede hacer **clic** sobre ella y usar la **rueda del ratón**. También puede llevar el ratón a la pantalla de alumnos y hacer clic allí.
+- **Traer a mi pantalla** la deja solo para usted. **Cerrar la página** la cierra.
+- **Ocultar pantalla** (tecla **B**) esconde la página y **apaga su sonido** al instante. **Siguiente** la cierra y sigue con la clase.
+
+### Un video de Facebook, TikTok, Instagram…
+
+Pulse **Reproducir**: el video se abre en la pantalla de alumnos y se ve **solo el video**, sin el resto de la página. Se maneja como cualquier otro video: **Pausar**, **±10 segundos** y **Volumen**.
+
+![Video de Facebook](capturas/81-video-de-facebook.jpg)
+
+- **Ver solo yo** lo abre en su pantalla, sin sonido, para revisarlo antes.
+- **¿El video no arranca?** A los pocos segundos Aula Digital le avisa. Pulse **Probar de otra forma**. Si el video pide iniciar sesión o cerrar un aviso, use **Ver solo yo**, resuélvalo en su pantalla y después **Mostrar a los alumnos**. Como último recurso, **Abrir en otro navegador**.
+
+  ![El video no arrancó](capturas/80-video-no-arranco.jpg)
+- Con un video de **YouTube o Vimeo** que no se deja ver, pulse **Abrir como página**.
+- El video puede ser privado o haber sido borrado: pruébelo antes de la clase. Si tiene permiso para descargarlo, es más seguro agregarlo como archivo MP4, que no depende de Internet.
+
+### Buscar algo que no tenía preparado: «Navegador»
+
+Durante la clase, pulse **Navegador** (abajo, junto a **Pausa**). Escriba una dirección o lo que quiere buscar y pulse **Ir**, o use los botones **Google**, **Google Maps** y **YouTube**.
+
+![Navegador](capturas/82-navegador-busqueda.jpg)
+
+La página se abre **primero solo para usted**. Cuando quiera, pulse **Mostrar a los alumnos**. **Volver al contenido** la cierra y la clase sigue donde iba.
+
+### Si no hay Internet
+
+Aula Digital lo avisa en su pantalla y en la de alumnos, y no se muestra ninguna página de error. Pulse **Reintentar** cuando vuelva la conexión. El resto de la clase sigue funcionando.
+
+| Mi pantalla | Pantalla de alumnos |
+|---|---|
+| ![Sin Internet](capturas/78-pagina-web-sin-internet.jpg) | ![Sin Internet, alumnos](capturas/79-alumnos-sin-internet.jpg) |
+
+### Elegir cómo se abre un enlace
+
+En Materiales, pulse el **lápiz** del enlace y elija en **Cómo abrirlo**:
+
+- **Automático:** Aula Digital decide (es lo normal).
+- **Como video (solo el video):** para una página cualquiera que tiene un video.
+- **Como página web:** para ver la página completa.
+- **Fuera de la aplicación (otro navegador):** si ese enlace da problemas.
+
+![Cómo abrirlo](capturas/73-como-abrir-el-enlace.jpg)
+
+### Para tener en cuenta
+
+- El navegador de la clase **no es su Chrome ni su Edge**: no tiene sus cuentas ni su historial. **No abra sus cuentas personales** en él si el computador es compartido.
+- Aula Digital **no descarga archivos** de Internet ni deja que las páginas usen la cámara, el micrófono o la ubicación.
+- En **Ajustes → Páginas web en clase** puede **borrar lo que recuerda el navegador de la clase** (cuentas abiertas y avisos aceptados).
+- **Si algo no funciona bien en su equipo**, apague ahí **Mostrar páginas web dentro de la aplicación**: los enlaces vuelven a abrirse en el navegador del computador, como antes.
+
+![Ajustes: páginas web en clase](capturas/83-ajustes-paginas-web.jpg)
+
+---
+
 ## 7. Preguntas con celular
 
 1. En la clase, en el panel **Preguntas con celular**, pulse **Activar**. El proyector muestra un **código QR** y un **código de 4 números**.
@@ -454,3 +543,4 @@ Todo lo que propone queda como **borrador** que usted revisa y aprueba: **no es 
 | ← · RePág | Anterior |
 | B · . | Ocultar o mostrar la pantalla de alumnos |
 | Espacio | Reproducir o pausar el video |
+| ↑ · ↓ | Subir o bajar la página web que está abierta |
