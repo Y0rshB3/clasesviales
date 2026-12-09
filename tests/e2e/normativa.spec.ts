@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { resolve } from 'node:path'
-import { openApp } from './fixtures'
+import { goTo, openApp } from './fixtures'
 
 const SHOTS = resolve('docs/capturas')
 const SITE = 'http://127.0.0.1:11997'
@@ -391,6 +391,110 @@ test.describe.serial('Normativa: traer artículos y resumirlos', () => {
     await invoke(teacher, 'classroom.start', { classId: cls.id })
     await invoke(teacher, 'classroom.show')
     await expect(audience.getByTestId('audience-stage')).toContainText('Sección 2.1 · Velocidad de prueba')
+    await invoke(teacher, 'classroom.end')
+    await audience.close()
+  })
+
+  test('8. Traer de nuevo el mismo manual no duplica, y «Ya revisé todo»', async () => {
+    // El profesor ya trabajó sobre una sección: la marcó como favorita.
+    const seguro = teacher.getByTestId('article-card').filter({ hasText: 'El seguro de prueba' })
+    await seguro.getByTestId('article-favorite').click()
+    await expect(seguro.getByTestId('article-favorite')).toHaveAttribute('aria-pressed', 'true')
+
+    // Vuelve a traer el mismo manual: la aplicación reconoce la guía que ya tiene.
+    await teacher.getByTestId('import-law').click()
+    await teacher.getByTestId('law-url').fill(`${SITE}/Manual_de_prueba_para_conducir.pdf`)
+    await teacher.getByTestId('law-fetch').click()
+    await expect(teacher.getByTestId('law-found')).toContainText('11 secciones', { timeout: 20_000 })
+    await expect(teacher.getByTestId('law-existing-note')).toContainText('Ya tiene «Manual de prueba para conducir»')
+    await expect(teacher.getByTestId('law-existing-note')).toContainText('nada se duplica')
+    await teacher.getByTestId('law-select-all').click()
+    await shot(teacher, '84-traer-de-nuevo-sin-duplicar')
+    await teacher.getByTestId('law-save').click()
+    await expect(teacher.getByText('11 secciones quedaron igual.').last()).toBeVisible()
+    await expect(teacher.getByTestId('tab-articles')).toContainText('Secciones (11)')
+    await expect(seguro.getByTestId('article-favorite')).toHaveAttribute('aria-pressed', 'true')
+    const guides = ((await invoke(teacher, 'legal.sources')) as { name: string; kind: string }[]).filter((s) => s.kind === 'guide')
+    expect(guides).toHaveLength(1)
+
+    // «Ya revisé todo»: de una vez, con una pregunta antes.
+    await expect(teacher.getByTestId('article-card').nth(1)).toContainText('Pendiente de validación')
+    await teacher.getByTestId('validate-all').click()
+    await expect(teacher.getByTestId('validate-all-confirm')).toBeVisible()
+    await shot(teacher, '85-ya-revise-todo')
+    await teacher.getByTestId('validate-all-confirm').click()
+    await expect(teacher.getByText('quedaron como validados').last()).toBeVisible()
+    await expect(teacher.getByTestId('validate-all')).toHaveCount(0)
+    await expect(teacher.getByTestId('article-card').filter({ hasText: 'Pendiente de validación' })).toHaveCount(0)
+    await expect(teacher.getByTestId('article-card').nth(1)).toContainText('Validada')
+  })
+
+  test('9. Un manual largo: temas plegables y una sección larga por pantallas en el proyector', async () => {
+    const guide = ((await invoke(teacher, 'legal.sources')) as { id: string; kind: string }[]).find((s) => s.kind === 'guide')!
+    // Un capítulo más, con una sección larga (como las del manual oficial) y otras cortas.
+    const long = Array.from({ length: 30 }, (_, i) => `Párrafo ${i + 1} de prueba: al conducir se respetan las señales, se cede el paso al peatón y se mantiene una distancia segura con el vehículo de adelante.`).join('\n')
+    const extra = [
+      { number: '3.1', title: 'Conducción segura de prueba', text: long },
+      ...Array.from({ length: 5 }, (_, i) => ({ number: `3.${i + 2}`, title: `Tema corto ${i + 1}`, text: `Texto corto de prueba ${i + 1}.` })),
+    ].map((d) => ({ ...d, category: '3. Seguridad de prueba', modifications: '', page: null }))
+    const report = await invoke(teacher, 'legal.importArticles', { target: { sourceId: guide.id, newSource: null }, articles: extra })
+    expect(report).toMatchObject({ added: 6, updated: 0, unchanged: 0 })
+    await teacher.reload()
+    await teacher.locator('.list-item', { hasText: 'Manual de prueba para conducir' }).click()
+    await expect(teacher.getByTestId('tab-articles')).toContainText('Secciones (17)')
+
+    // Con tantas secciones, los temas del índice llegan plegados.
+    const groups = teacher.getByTestId('law-group')
+    await expect(groups.filter({ hasText: '3. Seguridad de prueba' })).toContainText('6 entradas · 6 por revisar')
+    await expect(groups.first()).toHaveAttribute('aria-expanded', 'false')
+    await expect(teacher.getByTestId('article-card')).toHaveCount(0)
+    await shot(teacher, '86-normativa-temas-plegados')
+    await groups.filter({ hasText: '3. Seguridad de prueba' }).click()
+    await expect(teacher.getByTestId('article-card')).toHaveCount(6)
+    await teacher.getByTestId('toggle-groups').click()
+    await expect(teacher.getByTestId('article-card')).toHaveCount(17)
+    // Buscar no depende de tildes ni mayúsculas.
+    await teacher.getByLabel('Buscar artículos').fill('CONDUCCION segura')
+    await expect(teacher.getByTestId('article-card')).toHaveCount(1)
+    await expect(teacher.getByTestId('article-card')).toContainText('Conducción segura de prueba')
+    await teacher.getByLabel('Buscar artículos').fill('')
+
+    // En clase: la sección larga no se corta ni se achica, se pasa por pantallas.
+    const art = ((await invoke(teacher, 'legal.articles', { search: 'Conducción segura de prueba' })) as { id: string }[])[0]
+    const cls = await invoke(teacher, 'classes.create', { title: 'Clase con una sección larga', templateId: 'builtin:empty' })
+    await invoke(teacher, 'items.add', { blockId: cls.blocks[0].id, itemType: 'article', refId: art.id })
+    const audience = await (await teacher.context().browser()!.newContext({ viewport: { width: 1280, height: 720 } })).newPage()
+    await audience.goto('/audience.html')
+    await invoke(teacher, 'classroom.start', { classId: cls.id })
+    await invoke(teacher, 'classroom.show')
+    await goTo(teacher, '/en-clase')
+    const stage = audience.getByTestId('audience-stage')
+    await expect(stage).toContainText('Sección 3.1 · Conducción segura de prueba')
+    const pageMark = stage.getByTestId('article-page')
+    await expect(pageMark).toHaveText(/^1 de \d+$/)
+    const total = Number((await pageMark.textContent())!.split(' de ')[1])
+    expect(total).toBeGreaterThanOrEqual(3)
+    await expect(stage).toContainText('Párrafo 1 de prueba')
+    await expect(stage).not.toContainText('Párrafo 30 de prueba')
+    // El texto cabe en su sitio (nada queda cortado por debajo).
+    const fits = () => stage.getByTestId('article-body').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)
+    expect(await fits()).toBe(true)
+    await expect(teacher.getByTestId('page-label')).toHaveText(`Texto: pantalla 1 de ${total}`)
+    await shot(audience, '87-alumnos-seccion-por-pantallas')
+    await shot(teacher, '88-mi-pantalla-seccion-por-pantallas')
+
+    // «Siguiente» pasa de pantalla; al llegar a la última, el texto termina.
+    await teacher.getByTestId('next').click()
+    await expect(pageMark).toHaveText(`2 de ${total}`)
+    await expect(stage).not.toContainText('Párrafo 1 de prueba:')
+    expect(await fits()).toBe(true)
+    await teacher.getByLabel('Pantalla anterior del texto').click()
+    await expect(pageMark).toHaveText(`1 de ${total}`)
+    for (let i = 1; i < total; i++) await teacher.getByLabel('Pantalla siguiente del texto').click()
+    await expect(pageMark).toHaveText(`${total} de ${total}`)
+    await expect(stage).toContainText('Párrafo 30 de prueba')
+    await expect(teacher.getByLabel('Pantalla siguiente del texto')).toBeDisabled()
+    expect(await fits()).toBe(true)
     await invoke(teacher, 'classroom.end')
     await audience.close()
   })

@@ -1,0 +1,5 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>PAGINA QUE PIDE PERMISOS</title></head>
+<body style="font-family:sans-serif;font-size:28px"><h1>Quiero saber dónde está</h1><p id="r">esperando…</p>
+<script>window.permiso=null;function fin(x){window.permiso=x;document.getElementById('r').textContent=x}
+try{navigator.geolocation.getCurrentPosition(function(){fin('CONCEDIDO')},function(e){fin('NEGADO '+e.code)},{timeout:4000})}catch(e){fin('NEGADO exc')}
+try{if(window.Notification&&Notification.requestPermission)Notification.requestPermission().then(function(p){window.avisos=p},function(){window.avisos='error'})}catch(e){window.avisos='exc'}</script></body></html>

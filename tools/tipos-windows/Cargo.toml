@@ -1,0 +1,21 @@
+# Comprobación de tipos de la parte de Windows del navegador de la clase (ver LEEME.md).
+# Incluye `src-tauri/src/navegador_win.rs` con `#[path]` y lo compara con las MISMAS versiones
+# de Tauri, webview2-com y windows que usa la aplicación (su Cargo.lock sale del de la raíz).
+#
+# No forma parte del espacio de trabajo de la raíz (tiene el suyo, vacío).
+[package]
+name = "tipos-windows"
+description = "Comprueba de tipos, desde Linux, el código de WebView2 del navegador de la clase"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+tauri = { version = "~2.12", features = [] }
+
+# Las mismas que `src-tauri/Cargo.toml`.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Archive, CircleCheck, Copy, Download, ExternalLink, FileInput, KeyRound, Monitor, Moon, Pencil, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
+import { Archive, CircleCheck, Copy, Download, ExternalLink, FileInput, Globe, KeyRound, Monitor, Moon, Pencil, RefreshCw, ShieldCheck, Smartphone, Sparkles, Sun, Trash2, Upload, Wifi } from 'lucide-vue-next'
 import type { AiStatus, AppInfo, BackupManifest, ConverterStatus, MonitorInfo, TrashItem } from '@shared/types'
 import { formatDateTime } from '@shared/format'
 import { platform } from '@shared/platform'
@@ -193,6 +193,10 @@ async function deleteAnswers() {
   const n = await ui.attempt(() => api.sessions.deleteStudentAnswers())
   if (n != null) ui.toast(`Se borraron ${n} respuestas guardadas por alumno.`, 'ok')
 }
+/** «Borrar lo que recuerda el navegador de la clase»: cuentas abiertas y avisos aceptados en las páginas web. */
+async function clearBrowserData() {
+  if ((await ui.attempt(() => api.browser.clearData())) !== undefined) ui.toast('Listo: el navegador de la clase ya no recuerda cuentas ni avisos.', 'ok')
+}
 async function clearAiHistory() {
   if ((await ui.attempt(() => api.ai.clearHistory())) != null) ui.toast('Historial del asistente borrado.', 'ok')
 }
@@ -258,6 +262,26 @@ async function clearAiHistory() {
         <span class="small spacer">{{ converter?.message }}</span>
         <button class="btn btn-sm" @click="refreshConverter"><RefreshCw :size="16" /> Volver a buscar</button>
       </div>
+    </section>
+
+    <section id="paginas-web" class="card col" data-testid="browser-settings">
+      <div class="row"><Globe :size="22" /><h2>Páginas web en clase</h2></div>
+      <p class="small muted">
+        Las páginas web y los videos de Facebook, TikTok, Instagram y otras plataformas se ven dentro de Aula Digital, en la pantalla de
+        alumnos, y usted los maneja desde Mi pantalla. Necesitan Internet.
+      </p>
+      <label class="check">
+        <input type="checkbox" :checked="s.browserEnabled" data-testid="browser-enabled" @change="update({ browserEnabled: ($event.target as HTMLInputElement).checked })" />
+        Mostrar páginas web dentro de la aplicación
+      </label>
+      <p class="hint" style="margin: 0">
+        Si algo no funciona bien en este equipo, apague esta opción: los enlaces volverán a abrirse en el navegador del computador, como antes.
+      </p>
+      <div class="row">
+        <button class="btn" data-testid="browser-clear" @click="clearBrowserData">Borrar lo que recuerda el navegador de la clase</button>
+        <span class="small muted spacer">Borra las cuentas abiertas y los avisos aceptados en las páginas web.</span>
+      </div>
+      <p class="hint" style="margin: 0">No abra sus cuentas personales en el navegador de la clase si el computador es compartido. <RouterLink to="/ayuda/paginas-web">Ver guía</RouterLink></p>
     </section>
 
     <section id="celulares" class="card col">

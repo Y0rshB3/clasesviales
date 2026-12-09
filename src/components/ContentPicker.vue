@@ -11,6 +11,7 @@ import { resourceKinds, validationStatuses } from '@/texts/es'
 import Modal from './Modal.vue'
 import { articleName } from '@shared/lawFormat'
 import QuestionEditor from './QuestionEditor.vue'
+import LinkDialog from './LinkDialog.vue'
 import PasteQuestionsDialog from './PasteQuestionsDialog.vue'
 
 const props = defineProps<{ initialTab: ItemType; blockTitle: string }>()
@@ -28,6 +29,7 @@ const questions = ref<Question[]>([])
 const articles = ref<LegalArticle[]>([])
 const creating = ref(false)
 const pasting = ref(false)
+const addingLink = ref(false)
 
 async function load() {
   const s = search.value || undefined
@@ -59,6 +61,12 @@ async function importNew() {
   if (added.length) emit('add', 'resource', added.map((r) => r.id))
 }
 
+/** Un enlace nuevo (video o página web) queda en Materiales y entra de una vez a la parte. */
+function onLinkSaved(r: Resource) {
+  addingLink.value = false
+  emit('add', 'resource', [r.id])
+}
+
 function onCreated(ids: string[]) {
   creating.value = false
   pasting.value = false
@@ -78,7 +86,10 @@ const count = computed(() => selected.value.length)
     </div>
     <div class="row">
       <input v-model="search" class="input spacer" placeholder="Buscar…" aria-label="Buscar" />
-      <button v-if="tab === 'resource'" class="btn" data-testid="picker-import" @click="importNew"><Upload :size="18" /> Agregar archivos nuevos</button>
+      <template v-if="tab === 'resource'">
+        <button class="btn" data-testid="picker-import" @click="importNew"><Upload :size="18" /> Agregar archivos nuevos</button>
+        <button class="btn" data-testid="picker-link" @click="addingLink = true"><Link :size="18" /> Agregar enlace</button>
+      </template>
       <template v-if="tab === 'question'">
         <button class="btn" @click="creating = true"><Plus :size="18" /> Crear pregunta</button>
         <button class="btn" @click="pasting = true"><ClipboardPaste :size="18" /> Pegar preguntas</button>
@@ -105,7 +116,7 @@ const count = computed(() => selected.value.length)
           </span>
           <span v-if="r.status !== 'ok'" class="badge badge-danger">{{ r.status === 'missing' ? 'Falta el archivo' : 'No se reproduce' }}</span>
         </label>
-        <p v-if="!resources.length" class="empty">{{ tag ? `No hay materiales en el tema «${tag}».` : 'No hay materiales. Use «Agregar archivos nuevos».' }}</p>
+        <p v-if="!resources.length" class="empty">{{ tag ? `No hay materiales en el tema «${tag}».` : 'No hay materiales. Use «Agregar archivos nuevos» o «Agregar enlace».' }}</p>
       </template>
       <template v-if="tab === 'question'">
         <label v-for="q in questions" :key="q.id" class="list-item clickable check" :data-testid="`pick-question`">
@@ -137,6 +148,7 @@ const count = computed(() => selected.value.length)
       </button>
     </template>
     <QuestionEditor v-if="creating" @close="creating = false" @saved="(q) => onCreated([q.id])" />
+    <LinkDialog v-if="addingLink" @close="addingLink = false" @saved="onLinkSaved" />
     <PasteQuestionsDialog v-if="pasting" @close="pasting = false" @created="(qs) => onCreated(qs.map((q) => q.id))" />
   </Modal>
 </template>

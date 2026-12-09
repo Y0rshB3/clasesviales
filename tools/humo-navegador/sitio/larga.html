@@ -1,0 +1,16 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>PAGINA LARGA</title>
+<style>body{font-family:sans-serif;font-size:22px;margin:24px}h1{background:#065f46;color:#fff;padding:14px}a,button,input{font-size:24px;margin:8px;display:inline-block}</style></head>
+<body><h1>PÁGINA WEB EXTERNA (X-Frame-Options: DENY)</h1>
+<a id="enlace" href="/pagina2.html">Enlace normal</a>
+<a id="blank" href="/pagina2.html?via=blank" target="_blank">Enlace que abre ventana nueva</a>
+<button id="abrir" onclick="window.open('/pagina2.html?via=open')">window.open</button>
+<button id="boton" onclick="this.textContent='CLIC '+(++window.n)">Botón</button>
+<form action="/pagina2.html" method="get"><input id="campo" name="q" placeholder="buscar"><button id="buscar">Buscar</button></form>
+<p>isTrusted del último clic: <b id="trusted">-</b> · ruedas: <b id="ruedas">0</b></p>
+<div id="parrafos"></div><p id="fin">FIN</p>
+<script>
+window.n = 0; window.marca = 'M' + Date.now(); window.ruedas = 0
+document.addEventListener('click', function (e) { document.getElementById('trusted').textContent = String(e.isTrusted) }, true)
+document.addEventListener('wheel', function () { document.getElementById('ruedas').textContent = String(++window.ruedas) }, { passive: true })
+for (var i = 1; i <= 120; i++) { var p = document.createElement('p'); p.textContent = 'Párrafo ' + i + '. Las señales reglamentarias indican prohibiciones, obligaciones o restricciones.'; document.getElementById('parrafos').appendChild(p) }
+</script></body></html>

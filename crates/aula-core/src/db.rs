@@ -289,6 +289,12 @@ const MIGRATIONS: &[&str] = &[
         deleted_at INTEGER
     );
     "#,
+    // v9 — cómo abrir cada enlace en clase («Cómo abrirlo») y la forma de abrir un
+    // video de otra plataforma que funcionó la última vez. JSON:
+    // {"mode":"auto|video|page|external","variant":0}. Vacío: automático.
+    r#"
+    ALTER TABLE resources ADD COLUMN link_opts TEXT;
+    "#,
 ];
 
 pub fn schema_version() -> i32 {
@@ -332,6 +338,26 @@ pub fn open_in_memory() -> AppResult<Connection> {
 fn configure(conn: &Connection) -> AppResult<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(Duration::from_secs(5))?;
+    register_functions(conn)?;
+    Ok(())
+}
+
+/// Funciones propias para las consultas. `sin_tildes(texto)`: minúsculas y sin
+/// tildes, para que «senales» encuentre «Señales» (el `LIKE` de SQLite solo ignora
+/// mayúsculas en las letras sin tilde). Hay que registrarla en cada conexión.
+pub fn register_functions(conn: &Connection) -> AppResult<()> {
+    use rusqlite::functions::FunctionFlags;
+    conn.create_scalar_function("sin_tildes", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        Ok(match ctx.get_raw(0) {
+            rusqlite::types::ValueRef::Text(t) => Some(crate::util::fold(&String::from_utf8_lossy(t))),
+            rusqlite::types::ValueRef::Null => None,
+            other => Some(crate::util::fold(&match other {
+                rusqlite::types::ValueRef::Integer(i) => i.to_string(),
+                rusqlite::types::ValueRef::Real(f) => f.to_string(),
+                _ => String::new(),
+            })),
+        })
+    })?;
     Ok(())
 }
 
@@ -449,6 +475,58 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(only, vec![("deck".into(), 0), ("pdf".into(), 0), ("ppt".into(), 1)]);
+    }
+
+    #[test]
+    fn los_enlaces_de_la_version_8_siguen_iguales_y_ganan_como_abrirlo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aula.sqlite3");
+        {
+            // Versión 8: un enlace a una página, un video de Facebook y un PDF, usados en una clase.
+            let conn = Connection::open(&path).unwrap();
+            let mut batch = String::from("BEGIN;\n");
+            for m in &MIGRATIONS[..8] {
+                batch.push_str(m);
+            }
+            batch.push_str("PRAGMA user_version = 8;\nCOMMIT;");
+            conn.execute_batch(&batch).unwrap();
+            conn.execute_batch(
+                r#"INSERT INTO classes (id, title, created_at, updated_at) VALUES ('c', 'Clase', 1, 1);
+                   INSERT INTO class_blocks (id, class_id, title, kind, position) VALUES ('b', 'c', 'Parte', 'content', 0);
+                   INSERT INTO resources (id, kind, title, url, imported_at) VALUES ('pagina', 'link', 'Consulta', 'https://www.runt.gov.co/consulta', 1);
+                   INSERT INTO resources (id, kind, title, url, imported_at) VALUES ('video', 'link', 'Glorietas', 'https://www.facebook.com/reel/1195289147628387', 2);
+                   INSERT INTO resources (id, kind, title, rel_path, sha256, imported_at) VALUES ('pdf', 'pdf', 'Lectura', 'a.pdf', 'a', 3);
+                   INSERT INTO block_items (id, block_id, item_type, resource_id, position) VALUES ('i', 'b', 'resource', 'video', 0);"#,
+            )
+            .unwrap();
+        }
+        let backups = dir.path().join("backups");
+        let conn = open(&path, &backups).unwrap();
+        let v: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(v, schema_version());
+        assert!(schema_version() >= 9);
+        // La columna nueva existe y está vacía: todos los enlaces quedan en «Automático».
+        let empty: i32 = conn.query_row("SELECT count(*) FROM resources WHERE link_opts IS NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(empty, 3);
+        // Los materiales se leen como antes, y los enlaces dicen qué son.
+        use crate::models::{LinkMode, LinkTargetKind};
+        use crate::repo::resources::get_resource;
+        let page = get_resource(&conn, "pagina").unwrap();
+        assert_eq!(page.url.as_deref(), Some("https://www.runt.gov.co/consulta"));
+        assert_eq!(page.link_opts.map(|o| (o.mode, o.variant)), Some((LinkMode::Auto, 0)));
+        assert_eq!(page.link_info.as_ref().map(|i| (i.target, i.label.as_str())), Some((LinkTargetKind::Page, "Página web")));
+        let video = get_resource(&conn, "video").unwrap();
+        assert_eq!(video.usage_count, 1, "la clase sigue usando el enlace");
+        assert_eq!(video.link_info.as_ref().map(|i| (i.target, i.label.as_str())), Some((LinkTargetKind::BrowserVideo, "Video de Facebook")));
+        let pdf = get_resource(&conn, "pdf").unwrap();
+        assert!(pdf.link_opts.is_none() && pdf.link_info.is_none(), "solo los enlaces tienen «Cómo abrirlo»");
+        // Se guardó una copia antes de actualizar.
+        assert!(std::fs::read_dir(&backups).unwrap().count() >= 1);
+        // Y lo que se guarde ahora se vuelve a leer.
+        conn.execute(r#"UPDATE resources SET link_opts = '{"mode":"external","variant":0}' WHERE id = 'video'"#, []).unwrap();
+        let video = get_resource(&conn, "video").unwrap();
+        assert_eq!(video.link_opts.map(|o| o.mode), Some(LinkMode::External));
+        assert_eq!(video.link_info.map(|i| i.target), Some(LinkTargetKind::External));
     }
 
     #[test]

@@ -27,12 +27,19 @@ Aplicación de escritorio para Windows que permite a un profesor de clases teór
 | **Asistente IA guiado, opcional y gratis** (Ollama local o Gemini): pregunta «¿Qué quiere hacer?» y arma una clase completa paso a paso (plan, diapositivas y preguntas); todo es borrador que el profesor revisa | Todo en español, autoguardado y tema claro u oscuro |
 | **Demostración** con contenido de ejemplo, que se borra al salir | Funciona **sin Internet**: la red local del aula basta para los celulares |
 | **Versiones nuevas**: avisa, muestra qué trae y se actualiza cuando el profesor decide, con copia de seguridad antes | **Sugerencias**: ideas o problemas que se guardan y se envían por WhatsApp, correo o copiando el texto |
+| **Videos de Facebook, TikTok, Instagram y otras plataformas** en la pantalla de alumnos, solo el video, manejados desde Mi pantalla como cualquier video (necesita Internet) | **Páginas web y «Navegador»**: una página oficial, un mapa o una búsqueda se ven en la pantalla de alumnos cuando el profesor lo decide («Mostrar a los alumnos» o «Ver solo yo»); la tecla B las oculta y les apaga el sonido |
 
 ## Capturas
 
 | Diapositivas propias | Lo que ven los alumnos | PowerPoint convertido |
 |---|---|---|
 | ![Editor de diapositivas](docs/capturas/32-editor-diapositivas.jpg) | ![Diapositiva en el proyector](docs/capturas/35-alumnos-diapositiva.jpg) | ![PowerPoint en Materiales](docs/capturas/31-powerpoint-convertido.jpg) |
+
+| Página web en clase | Mostrándola a los alumnos | Video de otra plataforma |
+|---|---|---|
+| ![Página web en clase](docs/capturas/74-pagina-web-en-clase.jpg) | ![Página web mostrándose](docs/capturas/76-pagina-web-mostrando.jpg) | ![Video de Facebook](docs/capturas/81-video-de-facebook.jpg) |
+
+*En estas tres capturas el navegador de la clase es simulado: la «página» es una imagen de prueba, no un sitio real.*
 
 | Preparar | Dictar | Celular |
 |---|---|---|
@@ -45,13 +52,18 @@ Todas las capturas están en [`docs/capturas/`](docs/capturas). Las genera autom
 
 **MVP completo (Hitos 1 a 8 del [plan](docs/PLAN_MAESTRO.md)) más PowerPoint, diapositivas propias y demostración, con pruebas automáticas en verde.** Falta probarlo en un Windows real con un proyector físico (ver la [lista de verificación](docs/PRUEBAS.md#lista-de-verificación-en-windows)).
 
+**Versión 1.1.0: páginas web y videos de otras plataformas en la pantalla de alumnos.** Las pruebas automáticas pasan en Linux, pero **nada de esta función se ha ejecutado en Windows ni en WebView2**: antes de usarla en clase hay que seguir su [lista manual](docs/PRUEBAS.md#navegador-de-la-clase-páginas-web-y-videos-de-otras-plataformas) (dos pantallas, Internet, unos 20 minutos). Si algo falla, se apaga en Ajustes → «Páginas web en clase» y todo queda como en la versión 1.0.
+
 | Pruebas | Resultado |
 |---|---|
-| Núcleo en Rust (`cargo test -p aula-core`) | 190 de 190 |
-| Interfaz, unitarias (`npm test`) | 45 de 45 |
+| Núcleo en Rust (`cargo test -p aula-core`) | 287 de 287 |
+| Interfaz, unitarias (`npm test`) | 71 de 71 |
 | Tipos (`vue-tsc`) | sin errores |
 | Privacidad del paquete de la pantalla de alumnos | sin código de Mi pantalla |
-| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor y pantallas con nombre y normativa vigente con infracciones y PowerPoint editable sobre su diseño, el manual como guía de estudio, sugerencias y actualizador (`npx playwright test`) | 69 de 69 |
+| Extremo a extremo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, asistente, videos en línea, temas de materiales e importar un PowerPoint al editor y pantallas con nombre y normativa vigente con infracciones y PowerPoint editable sobre su diseño, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas con un navegador de la clase simulado; más el guion que se inyecta en las páginas, de verdad, en Chromium (`npx playwright test`) | 100 de 100 |
+| App de escritorio: guardián de `aula://` y navegador de la clase (`cargo test -p aula-digital`) | 12 de 12 |
+| Navegador de la clase en una aplicación Tauri real, en Linux y con un monitor (`tools/humo-navegador`) | 117 comprobaciones |
+| Código de WebView2 del navegador de la clase (`tools/tipos-windows`) | solo compila; nunca se ejecutó |
 | App de escritorio real (Tauri) recorrida por WebDriver en Linux | correcta |
 
 Detalle completo: [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
@@ -88,12 +100,15 @@ npm run typecheck         # vue-tsc
 npm test                  # Vitest
 npm run build:bridge && cargo build -p aula-bridge
 npx playwright test       # extremo a extremo + capturas en docs/capturas
+cargo test -p aula-digital                 # guardián de aula:// y navegador de la clase
+python3 tools/humo-navegador/humo.py       # el navegador de la clase en una app Tauri real (Linux, Xvfb)
+tools/tipos-windows/comprobar.sh           # compila el código de WebView2 desde Linux (no lo ejecuta)
 
 npm run demo              # probar la app en el navegador (sin Windows)
 npm run demo:video        # volver a grabar el video de docs/demo
 ```
 
-En Linux también hacen falta `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev` y, para los archivos de prueba, `ffmpeg` y `libreoffice-impress` (conversión real de PowerPoint).
+En Linux también hacen falta `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev` y, para los archivos de prueba, `ffmpeg` y `libreoffice-impress` (conversión real de PowerPoint). La prueba de humo del navegador de la clase usa `xvfb`, `openbox`, `xdotool`, `wmctrl` y `x11-utils`.
 
 ### Estructura
 
@@ -103,7 +118,10 @@ crates/aula-core/     Núcleo en Rust (sin Tauri): SQLite, biblioteca, clase en 
 crates/aula-core/student-web/   Página de los celulares (HTML/JS sin librerías, embebida)
 crates/aula-core/demo/          Archivos de la demostración (incluidos en el programa)
 crates/aula-bridge/   Puente de pruebas: el mismo núcleo por HTTP para Playwright
-src-tauri/            App de escritorio: ventanas, monitores, protocolo aula://, permisos
+src-tauri/            App de escritorio: ventanas, monitores, protocolo aula://, permisos y el
+                      navegador de la clase (src/navegador*.rs y js/aula-nav.js)
+tools/humo-navegador/ Prueba de humo del navegador de la clase (app Tauri mínima, Linux)
+tools/tipos-windows/  Comprueba de tipos, desde Linux, el código de WebView2
 src/                  Mi pantalla (Vue 3 + TypeScript + Pinia)
 audience/             Pantalla de alumnos (paquete mínimo, sin código de src/)
 shared/               Plataforma, tipos generados, visor PDF y componentes de proyección

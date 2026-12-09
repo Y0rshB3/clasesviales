@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod api;
 pub mod backup;
+pub mod browser;
 pub mod classroom;
 pub mod convert;
 pub mod core;
@@ -22,6 +23,7 @@ pub mod online_video;
 pub mod platform;
 pub mod pptx;
 pub mod repo;
+pub mod screens;
 pub mod slides;
 pub mod util;
 

@@ -1,0 +1,13 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>VIDEO INCRUSTADO</title>
+<style>body{margin:0;font-family:sans-serif;background:#f0f2f5}#cab{background:#1877f2;color:#fff;padding:10px;font-size:20px}
+#caja{width:500px;margin:20px;transform:translateZ(0);border:1px solid #999;background:#fff}video{width:500px;display:block}
+#aviso{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:3px solid #1877f2;padding:18px;font-size:22px;z-index:9999}
+#lado{position:fixed;right:10px;top:70px;width:260px;background:#fff;padding:10px}</style></head>
+<body><div id="cab">RedSocial · Inicia sesión · Regístrate</div>
+<div id="caja"><a href="#ver"><video id="v" src="/video.webm" autoplay playsinline></video></a><div>Descripción del video, comentarios…</div></div>
+<div id="lado">Videos recomendados<br>▶ Otro video<br>▶ Otro video</div>
+<div id="aviso">Inicia sesión para seguir viendo <button>Iniciar sesión</button></div>
+<script>var v=document.getElementById('v');window.intentos=0;window.sucesos=[];
+['play','playing','pause','volumechange','ended'].forEach(function(e){v.addEventListener(e,function(){window.sucesos.push(e+'@'+v.currentTime.toFixed(2)+(v.muted?'m':''))})});
+function arrancar(){window.intentos++;var p=v.play();if(p&&p.catch)p.catch(function(e){window.errPlay=String(e&&e.name)})}
+arrancar();setTimeout(arrancar,700)</script></body></html>

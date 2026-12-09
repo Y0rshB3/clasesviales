@@ -1,24 +1,28 @@
 # Informe de pruebas
 
-**Fecha:** 2 de diciembre de 2026
+**Fecha:** 7 de diciembre de 2026 (versión 1.1.0)
 **Entorno:** contenedor Linux (Ubuntu 24.04) con Rust 1.97, Node 22, Chromium (Playwright 1.63) y WebKitGTK 2.52.
-**Resultado general:** todas las pruebas automáticas pasan.
+**Resultado general:** todas las pruebas automáticas pasan. **Ninguna se ejecutó en Windows ni en WebView2:** el navegador de la clase (páginas web y videos de otras plataformas, versión 1.1.0) queda pendiente de la [lista manual de Windows](#navegador-de-la-clase-páginas-web-y-videos-de-otras-plataformas).
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias) | `cargo test -p aula-core` | 190 | ✅ 190 de 190 |
-| Lógica de la interfaz | Vitest | 45 | ✅ 45 de 45 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase y enlaces) | `cargo test -p aula-core` | 287 | ✅ 287 de 287 |
+| Lógica de la interfaz | Vitest | 71 | ✅ 71 de 71 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 6 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias y actualizador | Playwright + `aula-bridge` | 69 | ✅ 69 de 69 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas (navegador de la clase simulado) | Playwright + `aula-bridge` | 89 | ✅ 89 de 89 |
+| El guion que se inyecta en las páginas (`src-tauri/js/aula-nav.js`), de verdad, en Chromium | Playwright (misma corrida) | 11 | ✅ 11 de 11 |
+| Guardián de `aula://` y piezas del navegador de la clase en la app de escritorio | `cargo test -p aula-digital` | 12 | ✅ 12 de 12 |
+| Navegador de la clase en una aplicación Tauri real (Linux, WebKitGTK, un monitor) | `tools/humo-navegador/humo.py` (Xvfb + openbox + xdotool) | 117 comprobaciones | ✅ |
+| Código de WebView2 del navegador de la clase | `tools/tipos-windows/comprobar.sh` | solo tipos | ✅ compila; **nunca se ejecutó** |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
-| Aplicación de escritorio real (Tauri) | WebDriver (`tauri-driver`) en Xvfb | 1 recorrido | ✅ |
+| Aplicación de escritorio real (Tauri): una clase con celulares y, en la 1.1.0, una clase con una página web y un video en el navegador de la clase | WebDriver (`tauri-driver`) en Xvfb, a mano (no está en CI) | 2 recorridos | ✅ |
 
-Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `.github/workflows/ci.yml`). Ese mismo workflow ejecuta las pruebas del núcleo **en Windows** y compila el **instalador NSIS**.
+Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, de la app de escritorio y la prueba de humo se repiten en cada envío al repositorio (GitHub Actions, `.github/workflows/ci.yml`). Ese mismo workflow ejecuta las pruebas del núcleo **en Windows** y compila el **instalador NSIS**. La prueba de humo es el último paso del trabajo de Linux y **todavía no ha corrido en GitHub** (aquí pasa en la misma distribución).
 
 ---
 
-## 1. Núcleo en Rust (190 pruebas)
+## 1. Núcleo en Rust (287 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -156,7 +160,23 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Reconoce YouTube en todas sus formas (`watch?v=`, `youtu.be`, `shorts`, `embed`, `live`, con `?t=90` o `1m30s`), Vimeo y archivos .mp4/.webm/.mov. El reproductor se arma con el identificador del video: YouTube sin cookies (`youtube-nocookie.com`) y Vimeo.
 - No reconoce como video: canales, identificadores inválidos, `javascript:`, `file:` ni dominios que solo contienen «youtube.com» en la ruta.
 - Un enlace se puede corregir (nombre y dirección) y la clase que lo usa toma la nueva dirección. Una dirección inválida no cambia nada, ni siquiera el nombre, y los materiales que no son enlaces no tienen dirección.
-- En clase, el enlace de YouTube se proyecta como `online_video` y empieza en `?t=90`. Se controla con los mismos comandos que un video propio (reproducir, avanzar 10 s). Un enlace que no es video sigue siendo «Abrir en el navegador».
+- En clase, el enlace de YouTube se proyecta como `online_video` y empieza en `?t=90`. Se controla con los mismos comandos que un video propio (reproducir, avanzar 10 s). Sin navegador de la clase, un enlace que no es video sigue siendo «Abrir en el navegador».
+
+**Navegador de la clase: páginas web** (`browser.rs`, `classroom.rs`, `core.rs` y pruebas de integración, con un anfitrión que solo anota lo pedido)
+- **Direcciones:** lo que el profesor escribe pasa a dirección (`runt.gov.co/consulta` → `https://…`) o a búsqueda con el filtro de contenido para adultos activado. Nunca se abren `javascript:`, `file:`, direcciones con usuario, `localhost`, `*.localhost` ni este equipo (`127.0.0.1`, `[::1]`): en Windows, la propia aplicación es `http://tauri.localhost`.
+- **La regla única** (`browser_want`): una prueba por cada regla y por cada camino que oculta o cierra: tecla B dos veces, pausa y vuelta, punto siguiente, terminar la clase, proyector desconectado, proyector cerrado, Mi pantalla movida, navegación libre e interruptor de Ajustes.
+- **Clase completa:** «Ver solo yo» → «Mostrar a los alumnos» → B → B → «Siguiente» deja exactamente: privada, proyectada, oculta, proyectada, ninguna ventana.
+- **Privacidad:** de una página web solo llegan a la pantalla de alumnos el título del material, el nombre del sitio, el tipo y el estado. Nunca la dirección, el título de la página ni que el profesor la mira «solo él»; un enlace sin nombre no muestra su dirección; con B, la espera neutra exacta. Los comandos `browser.*`, `links.inspect` y `classroom.linkMode` se rechazan desde la pantalla de alumnos.
+- **Sin Internet:** no se pide ninguna ventana; el mensaje queda en las dos pantallas y «Reintentar» funciona. La comprobación de conexión de verdad se prueba contra un servidor local, un puerto cerrado, un nombre que no existe y un fallo de cifrado.
+- **Avisos del anfitrión:** teclas (B siempre; AvPág y RePág solo si los alumnos ven la página), cierre de la ventana, fallo, descarga bloqueada; los de una página anterior se ignoran.
+- **La foto de lo proyectado** solo existe mientras se proyecta y nunca sale por el camino de la pantalla de alumnos.
+- **Candados:** el anfitrión de prueba comprueba, en cada llamada, que el núcleo no tiene tomado el candado de la clase, el de la base de datos ni el de la red local. Un anfitrión que avisa algo desde dentro de `apply` no bloquea la clase.
+
+**Enlaces: qué es cada uno y cómo se abre** (`online_video.rs`, `browser.rs`, `repo/resources.rs`, `db.rs`)
+- **`classify`:** los 83 casos de la especificación (Facebook, TikTok, Instagram, Google Drive, Twitch, Dailymotion, X y enlaces cortos) y 23 más de sitios parecidos, otros esquemas e identificadores mal formados. `detect` (YouTube, Vimeo, archivos) no cambió.
+- **«Cómo abrirlo»** (automático, como video, como página, fuera de la aplicación), con y sin navegador de la clase; migración v9 (`link_opts`) con copia previa.
+- **Videos de otras plataformas:** «Reproducir» con la página cerrada la abre proyectada, en «solo el video», y reproduce; «Probar de otra forma» pasa a la dirección siguiente, vuelve a reproducir y la forma que funcionó queda guardada; el aviso «El video no arrancó» sale a los 8 segundos; cuando el video termina, lo que arranque solo se pausa.
+- **`classroom.linkMode`:** cambia cómo se abre el enlace del punto actual sin salir de la clase («Abrir como página»), con o sin guardarlo.
 
 **Temas de los materiales** (`repo/resources.rs` y pruebas de integración)
 - Los temas se limpian (espacios, `#`, repetidos) y se guardan ordenados; un tema escrito distinto («SEÑALES», «tecnica 1») reusa el que ya existe («Señales», «Técnica 1»). Se comparan sin mayúsculas ni tildes, incluida la Ñ (SQLite solo ignora mayúsculas en letras sin tilde).
@@ -169,7 +189,18 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - Quita los números de página y los números sueltos de las listas («1.», «b)»); cada sección sabe su página (`\f`). El glosario sale término por término, cada uno con su página.
 - Sin índice usa los títulos numerados del texto; una ley o una lista de pasos no se toman por guía.
 - Guardadas: en el orden del documento (1.9 antes de 1.10, el glosario al final), «Sección 1.2.1» y «Capítulo 2», pendientes de validación, sin ofrecer un PDF borrado; una sección agregada a mano va al final y una de 50 000 caracteres no se corta.
-- Con el texto real del manual oficial (prueba manual `guide_from_file`, que no se ejecuta en CI): salen todas sus secciones y unos 100 términos del glosario.
+- Con el texto real del manual oficial (prueba manual `guide_from_file`, que no se ejecuta en CI): 151 entradas, 106 términos del glosario; en el proyector, 115 caben en una pantalla.
+- Cada sección va con su grupo del índice (el título de su padre, aunque no tenga texto); la página de créditos de imágenes no entra en el texto; los términos del glosario con aclaración entre paréntesis se reconocen.
+- **Traer de nuevo** la misma guía no duplica: actualiza en su sitio, conserva resumen, favorito y preguntas, solo vuelve a «pendiente» lo que cambió de texto, inserta lo nuevo en el orden del documento y cuenta nuevas, actualizadas e iguales. Una ley traída otra vez actualiza sus artículos por número.
+- **«Ya revisé todo»** marca la fuente y todo lo suyo; sin referencia (dirección, notas o PDF) no valida.
+- **Buscar** no depende de tildes ni de mayúsculas (clases, materiales, preguntas, artículos e infracciones).
+
+**Texto por pantallas en el proyector** (`screens.rs`, `classroom.rs`)
+- Un texto corto va en una pantalla con letra grande; uno mediano, con letra normal o un poco más chica si así cabe en una.
+- Un texto largo se reparte sin perder ni cambiar una palabra; ninguna pantalla se pasa de lo que cabe y todas menos la última quedan aprovechadas.
+- Un párrafo más largo que la pantalla se corta entre oraciones; una palabra enorme no detiene el reparto; el renglón que anuncia una lista pasa con ella.
+- Los numerales y parágrafos se reconocen igual que al dibujarlos y cuentan su relleno; las notas «modificado por» y un título largo dejan menos sitio.
+- En clase: «Siguiente» recorre las pantallas antes de pasar al punto siguiente, «Anterior» vuelve a la última, la nota de actualización va solo en la primera, y con resumen aprobado hay una sola pantalla.
 
 **Actualizador** (`update.rs`)
 - Las versiones se comparan por número (1.10.0 > 1.9.2). La misma versión o una anterior no cuentan como nuevas.
@@ -177,7 +208,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 
 **Sugerencias** (`repo/suggestions.rs`): no se guardan vacías; se marcan como enviadas una sola vez y se pueden borrar.
 
-## 2. Interfaz: Vitest (45 pruebas)
+## 2. Interfaz: Vitest (71 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -191,7 +222,11 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
   - aviso «Quedan 9 minutos de clase y faltan 2 partes»;
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
-- **Enlaces de video**: la interfaz reconoce los mismos que el núcleo (para las etiquetas y los controles).
+- **«Para empezar»** (`firstSteps`): los cuatro pasos en orden; cada uno queda listo con lo que el profesor ya tiene (un manual con secciones, una clase, una pregunta —también en borrador—, una clase dictada) y no antes.
+- **Resumen de «traer de nuevo»** (`importSummary`): «3 secciones nuevas, 2 actualizadas y 146 quedaron igual», con el género y el número correctos, y sin lo que no pasó.
+- **Textos de los enlaces y del navegador de la clase** (`linkTexts`): la pista del diálogo, las etiquetas de Materiales, las cuatro opciones de «Cómo abrirlo», el estado de la página (cerrada, falló, mostrando, solo para mí) y el botón de reintento según el fallo. Ya no hay un detector de enlaces en TypeScript: lo dice el núcleo.
+- **La foto de la página** (`browserMirror`): un clic sobre la foto se convierte en un punto de la página (de 0 a 1) con cualquier proporción; un clic en las franjas no cuenta.
+- **CSP** (`csp`): `frame-src` es exactamente los reproductores que el núcleo incrusta, `script-src` es `'self'` y `frame-ancestors` es `'self'`.
 - **Páginas a diapositivas**:
   - Se quitan los encabezados y pies que se repiten en la mitad de las páginas o más, y los números de página («2 / 6», «Página 4»).
   - Con menos de 3 páginas no se da nada por repetido.
@@ -212,7 +247,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 - **Versión para publicar**: el mismo número en `tauri.conf.json`, `package.json` y `Cargo.toml`, con sus novedades en `docs/NOVEDADES.md`, y el actualizador con su clave pública y su dirección.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (69 pruebas, 76 capturas)
+## 3. Extremo a extremo: Playwright (100 pruebas, 93 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -220,7 +255,7 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 |---|---|---|
 | 1 | Bienvenida | Detecta 2 pantallas y crea un módulo y una clase de 90 min con 7 partes que suman 90 |
 | 2 | Armar la clase | Agrega un PDF (6 páginas, usa 1 a 3), un video, el mismo PDF (páginas 4 a 6) desde la biblioteca, una imagen, 3 preguntas pegadas desde Word y una nota privada |
-| 3 | Normativa, materiales, preguntas, inicio | Fuente y artículo «Pendiente de validación»; 3 materiales; 3 preguntas; «Continuar» |
+| 3 | Normativa, materiales, preguntas, inicio | Fuente y artículo «Pendiente de validación»; 3 materiales; 3 preguntas; «Continuar»; «Para empezar» con «2 de 4 listos», «Traer el manual» abre el diálogo en «Desde un PDF», «No mostrar más» se conserva al recargar |
 | 4 | Iniciar clase | El proyector abre en la pantalla 2 y muestra la espera con el título y el grupo |
 | 5 | Presentación | Páginas 1 a 3 con las flechas; la nota privada se ve en Mi pantalla y **no** en el proyector |
 | 6 | Emergencia | La tecla B oculta todo y vuelve a mostrar |
@@ -289,6 +324,46 @@ Las pruebas de 2 a 5 se repiten en cada envío al repositorio (GitHub Actions, `
 | 61 | Novedades | Al abrir con la versión nueva aparecen una sola vez |
 | 62 | Sin aviso automático | Desmarcado en Ayuda, al abrir no se busca |
 
+**Páginas web y videos de otras plataformas** (`tests/e2e/navegador.spec.ts`, 18 pruebas). El puente tiene un **navegador de la clase simulado**: no abre ninguna ventana ni usa Internet; anota lo que el núcleo pide (`/test/state`) y la prueba hace de página (`/test/browser`). Prueba la interfaz y el núcleo de verdad, **no** la ventana de verdad.
+
+| # | Recorrido | Qué se comprueba |
+|---|---|---|
+| 63 | Agregar un enlace | La pista dice «Video de Facebook: se verá en la pantalla de alumnos», «Página web: se verá en la pantalla de alumnos» o «Video de YouTube: se verá dentro de la aplicación» |
+| 64 | «Cómo abrirlo» | Sacar un enlace de la aplicación y devolverlo; la etiqueta de Materiales cambia |
+| 65 | «Agregar enlace» al armar la clase | El enlace nuevo entra de una vez a la parte |
+| 66 | Página web en clase | Los alumnos ven la tarjeta y **nada se pide al navegador** hasta «Mostrar a los alumnos»; después, proyectada y con sonido. La dirección no llega a la pantalla de alumnos |
+| 67 | La foto en Mi pantalla | Clic en (0,25; 0,75) y rueda llegan a la página; un clic en la franja no; la pantalla de alumnos recibe 404 al pedir la foto |
+| 68 | Botones | Subir, bajar, recargar, letra, otra dirección sin `https://`, «Atrás», y una dirección rechazada |
+| 69 | Tecla B | Oculta y sin sonido, espera neutra en la pantalla de alumnos; B otra vez, proyectada |
+| 70 | «Ver solo yo» | La pantalla de alumnos queda idéntica y no recibe ningún mensaje nuevo; «Mostrar a los alumnos» está también en la barra de abajo; mostrar y traer de vuelta no recargan la página |
+| 71 | Sin Internet | Mensaje en las dos pantallas y «Reintentar»; página que se cerró sola → «Abrir de nuevo»; aviso de descarga bloqueada |
+| 72 | Avisos de la página | B pulsada dentro de la página, proyector desconectado y reconectado, ventana cerrada por el profesor |
+| 73 | Teclas | ↑ y ↓ mueven la página; escribir, las flechas y AvPág/RePág en la caja de la dirección no disparan atajos; Esc la suelta |
+| 74 | «Siguiente» | La ventana se destruye y sigue la clase |
+| 75 | Video de Facebook | «Reproducir» → proyectado, «solo el video», orden de reproducir; sin respuesta → «El video no arrancó…»; «Probar de otra forma»; barra y tiempo; pausar, ±10 s, volumen, barra espaciadora; la forma que funcionó queda en el enlace; página sin video manejable |
+| 76 | «Navegador» | «glorietas» → búsqueda en Google con `safe=active`, primero solo para el profesor; mostrar; un sitio a un clic; «Volver al contenido» |
+| 77 | «Abrir como página» | Un YouTube pasa al navegador de la clase, solo por esa clase |
+| 78 | Terminar la clase | No queda ninguna página abierta |
+| 79 | Ajustes | Borrar lo que recuerda el navegador; apagar las páginas web deja todo como antes; volver a encender |
+| 80 | Sin errores | Ninguna de las dos pantallas tuvo errores de JavaScript en todo el recorrido |
+| 81 | Traer de nuevo el manual | Con una sección ya marcada como favorita, se trae otra vez la misma guía: el diálogo avisa «Ya tiene «…»… nada se duplica», al guardar dice «11 secciones quedaron igual», siguen siendo 11, el favorito sigue y hay una sola guía |
+| 82 | «Ya revisé todo» | Pregunta antes; al confirmar, la guía y sus secciones quedan «Validada», el botón desaparece y ninguna tarjeta dice «Pendiente de validación» |
+| 83 | Temas plegables | Con 17 secciones los temas llegan cerrados («6 entradas · 6 por revisar»); uno se abre solo, «Abrir todos los temas» muestra las 17; buscar «CONDUCCION segura» encuentra «Conducción segura» |
+| 84 | Sección larga por pantallas | Una sección de 30 párrafos: el proyector dice «1 de N» (N ≥ 3) y el texto cabe en su sitio; Mi pantalla dice «Texto: pantalla 1 de N»; «Siguiente» y las flechas pasan de pantalla; en la última está el final y la flecha se apaga |
+
+En cada paso se revisa todo lo que recibió la pantalla de alumnos (su página y cada mensaje): nunca aparecen la dirección, la búsqueda ni el título de la página.
+
+**El guion inyectado, de verdad** (`tests/e2e/agente-navegador.spec.ts`, 11 pruebas). Carga el archivo real `src-tauri/js/aula-nav.js` en Chromium (el motor de WebView2, **no** WebView2) sobre páginas de prueba locales, en la página y en sus marcos, y le habla como lo hace la aplicación. No usa el puente.
+
+- Un video que arranca solo con sonido queda en 0 s, pausado y callado; «solo para mí» es sin sonido aunque la página lo quite; proyectado suena y «solo el video» llena la ventana (también con una CSP estricta y Trusted Types).
+- Reproductor que crea el video al pulsar su botón: exactamente un clic de arranque.
+- Al terminar en «solo el video» nada más arranca solo; sin «solo el video», una lista sí sigue.
+- B, «.», AvPág y RePág con el foco en la página llegan a la aplicación; al escribir en un campo, no. En «solo para mí», AvPág desplaza la página.
+- Una sola vista: `target=_blank`, `window.open` y los diálogos no abren nada ni bloquean.
+- Subir, bajar, rueda y clic por coordenadas.
+- Reproductor de otro sitio dentro de un marco: retener, sonido, órdenes, teclas, clics y el clic de arranque.
+- El documento anterior no recibe órdenes mientras carga el nuevo; una página no puede dar órdenes al guion sin la clave ni fingir teclas.
+
 Las pruebas llegan a cada pantalla con `goTo` (`tests/e2e/fixtures.ts`): navega, comprueba que la pantalla se ve y, si el enrutador aún estaba ocupado, lo intenta de nuevo. Antes, cambiar solo el `#` de la dirección y recargar al instante fallaba de vez en cuando en las corridas largas.
 
 Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas, un video WebM y una imagen PNG. El Chromium de pruebas no incluye H.264, por eso el video de prueba es WebM. **WebView2 en Windows sí reproduce MP4/H.264**.
@@ -307,6 +382,44 @@ Los archivos de prueba se generan solos: una presentación PDF de 6 diapositivas
 Capturas: `docs/capturas/app-escritorio-*.jpg`.
 
 > La pantalla virtual de este entorno no permite simular un segundo monitor físico, así que la ventana de alumnos se abrió en modo ventana. La elección de monitor y la desconexión del proyector se prueban con monitores simulados (secciones 1 y 3).
+
+**Versión 1.1.0: la aplicación completa con el navegador de la clase** (comprobación hecha a mano una vez, con WebDriver; **no está en CI**). La misma compilación (`npx tauri build --debug --no-bundle`), con la interfaz de verdad y el navegador de la clase de verdad, sobre Xvfb + openbox y un sitio de prueba local. 43 comprobaciones, todas pasan:
+
+- La aplicación abre con la CSP nueva (`frame-ancestors`), dice versión 1.1.0 y tiene navegador de la clase.
+- Una clase con una página web: los controles dicen «Página web: … Necesita Internet» y no existe ninguna ventana hasta «Ver solo yo». Entonces aparece la ventana, llega el título de la página y desaparece «Cargando…»; los alumnos siguen en la tarjeta. La ventana tapa los controles de Mi pantalla, y «Mostrar a los alumnos» queda a la vista en la barra de abajo.
+- «Mostrar a los alumnos»: la tarjeta pasa a «mostrando» y **la foto de la página llega al recuadro de Mi pantalla por `aula://localhost/~navegador`**.
+- Una dirección que no carga: la ventana se oculta, mensaje en español en Mi pantalla y tarjeta «no se pudo abrir» para los alumnos. «Cerrar la página», abrir de nuevo, «Ir» a otra dirección y «Atrás».
+- La tecla B la oculta (la ventana deja de verse, pero se conserva) y la devuelve. «Siguiente» la destruye.
+- Un enlace «como video»: «Reproducir» lo abre en «solo el video», el video avanza, Mi pantalla muestra «Pausar» y el tiempo, y «Pausar» lo pausa.
+- Al terminar la clase no queda ninguna ventana.
+
+Con un solo monitor, la pantalla de alumnos y la página «proyectada» son ventanas normales. Es WebKitGTK, no WebView2.
+
+## 5. Navegador de la clase: la ventana de verdad, en Linux
+
+`python3 tools/humo-navegador/humo.py`. Una aplicación Tauri mínima con las tres ventanas (`main`, `audience` y `navegador`) que compila **el anfitrión real** (`src-tauri/src/navegador.rs`, `navegador_linux.rs` y `js/aula-nav.js`) y lo maneja con ratón y teclado de verdad (`xdotool`) sobre una pantalla virtual con gestor de ventanas (Xvfb + openbox). 117 comprobaciones:
+
+- **La ventana:** nace oculta; «solo para mí» arriba a la derecha y encima de Mi pantalla; proyectada a pantalla completa y encima de la de alumnos; es el mismo documento al cambiar de lugar (posición y texto escrito se conservan); después de proyectar, la tecla B llega a Mi pantalla.
+- **Ocultar:** la ventana deja de verse en menos de medio segundo (88 ms medidos, con la ida y vuelta de la prueba) y sin sonido; al volver, el video sigue en el mismo segundo. Oculta, no hay foto.
+- **Sonido y video:** lo mismo que en Chromium, más el silencio nativo de WebKitGTK; «Reproducir» de un solo clic, también con el reproductor dentro de un marco de otro origen.
+- **Seguridad:** la página externa no puede llamar a la aplicación (la rechaza la lista de permisos de Tauri); `aula://` le niega materiales y foto; no puede navegar a `tauri://localhost` ni a `localhost`; las descargas se rechazan y no se guarda nada; la ubicación se niega sin preguntar.
+- **`aula://` desde las páginas de la aplicación:** `fetch` (200), con rangos (206), `pdf.js` abre un PDF, imágenes, y la foto del navegador solo para `main`.
+- **Lo demás:** fallo de carga avisado una sola vez; el foco vuelve solo a Mi pantalla (y no mientras se escribe); cerrar la ventana avisa al núcleo; «Borrar lo que recuerda» olvida cookies y datos; al cerrar Mi pantalla no queda ninguna ventana y el proceso termina.
+- **Con el núcleo de verdad** (16 comprobaciones): `aula_core::Core` conectado a ese anfitrión, con las órdenes de Mi pantalla: «Ver solo yo», «Mostrar a los alumnos», tecla B, el presentador dentro de la página, «Reproducir» de un clic y terminar la clase.
+
+**Lo que esta prueba no es:** no es Windows ni WebView2 (el motor es WebKitGTK y las ventanas las maneja openbox); hay **un solo monitor** (Xvfb no simula dos: «proyectado» es pantalla completa en el único); las páginas son de prueba, ningún sitio real; y la interfaz de verdad no participa (se prueba con Playwright sobre el navegador simulado). La interfaz real con la ventana real solo se probó junta en la comprobación manual de la sección 4, en Linux.
+
+`tools/tipos-windows/comprobar.sh` compila `src-tauri/src/navegador_win.rs` para Windows desde Linux contra las mismas versiones de Tauri, `webview2-com` y `windows`. Dice que cada llamada a WebView2 existe y tiene los tipos correctos. **No ejecuta nada.**
+
+## 6. Límites: lo que no está comprobado
+
+- **Nada se ejecutó en Windows ni en WebView2.** Solo comprobado de tipos: silencio nativo, resultado de la carga, página de error del motor desactivada, teclas del presentador antes que la página, diálogos y autocompletado desactivados, permisos, enlaces que abren otros programas, caída del proceso, historial y la foto (`CapturePreview`).
+- **Dos monitores:** dos ventanas a pantalla completa sobre el proyector (cuál queda encima, la barra de tareas), el foco después de mostrar y la colocación con distinta escala en cada pantalla.
+- **Sitios reales:** ninguna prueba abrió Facebook, TikTok, Instagram, Google Drive ni Google. Las direcciones del reproductor de cada plataforma se arman y se prueban como texto. Que cada una funcione como página, y que el guion alcance su video, es una suposición; por eso existen «Probar de otra forma», «Ver solo yo» y «Abrir en otro navegador».
+- **La comprobación de conexión** solo corrió contra este equipo: nunca contra un sitio real, un portal cautivo ni el proxy de un colegio.
+- **El video de un material** (`aula://`) después de cerrar el protocolo: WebKitGTK no reproduce video de un protocolo propio, ni antes ni después del cambio. Solo se comprobó que la petición llega y se sirve.
+- **La última defensa del silencio** (destruir la ventana si una página oculta sigue sonando y el motor no confirmó el silencio) y **la página que deja de responder** no se pudieron provocar.
+- Si algo de esto falla en el equipo del profesor: Ajustes → «Páginas web en clase» → apagar **Mostrar páginas web dentro de la aplicación**. Todo vuelve a ser como en la versión 1.0.
 
 ---
 
@@ -339,9 +452,51 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Seguir la [prueba en 10 minutos](DEMO.md#probarla-en-10-minutos-en-windows) con la demostración; su video (WebM) se reproduce en el proyector y, al salir, no queda nada.
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
-- [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, el glosario y que «Ver en el PDF» abra la página correcta.
+- [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, agrupadas por los temas del índice (plegados), el glosario y que «Ver en el PDF» abra la página correcta.
+- [ ] En **Inicio**, con la aplicación recién instalada: la lista **Para empezar** aparece; **Traer el manual** abre Normativa en «Desde un PDF»; después de traerlo, el paso queda «Listo».
+- [ ] Traer **otra vez** el mismo PDF: avisa «Ya tiene…», no duplica y dice cuántas quedaron igual. Pulsar **Ya revisé todo** y comprobar que nada queda «Pendiente de validación».
+- [ ] Poner en una clase una **sección larga** del manual y proyectarla: se lee desde el fondo del salón, dice «1 de N», «Siguiente» pasa de pantalla y nada queda cortado ni tapa la nota amarilla. Probarlo en el proyector real (si no es panorámico, la letra puede bajar un poco: debe seguir leyéndose).
 - [ ] Instalar desde **Releases** la versión publicada; luego publicar una versión siguiente (por ejemplo 1.0.1) y comprobar que la copia instalada avisa, actualiza sola y muestra las novedades, sin perder clases.
 - [ ] Escribir una sugerencia y enviarla por WhatsApp o correo (si el instalador trae el destino) o copiando el texto.
+
+### Navegador de la clase (páginas web y videos de otras plataformas)
+
+Versión 1.1.0. **Nada de esto se ha ejecutado nunca en Windows.** Hace falta el proyector en modo Extender e Internet; son unos 20 minutos. Conviene hacerlo **antes** de usarlo en una clase de verdad.
+
+Primero, lo que cambió para todos los materiales (el protocolo `aula://` ahora solo responde a las páginas de la aplicación):
+
+- [ ] En una clase, mostrar un **PDF**, un **video MP4** de Materiales (adelantarlo casi hasta el final) y una **imagen**: se ven en Mi pantalla y en el proyector como antes.
+
+Los 13 pasos:
+
+- [ ] 1. Clase con un enlace a una página web y el proyector abierto. **Mostrar a los alumnos**: ¿la página queda a pantalla completa en el proyector, encima de la tarjeta, sin la barra de tareas? Pulse **B** enseguida en el portátil: ¿se oculta?
+- [ ] 2. Con un video de YouTube sonando en el navegador de la clase, pulse B: ¿desaparece la imagen **y se corta el sonido**? B otra vez: ¿sigue donde iba?
+- [ ] 3. Haga clic con el ratón dentro de la página proyectada; después pulse B y después el presentador: ¿funcionan los dos?
+- [ ] 4. Espere 5 segundos sin tocar la página y pulse →: ¿avanza la clase?
+- [ ] 5. **Traer a mi pantalla**: ¿es la misma página, en el mismo lugar? ¿Los alumnos ven la tarjeta?
+- [ ] 6. Un enlace de un video de Facebook (de una página pública): **Reproducir**. ¿Se ve solo el video? ¿Obedecen la pausa, ±10 s y el volumen? Repita con **Probar de otra forma**. Repita con un video de TikTok y con un enlace corto `fb.watch`. Si puede, también con Instagram y con un video de Google Drive.
+- [ ] 7. Un enlace que abre otra ventana y un enlace a un PDF: ¿se abre en la misma ventana? ¿No se descarga nada (aparece el aviso «Esta página quiso descargar un archivo…»)?
+- [ ] 8. Google Maps → «mi ubicación»: no aparece ninguna pregunta en el proyector.
+- [ ] 9. Desconecte la red y abra un enlace: mensaje en español en las dos pantallas, sin una página de error del navegador.
+- [ ] 10. Pulse **Navegador** y escriba `http://tauri.localhost` en la caja: «Esa dirección no se puede abrir aquí.»
+- [ ] 11. Entre y salga de la pantalla completa propia de un video: ¿el proyector sigue a pantalla completa?
+- [ ] 12. Cierre la aplicación con una página abierta y vuelva a abrirla: arranca normal y no queda nada en el proyector.
+- [ ] 13. Desconecte el proyector con una página mostrada y vuelva a conectarlo: no aparece nada hasta quitar **Ocultar pantalla**.
+
+Además:
+
+- [ ] Con una página proyectada, haga clic dentro de ella y **no toque nada 6 segundos**: después, la tecla B y el presentador funcionan sin hacer clic en Mi pantalla (el teclado vuelve solo).
+- [ ] Con una página proyectada, clic dentro y pulse AvPág en el presentador: pasa de punto **una sola vez**.
+- [ ] **Ver solo yo** y AvPág dentro de la página: **desplaza la página**, no pasa de punto.
+- [ ] **Ver solo yo** en el portátil (sobre todo si es de 1366×768 o tiene la letra de Windows al 125 % o 150 %): la ventana de la página queda arriba a la derecha y **deja ver la barra de abajo** de Mi pantalla, con **Mostrar a los alumnos**.
+- [ ] La foto de la página aparece en el recuadro de Mi pantalla y se renueva; un clic y la rueda sobre la foto llegan al lugar correcto de la página.
+- [ ] Ajustes → **Borrar lo que recuerda el navegador de la clase**: no se ve ninguna ventana, y una página con una cuenta abierta la pide de nuevo.
+- [ ] Un enlace `mailto:` o de WhatsApp dentro de una página: no aparece «¿Abrir la aplicación…?».
+- [ ] Un video de una lista (YouTube **Abrir como página**, con «Solo el video»): al terminar no empieza el siguiente.
+- [ ] Cierre la ventana de la página con Alt+F4 estando proyectada: Mi pantalla vuelve a «nada abierto».
+- [ ] Ajustes → apague **Mostrar páginas web dentro de la aplicación**: los enlaces vuelven a «Abrir en el navegador», como en la versión 1.0.
+
+Si el paso 1 o el 2 fallan, no use la función en clase: déjela apagada en Ajustes y avise con **Sugerencias**.
 
 ## Cómo repetir las pruebas
 
@@ -349,5 +504,8 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 cargo test -p aula-core
 npm test && npm run typecheck
 npx vite build && node scripts/check-audience-bundle.mjs dist
+cargo test -p aula-digital
 npm run build:bridge && cargo build -p aula-bridge && npx playwright test
+python3 tools/humo-navegador/humo.py        # Linux: Xvfb, openbox, xdotool, wmctrl y x11-utils
+tools/tipos-windows/comprobar.sh            # solo tipos; una vez: rustup target add x86_64-pc-windows-msvc
 ```

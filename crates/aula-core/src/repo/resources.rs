@@ -17,19 +17,28 @@ const SELECT: &str = "
              WHERE i.resource_id = r.id AND c.deleted_at IS NULL),
            (SELECT group_concat(tag, char(31)) FROM
               (SELECT tag FROM resource_tags WHERE resource_id = r.id ORDER BY tag_key)),
-           r.source_rel_path IS NOT NULL
+           r.source_rel_path IS NOT NULL,
+           r.link_opts
     FROM resources r";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
+    let kind = ResourceKind::parse(&r.get::<_, String>(1)?);
+    let url: Option<String> = r.get(7)?;
+    // Solo los enlaces tienen «Cómo abrirlo». Sin nada guardado (o con algo que no se entiende): automático.
+    let link_opts = (kind == ResourceKind::Link).then(|| parse_link_opts(r.get::<_, Option<String>>(14).ok().flatten().as_deref()));
+    let link_info = match (&url, link_opts) {
+        (Some(url), Some(opts)) => crate::browser::link_info(url, opts, true),
+        _ => None,
+    };
     Ok(Resource {
         id: r.get(0)?,
-        kind: ResourceKind::parse(&r.get::<_, String>(1)?),
+        kind,
         title: r.get(2)?,
         original_name: r.get(3)?,
         size_bytes: r.get(4)?,
         page_count: r.get(5)?,
         duration_s: r.get(6)?,
-        url: r.get(7)?,
+        url,
         status: ResourceStatus::parse(&r.get::<_, String>(8)?),
         module_id: r.get(9)?,
         imported_at: r.get(10)?,
@@ -39,7 +48,44 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Resource> {
             .map(|t| t.split('\u{1f}').map(String::from).collect())
             .unwrap_or_default(),
         editable_texts: r.get::<_, i64>(13)? != 0,
+        link_opts,
+        link_info,
     })
+}
+
+/// Lee lo guardado en `resources.link_opts`. Lo que falte o no se entienda queda en automático.
+fn parse_link_opts(json: Option<&str>) -> LinkOpts {
+    json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default()
+}
+
+fn save_link_opts(conn: &Connection, id: &str, opts: LinkOpts) -> AppResult<()> {
+    // «Automático» sin nada que recordar se guarda vacío, como un enlace recién migrado.
+    let json = (opts != LinkOpts::default()).then(|| serde_json::to_string(&opts)).transpose()?;
+    conn.execute("UPDATE resources SET link_opts = ?2 WHERE id = ?1 AND kind = 'link'", params![id, json])?;
+    Ok(())
+}
+
+/// Recuerda la forma de abrir un video que funcionó («Probar de otra forma»).
+/// No cambia lo que el profesor eligió en «Cómo abrirlo». Devuelve lo guardado.
+pub fn remember_link_variant(conn: &Connection, id: &str, variant: u8) -> AppResult<LinkOpts> {
+    let stored: Option<String> = conn
+        .query_row("SELECT link_opts FROM resources WHERE id = ?1 AND kind = 'link' AND deleted_at IS NULL", [id], |r| r.get(0))
+        .optional()?
+        .ok_or(AppError::NotFound("el material"))?;
+    let opts = LinkOpts { variant, ..parse_link_opts(stored.as_deref()) };
+    save_link_opts(conn, id, opts)?;
+    Ok(opts)
+}
+
+/// «Cómo abrirlo», tal como llega de la interfaz. Lo que no se envía no cambia.
+#[derive(Debug, Clone, Copy, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LinkOptsPatch {
+    pub mode: Option<LinkMode>,
+    /// Forma de abrir el video (0: la primera). Normalmente no se envía: la
+    /// recuerda la aplicación cuando «Probar de otra forma» funciona.
+    pub variant: Option<u8>,
 }
 
 /// Archivos de un PowerPoint con textos editables: (.pptx original, fondo sin textos, cuadros de texto).
@@ -184,8 +230,8 @@ pub fn list_resources(conn: &Connection, f: &ResourceFilter) -> AppResult<Vec<Re
         args.push(Box::new(super::classes::like_pattern(s)));
         let n = args.len();
         sql.push_str(&format!(
-            " AND (r.title LIKE ?{n} ESCAPE '\\' OR r.original_name LIKE ?{n} ESCAPE '\\'
-               OR EXISTS (SELECT 1 FROM resource_tags t WHERE t.resource_id = r.id AND t.tag_key LIKE ?{} ESCAPE '\\'))",
+            " AND (sin_tildes(r.title) LIKE ?{n} ESCAPE '\\' OR sin_tildes(r.original_name) LIKE ?{n} ESCAPE '\\'
+               OR EXISTS (SELECT 1 FROM resource_tags t WHERE t.resource_id = r.id AND sin_tildes(t.tag_key) LIKE ?{} ESCAPE '\\'))",
             n + 1
         ));
         args.push(Box::new(super::classes::like_pattern(&tag_key(s))));
@@ -248,7 +294,7 @@ fn clean_url(url: &str) -> AppResult<&str> {
     Ok(url)
 }
 
-pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&str>) -> AppResult<Resource> {
+pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&str>, opts: Option<LinkOptsPatch>) -> AppResult<Resource> {
     let url = clean_url(url)?;
     let title = clean_text(title, 200);
     let title = if title.is_empty() { url.chars().take(80).collect() } else { title };
@@ -257,6 +303,9 @@ pub fn add_link(conn: &Connection, title: &str, url: &str, module_id: Option<&st
         "INSERT INTO resources (id, kind, title, url, module_id, imported_at) VALUES (?1, 'link', ?2, ?3, ?4, ?5)",
         params![id, title, url, module_id, now_ms()],
     )?;
+    if let Some(o) = opts {
+        save_link_opts(conn, &id, LinkOpts { mode: o.mode.unwrap_or_default(), variant: o.variant.unwrap_or(0) })?;
+    }
     get_resource(conn, &id)
 }
 
@@ -270,6 +319,9 @@ pub struct ResourcePatch {
     pub module_id: Option<String>,
     #[serde(default)]
     pub clear_module: bool,
+    /// «Cómo abrirlo» (solo para enlaces).
+    #[serde(default)]
+    pub link_opts: Option<LinkOptsPatch>,
 }
 
 pub fn update_resource(conn: &Connection, id: &str, p: &ResourcePatch) -> AppResult<Resource> {
@@ -280,6 +332,9 @@ pub fn update_resource(conn: &Connection, id: &str, p: &ResourcePatch) -> AppRes
         Some(u) => Some(clean_url(u)?),
         None => None,
     };
+    if p.link_opts.is_some() && current.kind != ResourceKind::Link {
+        return Err(AppError::user("Solo un enlace se puede abrir de varias formas."));
+    }
     if let Some(t) = &p.title {
         let t = clean_text(t, 200);
         if t.is_empty() {
@@ -289,6 +344,18 @@ pub fn update_resource(conn: &Connection, id: &str, p: &ResourcePatch) -> AppRes
     }
     if let Some(u) = url {
         conn.execute("UPDATE resources SET url = ?2 WHERE id = ?1", params![id, u])?;
+    }
+    if let Some(before) = current.link_opts {
+        // La forma de abrir que se recordaba era de la dirección y del modo de antes:
+        // si cambia cualquiera de los dos, se empieza otra vez por la primera.
+        let asked = p.link_opts.unwrap_or_default();
+        let mode = asked.mode.unwrap_or(before.mode);
+        let changed = mode != before.mode || url.is_some_and(|u| Some(u) != current.url.as_deref());
+        let variant = asked.variant.unwrap_or(if changed { 0 } else { before.variant });
+        let after = LinkOpts { mode, variant };
+        if after != before {
+            save_link_opts(conn, id, after)?;
+        }
     }
     if let Some(m) = &p.module_id {
         conn.execute("UPDATE resources SET module_id = ?2 WHERE id = ?1", params![id, m])?;

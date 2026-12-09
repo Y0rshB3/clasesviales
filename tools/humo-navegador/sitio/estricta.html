@@ -1,0 +1,10 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>VIDEO CSP ESTRICTA</title>
+<link rel="stylesheet" href="/estricta.css"></head>
+<body><div id="cab">RedSocial · Inicia sesión · Regístrate</div>
+<div id="caja"><video id="v" src="/video.webm" autoplay playsinline></video><div>Descripción del video, comentarios…</div></div>
+<div id="lado">Videos recomendados<br>▶ Otro video<br>▶ Otro video</div>
+<div id="aviso">Inicia sesión para seguir viendo <button>Iniciar sesión</button></div>
+<script>var v=document.getElementById('v');window.sucesos=[];window.csp=[];
+document.addEventListener('securitypolicyviolation',function(e){window.csp.push(e.violatedDirective)});
+['play','playing','pause','ended'].forEach(function(e){v.addEventListener(e,function(){window.sucesos.push(e+'@'+v.currentTime.toFixed(2))})});
+var p=v.play();if(p&&p.catch)p.catch(function(){})</script></body></html>

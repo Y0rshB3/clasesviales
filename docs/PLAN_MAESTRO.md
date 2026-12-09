@@ -368,7 +368,7 @@ Lo de la v1, más: **bloques con minutos**, **plantillas**, **duplicar**, **pape
 - **PowerPoint**: en el MVP se guía para exportar a PDF ("Archivo → Exportar → PDF", con imagen). La conversión automática (LibreOffice) se evalúa después.
 - **Videos MP4** (H.264/AAC): al agregarlos se comprueba que se pueden reproducir. Si no (MKV, AVI, HEVC), el mensaje es: *"Este video no se puede reproducir. Conviértalo a MP4"*, con una guía.
 - **Imágenes** (JPG, PNG): para señales, fotos y diagramas.
-- **Enlaces** (YouTube, Facebook u otros): se marcan como "Requiere Internet". Si no se pueden integrar, se abren en el navegador. No se evade ninguna restricción.
+- **Enlaces** (YouTube, Facebook u otros): se marcan como "Requiere Internet". Si no se pueden integrar, se abren en el navegador. No se evade ninguna restricción. *Desde la versión 1.1.0, los videos de otras plataformas y las páginas web se ven en la pantalla de alumnos con el navegador de la clase (ADR-27); si el profesor lo apaga en Ajustes, vuelven a abrirse en el navegador del computador.*
 - Búsqueda por nombre y filtro por tipo o módulo.
 - Ubicación de la biblioteca configurable (por ejemplo, en el disco D:, porque los videos ocupan mucho).
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUp, BookOpen, BookText, ChevronsUpDown, Download, FileText, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
+import { ArrowUp, BookOpen, BookText, CheckCheck, ChevronDown, ChevronRight, ChevronsUpDown, Download, FileText, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
 import type { ArticleInput, Infraction, InfractionInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
 import { articleLabel, articleName, lawParts } from '@shared/lawFormat'
 import ArticleBody from '@shared/components/ArticleBody.vue'
@@ -41,7 +41,9 @@ onMounted(async () => {
   // Desde el asistente: «Buscar y guardar artículos» abre «Traer artículos» con lo que escribió.
   const q = route.query.traer
   if (typeof q === 'string' && q) {
-    importQuery.value = q === '1' ? '' : q
+    // «manual»: desde «Para empezar», directo a elegir el PDF del manual.
+    importOrigin.value = q === 'manual' ? 'pdf' : 'web'
+    importQuery.value = q === '1' || q === 'manual' ? '' : q
     importing.value = true
   }
 })
@@ -144,6 +146,55 @@ const groups = computed(() => {
   }
   return out
 })
+// Un manual tiene cientos de secciones: sus grupos (los títulos del índice) se pliegan.
+// Empiezan plegados si es largo; al buscar o al ver solo favoritos se muestra todo.
+const FOLD_FROM = 16
+const foldable = computed(() => isGuide.value && !favorites.value && groups.value.length > 1 && articles.value.length >= FOLD_FROM)
+/** Grupos que el profesor abrió, por fuente (al cambiar de fuente vuelven a plegarse). */
+const openGroups = ref(new Set<string>())
+watch(sourceId, () => (openGroups.value = new Set()))
+const groupKey = (g: { category: string; items: LegalArticle[] }) => `${g.category}\u0000${g.items[0]?.id ?? ''}`
+const groupOpen = (g: { category: string; items: LegalArticle[] }) => !foldable.value || openGroups.value.has(groupKey(g))
+function toggleGroup(g: { category: string; items: LegalArticle[] }) {
+  const next = new Set(openGroups.value)
+  const k = groupKey(g)
+  if (next.has(k)) next.delete(k)
+  else next.add(k)
+  openGroups.value = next
+}
+const allGroupsOpen = computed(() => groups.value.every((g) => openGroups.value.has(groupKey(g))))
+function toggleGroups() {
+  openGroups.value = allGroupsOpen.value ? new Set() : new Set(groups.value.map(groupKey))
+}
+const groupCount = (g: { items: LegalArticle[] }) => {
+  const n = g.items.length
+  const pending = g.items.filter((a) => a.validationStatus === 'pending').length
+  return `${n} ${n === 1 ? 'entrada' : 'entradas'}${pending ? ` · ${pending} por revisar` : ''}`
+}
+
+// ---------- «Revisé todo» ----------
+/** Queda algo «Pendiente de validación» en la fuente elegida. */
+const hasPending = computed(
+  () =>
+    !!current.value &&
+    !search.value &&
+    !favorites.value &&
+    (current.value.validationStatus !== 'validated' ||
+      articles.value.some((a) => a.validationStatus === 'pending') ||
+      infractions.value.some((i) => i.validationStatus === 'pending')),
+)
+const confirmValidate = ref(false)
+async function validateAll() {
+  const s = current.value
+  if (!s) return
+  const r = await ui.attempt(() => api.legal.validateAll(s.id))
+  confirmValidate.value = false
+  if (!r) return
+  await loadSources()
+  await loadArticles()
+  ui.toast(`Listo: «${s.name}» y todo lo que tiene quedaron como validados.`, 'ok')
+}
+
 const allOpen = ref(false)
 const toggled = ref(new Set<string>())
 const isOpen = (id: string) => allOpen.value !== toggled.value.has(id)
@@ -249,6 +300,7 @@ async function removeInfraction(i: Infraction) {
 // ---------- Traer artículos ----------
 const importing = ref(false)
 const importQuery = ref('')
+const importOrigin = ref<'web' | 'pdf'>('web')
 async function afterImport(id: string) {
   search.value = ''
   sourceId.value = id
@@ -360,6 +412,9 @@ async function saveSummary() {
             </div>
             <span v-if="current.kind === 'guide'" class="badge badge-blue" data-testid="source-guide"><BookOpen :size="14" /> Guía de estudio</span>
             <span class="badge" :class="badge(current.validationStatus)">{{ validationStatuses[current.validationStatus] }}</span>
+            <button v-if="hasPending" class="btn btn-sm" data-testid="validate-all" @click="confirmValidate = true">
+              <CheckCheck :size="16" /> Ya revisé todo
+            </button>
             <button class="btn btn-sm" @click="editSource(current)"><Pencil :size="16" /> Editar</button>
             <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar fuente" @click="removeSource(current)"><Trash2 :size="16" /></button>
             <button class="btn btn-primary" data-testid="new-article" @click="newArticle"><Plus :size="18" /> {{ current.kind === 'guide' ? 'Sección' : 'Artículo' }}</button>
@@ -378,6 +433,9 @@ async function saveSummary() {
             </button>
           </div>
           <span class="spacer" />
+          <button v-if="foldable && tab === 'articles'" class="chip" data-testid="toggle-groups" @click="toggleGroups">
+            <ChevronsUpDown :size="16" /> {{ allGroupsOpen ? 'Cerrar los temas' : 'Abrir todos los temas' }}
+          </button>
           <button class="chip" :aria-pressed="favorites" data-testid="only-favorites" @click="favorites = !favorites">
             <Heart :size="16" :fill="favorites ? 'currentColor' : 'none'" /> Solo favoritos
           </button>
@@ -386,8 +444,25 @@ async function saveSummary() {
         <!-- Artículos, por capítulo -->
         <template v-if="tab === 'articles'">
           <section v-for="(g, gi) in groups" :key="gi" class="col" style="gap: 12px">
-            <h3 v-if="g.category" class="law-group" data-testid="law-group">{{ g.category }}</h3>
-            <article v-for="a in g.items" :key="a.id" class="card law-card" :style="{ marginLeft: `${depth(a) * 20}px` }" data-testid="article-card">
+            <button
+              v-if="foldable"
+              class="law-group law-group--fold"
+              :aria-expanded="groupOpen(g)"
+              data-testid="law-group"
+              @click="toggleGroup(g)"
+            >
+              <component :is="groupOpen(g) ? ChevronDown : ChevronRight" :size="20" />
+              <span class="spacer">{{ g.category || 'Sin tema' }}</span>
+              <span class="law-group-count">{{ groupCount(g) }}</span>
+            </button>
+            <h3 v-else-if="g.category" class="law-group" data-testid="law-group">{{ g.category }}</h3>
+            <article
+              v-for="a in groupOpen(g) ? g.items : []"
+              :key="a.id"
+              class="card law-card"
+              :style="{ marginLeft: `${depth(a) * 20}px` }"
+              data-testid="article-card"
+            >
               <div class="row law-card-head">
                 <span v-if="articleLabel(a) || a.sourceKind !== 'guide'" class="law-chip">{{ articleLabel(a) || 'Artículo' }}</span>
                 <span v-if="search" class="badge">{{ a.sourceName }}</span>
@@ -593,7 +668,27 @@ async function saveSummary() {
       </template>
     </Modal>
 
-    <ImportLawDialog v-if="importing" :sources="sources" :initial-query="importQuery" @close="importing = false" @saved="afterImport" />
+    <ImportLawDialog
+      v-if="importing"
+      :sources="sources"
+      :initial-query="importQuery"
+      :initial-origin="importOrigin"
+      @close="importing = false; importOrigin = 'web'"
+      @saved="afterImport"
+    />
+
+    <Modal v-if="confirmValidate && current" title="¿Ya comparó todo con el documento oficial?" @close="confirmValidate = false">
+      <p>
+        Se van a marcar como <strong>validados</strong> «{{ current.name }}» y todo lo que tiene guardado ({{ countLabel(current)
+        }}<template v-if="current.infractionCount"> y {{ current.infractionCount }} infracci{{ current.infractionCount === 1 ? 'ón' : 'ones' }}</template
+        >). Dejarán de mostrarse como «Pendiente de validación», también en el proyector.
+      </p>
+      <p class="hint">Hágalo solo si revisó que el texto guardado es el del documento oficial vigente. Después puede cambiar cada uno por separado.</p>
+      <template #footer>
+        <button class="btn" @click="confirmValidate = false">Todavía no</button>
+        <button class="btn btn-primary btn-lg" data-testid="validate-all-confirm" @click="validateAll"><CheckCheck :size="18" /> Sí, ya lo revisé</button>
+      </template>
+    </Modal>
 
     <Modal v-if="pdfView" :title="pdfView.title" wide @close="pdfView = null">
       <div style="aspect-ratio: 16/9; border-radius: 10px; overflow: hidden" data-testid="article-pdf-view">
@@ -655,6 +750,28 @@ async function saveSummary() {
   text-transform: uppercase;
   letter-spacing: 0.02em;
   font-size: 15px;
+}
+.law-group--fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.law-group--fold:hover {
+  border-color: var(--blue-600);
+}
+.law-group-count {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--subtle);
+  white-space: nowrap;
 }
 .law-card {
   display: grid;

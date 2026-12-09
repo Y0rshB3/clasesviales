@@ -1,0 +1,9 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>LISTA DE VIDEOS</title>
+<style>body{margin:0;font-family:sans-serif}video{width:600px;display:block}#otro{width:200px}</style></head>
+<body><h1>Lista que pasa sola al video siguiente</h1>
+<video id="v" src="/video.webm" playsinline></video><video id="otro" src="/video.webm?anuncio" muted playsinline></video>
+<script>var v=document.getElementById('v'),otro=document.getElementById('otro');window.siguientes=0;window.sucesos=[];
+['play','playing','pause','ended'].forEach(function(e){v.addEventListener(e,function(){window.sucesos.push(e+'@'+v.currentTime.toFixed(1))})});
+// Al terminar, la página intenta seguir sola: repite el video y arranca «el siguiente».
+v.addEventListener('ended',function(){window.siguientes++;v.currentTime=0;var p=v.play();if(p&&p.catch)p.catch(function(){});var q=otro.play();if(q&&q.catch)q.catch(function(){});
+setTimeout(function(){window.siguientes++;var r=otro.play();if(r&&r.catch)r.catch(function(){})},600)})</script></body></html>

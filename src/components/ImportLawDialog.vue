@@ -6,8 +6,9 @@
 // secciones de su índice y queda como «guía de estudio».
 import { computed, ref } from 'vue'
 import { BookOpen, ClipboardPaste, FileText, Globe, Scale, Search } from 'lucide-vue-next'
-import type { ArticleDraft, InfractionDraft, LegalSource, SourceKind } from '@shared/types'
+import type { ArticleDraft, ImportReport, ImportTarget, InfractionDraft, LegalSource, SourceKind } from '@shared/types'
 import { articleLabel } from '@shared/lawFormat'
+import { importSummary } from '@/lib/importSummary'
 import { fineUnits } from '@/lib/fines'
 import { platform } from '@shared/platform'
 import { extractDocumentText } from '@shared/pdf'
@@ -15,7 +16,7 @@ import { api } from '@/services/api'
 import { useUi } from '@/stores/ui'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ sources: LegalSource[]; initialQuery?: string }>()
+const props = defineProps<{ sources: LegalSource[]; initialQuery?: string; initialOrigin?: 'web' | 'pdf' | 'paste' }>()
 const emit = defineEmits<{ close: []; saved: [sourceId: string] }>()
 const ui = useUi()
 
@@ -26,7 +27,7 @@ interface Row extends ArticleDraft {
   editing: boolean
 }
 
-const origin = ref<Origin>('web')
+const origin = ref<Origin>(props.initialOrigin ?? 'web')
 const query = ref(props.initialQuery ?? '')
 const url = ref('')
 const pasted = ref('')
@@ -85,10 +86,27 @@ async function showDrafts(text: string, name: string, sourceUrl = '', resourceId
   tab.value = 'articles'
   newName.value = niceName(name)
   newUrl.value = sourceUrl
-  // Si ya trajo artículos de esta misma dirección, se agregan a esa fuente.
-  const same = sourceUrl ? props.sources.find((s) => s.url === sourceUrl) : undefined
+  // Si ya trajo este documento (la misma dirección, el mismo PDF o el mismo nombre), lo que
+  // marque se guarda en esa fuente: lo que ya estaba se actualiza en su sitio, sin duplicar.
+  const kind: SourceKind = mode.value === 'sections' ? 'guide' : 'law'
+  const nice = plain(newName.value)
+  const same =
+    (sourceUrl ? props.sources.find((s) => s.url === sourceUrl) : undefined) ??
+    (resourceId ? props.sources.find((s) => s.resourceId === resourceId) : undefined) ??
+    (nice ? props.sources.find((s) => s.kind === kind && plain(s.name) === nice) : undefined)
   target.value = same ? same.id : '__new'
 }
+
+/** Para comparar nombres sin fijarse en tildes, mayúsculas ni espacios de más. */
+const plain = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+/** La fuente elegida, si ya tiene cosas guardadas (se va a actualizar). */
+const existingTarget = computed(() => props.sources.find((s) => s.id === target.value && s.articleCount + s.infractionCount > 0))
 
 async function fromPdfResource(resourceId: string, name: string, sourceUrl = '') {
   const text = await extractDocumentText(resourceId, (p, n) => (busy.value = `Leyendo el PDF… página ${p} de ${n}`))
@@ -159,7 +177,7 @@ function save() {
   if (target.value === '__new' && !newName.value.trim())
     return ui.toast(mode.value === 'sections' ? 'Escriba el nombre de la guía o manual.' : 'Escriba el nombre oficial de la norma.', 'error')
   withBusy('Guardando…', async () => {
-    let tgt: { sourceId: string | null; newSource: import('@shared/types').SourceInput | null } =
+    let tgt: ImportTarget =
       target.value === '__new'
         ? {
             sourceId: null,
@@ -174,15 +192,18 @@ function save() {
               resourceId: pdfId.value ?? undefined,
             },
           }
-        : { sourceId: target.value, newSource: null }
+        : // Al traer de nuevo desde otro PDF (una edición nueva), «Ver en el PDF» abre ese.
+          { sourceId: target.value, newSource: null, ...(pdfId.value ? { resourceId: pdfId.value } : {}) }
     let sourceId = target.value
     let articles = 0
     let infractions = 0
+    let report: ImportReport | null = null
     if (chosen.length) {
       const r = await api.legal.importArticles(
         tgt,
         chosen.map(({ number, title, text, category, modifications, page }) => ({ number, title, text, category, modifications, page })),
       )
+      report = r
       articles = r.count
       sourceId = r.sourceId
       tgt = { sourceId: r.sourceId, newSource: null }
@@ -200,12 +221,17 @@ function save() {
     if (articles) parts.push(articles === 1 ? `1 ${noun[0]}` : `${articles} ${noun[1]}`)
     if (infractions) parts.push(infractions === 1 ? '1 infracción' : `${infractions} infracciones`)
     const one = articles + infractions === 1
-    ui.toast(
-      `Se ${one ? 'guardó' : 'guardaron'} ${parts.join(' y ')}. ${one ? 'Queda' : 'Quedan'} «Pendiente de validación» hasta que ${one ? 'lo' : 'los'} compare con el texto oficial.`,
-      'ok',
-      undefined,
-      6000,
-    )
+    if (report && report.added < report.count) {
+      // Ya tenía parte de esto: se cuenta qué cambió y qué quedó como estaba.
+      ui.toast(`${importSummary(report, noun)} Sus resúmenes, favoritos y preguntas siguen ahí.`, 'ok', undefined, 8000)
+    } else {
+      ui.toast(
+        `Se ${one ? 'guardó' : 'guardaron'} ${parts.join(' y ')}. ${one ? 'Queda' : 'Quedan'} «Pendiente de validación» hasta que ${one ? 'lo' : 'los'} compare con el texto oficial.`,
+        'ok',
+        undefined,
+        6000,
+      )
+    }
     emit('saved', sourceId)
     emit('close')
   })
@@ -248,7 +274,10 @@ const depth = (r: ArticleDraft) => (mode.value === 'sections' && r.number ? Math
       </div>
 
       <div v-else-if="origin === 'pdf'" class="col" style="margin-top: 14px">
-        <p>Elija el PDF oficial de la norma (por ejemplo, el que descargó de la página del gobierno). No necesita Internet.</p>
+        <p>
+          Elija el PDF oficial: la norma o el <strong>manual de conducción</strong> que descargó de la página del gobierno (ANSV o Ministerio de Transporte).
+          No necesita Internet.
+        </p>
         <p class="hint">El PDF también queda en Materiales, por si quiere proyectar sus páginas.</p>
         <div><button class="btn btn-primary btn-lg" :disabled="!!busy" data-testid="law-pick-pdf" @click="pickPdf"><FileText :size="20" /> Elegir el PDF</button></div>
       </div>
@@ -319,6 +348,12 @@ const depth = (r: ArticleDraft) => (mode.value === 'sections' && r.number ? Math
             />
           </label>
         </div>
+        <p v-if="existingTarget" class="notice" data-testid="law-existing-note">
+          <span>
+            <strong>Ya tiene «{{ existingTarget.name }}».</strong> Lo que marque se actualiza en su sitio: nada se duplica, lo nuevo se agrega y se conservan
+            sus resúmenes, favoritos y preguntas. Solo vuelve a «Pendiente de validación» lo que haya cambiado de texto.
+          </span>
+        </p>
         <div class="row">
           <input v-model="filter" class="input spacer" placeholder="Buscar por número o palabra (ej.: peatón, 45, semáforo)…" data-testid="law-filter" />
           <button class="btn btn-sm" data-testid="law-select-all" @click="selectAll(true)">Marcar {{ filter ? 'los encontrados' : 'todos' }}</button>

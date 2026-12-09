@@ -1,0 +1,6 @@
+{
+  "identifier": "main-capability",
+  "description": "Mi pantalla (prueba de humo). Ninguna capacidad nombra la ventana `navegador`.",
+  "windows": ["main"],
+  "permissions": ["core:default", "allow-key", "allow-secreto"]
+}

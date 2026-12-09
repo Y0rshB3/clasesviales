@@ -4,4 +4,9 @@ import type { SourceInput } from "./SourceInput";
 /**
  * Fuente para los artículos traídos: una existente o una nueva.
  */
-export type ImportTarget = { sourceId: string | null, newSource: SourceInput | null, };
+export type ImportTarget = { sourceId: string | null, newSource: SourceInput | null, 
+/**
+ * Al traer de nuevo una guía desde otro PDF (una edición nueva): el PDF que
+ * desde ahora abre «Ver en el PDF». Si no se indica, queda el que tenía.
+ */
+resourceId?: string, };

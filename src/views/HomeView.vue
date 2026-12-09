@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, GraduationCap, Monitor, Play, Plus, Smartphone, Sparkles, TriangleAlert, Pencil, Wifi } from 'lucide-vue-next'
+import { BookOpen, CircleCheck, GraduationCap, Monitor, Play, Plus, Smartphone, Sparkles, TriangleAlert, Pencil, Wifi } from 'lucide-vue-next'
 import type { AiStatus, HomeSummary } from '@shared/types'
 import { formatDate, pct } from '@shared/format'
 import { formatMinutes } from '@shared/time'
@@ -11,6 +11,7 @@ import { useUi } from '@/stores/ui'
 import { useClassroom } from '@/stores/classroom'
 import { greeting } from '@/texts/es'
 import { useDemo } from '@/composables/useDemo'
+import { firstSteps, type FirstStep } from '@/lib/firstSteps'
 import NewClassDialog from '@/components/NewClassDialog.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 
@@ -33,6 +34,21 @@ onMounted(async () => {
 })
 
 const projectorOk = computed(() => projectors.value.length > 0)
+
+// «Para empezar»: la carga inicial, paso a paso. Se va cuando todo está hecho o el profesor la quita.
+const steps = computed(() => (home.value ? firstSteps(home.value) : []))
+const stepsDone = computed(() => steps.value.filter((s) => s.done).length)
+const showSteps = computed(() => steps.value.length > 0 && stepsDone.value < steps.value.length && !ui.settings?.firstStepsHidden && !ui.demoActive)
+function doStep(step: FirstStep) {
+  if (step.id === 'manual') router.push({ path: '/normativa', query: { traer: 'manual' } })
+  else if (step.id === 'questions') router.push('/preguntas')
+  else if (step.id === 'teach' && home.value?.nextClass) startId.value = home.value.nextClass.id
+  else showNew.value = true
+}
+async function hideSteps() {
+  if ((await ui.attempt(() => ui.updateSettings({ firstStepsHidden: true }))) === undefined) return
+  ui.toast('Lista «Para empezar» quitada de Inicio.', 'info', { label: 'Deshacer', run: async () => void (await ui.updateSettings({ firstStepsHidden: false })) })
+}
 </script>
 
 <template>
@@ -81,6 +97,28 @@ const projectorOk = computed(() => projectors.value.length > 0)
         <button class="btn btn-lg" data-testid="home-demo" :disabled="demo.busy.value" @click="demo.start()">
           <GraduationCap :size="20" /> Ver la demostración
         </button>
+      </div>
+    </section>
+
+    <!-- Para empezar -->
+    <section v-if="showSteps" class="card" data-testid="first-steps">
+      <div class="card-head">
+        <h2>Para empezar</h2>
+        <span class="badge" data-testid="first-steps-count">{{ stepsDone }} de {{ steps.length }} listos</span>
+        <span class="spacer" />
+        <button class="btn btn-ghost btn-sm" data-testid="first-steps-hide" @click="hideSteps">No mostrar más</button>
+      </div>
+      <div class="list">
+        <div v-for="(st, i) in steps" :key="st.id" class="list-item" :data-testid="`first-step-${st.id}`" :data-done="st.done">
+          <CircleCheck v-if="st.done" :size="28" color="var(--ok)" class="step-mark" />
+          <span v-else class="step-mark step-number">{{ i + 1 }}</span>
+          <div class="spacer">
+            <strong :class="{ 'step-done': st.done }">{{ st.title }}</strong>
+            <p v-if="!st.done" class="small muted">{{ st.hint }}</p>
+          </div>
+          <span v-if="st.done" class="badge badge-ok">Listo</span>
+          <button v-else class="btn" :data-testid="`first-step-${st.id}-go`" @click="doStep(st)">{{ st.action }}</button>
+        </div>
       </div>
     </section>
 
@@ -168,3 +206,23 @@ const projectorOk = computed(() => projectors.value.length > 0)
     <StartClassDialog v-if="startId" :class-id="startId" @close="startId = null" />
   </div>
 </template>
+
+<style scoped>
+.step-mark {
+  flex: 0 0 28px;
+}
+.step-number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  font-weight: 700;
+  color: var(--muted);
+}
+.step-done {
+  color: var(--muted);
+  font-weight: 600;
+}
+</style>

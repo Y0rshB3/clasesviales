@@ -1,0 +1,3 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>VIDEO CON BOTON</title>
+<style>html,body{height:100%;margin:0;background:#222}#play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:80px;cursor:pointer}</style></head>
+<body><div id="play" onclick="window.clics=(window.clics||0)+1;var v=document.createElement('video');v.id='v';v.src='/video.webm';v.style.cssText='width:60%;margin:40px';document.body.appendChild(v);this.remove();v.play()">▶</div></body></html>

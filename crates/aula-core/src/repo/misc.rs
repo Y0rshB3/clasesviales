@@ -49,8 +49,9 @@ pub fn update_settings(conn: &Connection, patch: &serde_json::Value) -> AppResul
             c.insert(k.clone(), v.clone());
         }
     }
-    let s: Settings = serde_json::from_value(current)
+    let mut s: Settings = serde_json::from_value(current)
         .map_err(|_| AppError::user("Alguno de los valores de configuración no es válido."))?;
+    s.browser_zoom = clamp_browser_zoom(s.browser_zoom);
     if !["light", "dark", "system"].contains(&s.theme.as_str()) {
         return Err(AppError::user("Tema no válido."));
     }
@@ -211,6 +212,10 @@ pub fn home_summary(conn: &Connection) -> AppResult<HomeSummary> {
         resource_count: count("SELECT count(*) FROM resources WHERE deleted_at IS NULL")?,
         missing_resource_count: count("SELECT count(*) FROM resources WHERE deleted_at IS NULL AND status <> 'ok'")?,
         online_resource_count: count("SELECT count(*) FROM resources WHERE deleted_at IS NULL AND kind = 'link'")?,
+        guide_count: count(
+            "SELECT count(*) FROM legal_sources s WHERE s.deleted_at IS NULL AND s.kind = 'guide'
+             AND EXISTS (SELECT 1 FROM legal_articles a WHERE a.source_id = s.id AND a.deleted_at IS NULL)",
+        )?,
         next_class,
         recent_classes: recent,
         recent_sessions: super::sessions::list_sessions(conn, None, 5)?,
@@ -232,6 +237,28 @@ mod tests {
         assert_eq!(s.theme, "dark");
         assert!(!s.gemini_key_set, "la interfaz no puede marcar la clave como guardada");
         assert!(update_settings(&conn, &serde_json::json!({"ollamaUrl": "http://192.168.1.5:11434"})).is_err());
+    }
+
+    #[test]
+    fn ajustes_del_navegador_de_la_clase() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let s = load_settings(&conn).unwrap();
+        assert!(s.browser_enabled, "las páginas web dentro de la aplicación vienen activadas");
+        assert_eq!(s.browser_zoom, 1.25);
+        // Unos ajustes guardados por una versión anterior no traen estos campos: toman los de fábrica.
+        set_raw(&conn, "app", r#"{"theme":"dark","livePort":47800}"#).unwrap();
+        let s = load_settings(&conn).unwrap();
+        assert_eq!(s.theme, "dark");
+        assert!(s.browser_enabled);
+        assert_eq!(s.browser_zoom, 1.25);
+        // El tamaño de la letra se queda entre 0.75 y 2.5.
+        assert_eq!(update_settings(&conn, &serde_json::json!({"browserZoom": 9})).unwrap().browser_zoom, 2.5);
+        assert_eq!(update_settings(&conn, &serde_json::json!({"browserZoom": 0.1})).unwrap().browser_zoom, 0.75);
+        assert_eq!(update_settings(&conn, &serde_json::json!({"browserZoom": 1.5})).unwrap().browser_zoom, 1.5);
+        // El interruptor de emergencia.
+        assert!(!update_settings(&conn, &serde_json::json!({"browserEnabled": false})).unwrap().browser_enabled);
+        assert!(!load_settings(&conn).unwrap().browser_enabled);
+        assert!(update_settings(&conn, &serde_json::json!({"browserEnabled": "sí"})).is_err());
     }
 
     #[test]

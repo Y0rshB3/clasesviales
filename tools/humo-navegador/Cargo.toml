@@ -1,0 +1,32 @@
+# Prueba de humo del navegador de la clase (ver LEEME.md). Es una aplicación Tauri mínima que
+# compila el anfitrión REAL (`src-tauri/src/navegador.rs` y `src-tauri/js/aula-nav.js`) con
+# `#[path]`: lo que se prueba aquí es el código que se entrega.
+#
+# No forma parte del espacio de trabajo de la raíz (tiene el suyo, vacío): así
+# `cargo build --workspace` y la compilación del instalador no la tocan.
+[package]
+name = "humo-navegador"
+description = "Prueba de humo del navegador de la clase (Linux, Xvfb)"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+aula-core = { path = "../../crates/aula-core" }
+serde_json = "1"
+# Igual que la aplicación (sin "unstable"). "custom-protocol": sirve ./web sin servidor de desarrollo.
+tauri = { version = "~2.12", features = ["custom-protocol"] }
+
+# Las mismas que `src-tauri/Cargo.toml`: las usa `src-tauri/src/navegador_linux.rs`.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+cairo-rs = { version = "0.18", features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

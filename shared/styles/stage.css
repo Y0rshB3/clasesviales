@@ -47,6 +47,13 @@
   margin: 0;
 }
 
+/* Página web: aviso de que no se pudo mostrar */
+.web-note {
+  font-size: 3.4cqh;
+  color: #fcd34d;
+  margin: 4cqh 0 0;
+}
+
 /* PDF, imagen y video */
 .pdf-box,
 .image-box,
@@ -73,12 +80,17 @@
 }
 
 /* Artículo */
+/* Artículo o sección de una guía. Un texto largo llega repartido en pantallas
+   (crates/aula-core/src/screens.rs hace la cuenta con estas mismas medidas:
+   si cambian aquí, cambian allá). */
 .article {
   width: 100%;
   height: 100%;
   padding: 7cqh 8cqw;
   overflow: hidden;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
 }
 .article-source {
   font-size: 3cqh;
@@ -91,11 +103,23 @@
   font-size: 5.5cqh;
   margin: 0 0 3cqh;
 }
+/* El texto no se sale de su sitio: si no cabe, AudienceStage.vue baja --fit. */
+.article-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
 .article-text {
-  font-size: 3.6cqh;
+  font-size: calc(3.6cqh * var(--fit, 1));
   line-height: 1.5;
   white-space: pre-wrap;
   color: #e2e8f0;
+}
+.article-text--normal {
+  font-size: calc(2.9cqh * var(--fit, 1));
+}
+.article-text--compact {
+  font-size: calc(2.5cqh * var(--fit, 1));
 }
 .article-summary-label {
   font-size: 2.4cqh;
@@ -106,7 +130,7 @@
   margin: 0 0 1cqh;
 }
 .article-summary {
-  font-size: 4.6cqh;
+  font-size: calc(4.6cqh * var(--fit, 1));
   line-height: 1.4;
   font-weight: 600;
   color: #fff;
@@ -120,12 +144,21 @@
   -webkit-mask-image: linear-gradient(#000 70%, transparent);
   mask-image: linear-gradient(#000 70%, transparent);
 }
-.article-note {
+.article-note,
+.article-page {
   position: absolute;
   bottom: 3cqh;
   left: 8cqw;
+  margin: 0;
   font-size: 2.4cqh;
   color: #fcd34d;
+}
+/* «2 de 4»: el texto sigue en la pantalla siguiente. */
+.article-page {
+  left: auto;
+  right: 8cqw;
+  color: #93c5fd;
+  font-weight: 600;
 }
 
 /* Pregunta */

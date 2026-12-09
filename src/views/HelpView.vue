@@ -113,7 +113,26 @@ const guides = [
       'Conviértalos a MP4 con un programa gratuito como HandBrake (perfil «Fast 1080p30»).',
       'Los videos de YouTube y Vimeo (y los enlaces a archivos .mp4 o .webm) se agregan con «Agregar enlace» en Materiales y se ven dentro de Aula Digital, en el proyector: se controlan desde Mi pantalla como cualquier video. Necesitan Internet.',
       'Si se equivocó de enlace, pulse el lápiz del enlace en Materiales: puede cambiar el nombre y la dirección. Las clases que lo usan toman el cambio solas.',
-      'Otras páginas (por ejemplo, Facebook) se abren en el navegador. Si tiene permiso para descargar el video, es más seguro agregarlo como archivo MP4.',
+      'Los videos de Facebook, TikTok, Instagram y otras plataformas también se ven en la pantalla de alumnos: vea la guía «Páginas web y videos de otras plataformas».',
+      'Si tiene permiso para descargar el video, es más seguro agregarlo como archivo MP4: no depende de Internet.',
+    ],
+  },
+  {
+    id: 'paginas-web',
+    title: 'Páginas web y videos de otras plataformas',
+    steps: [
+      'En Materiales (o al armar la clase, en «Material») pulse «Agregar enlace» y pegue la dirección: una página oficial, un mapa, una búsqueda o un video de Facebook, TikTok, Instagram u otra plataforma. Aula Digital le dice cómo se verá.',
+      'En clase, al llegar a ese punto, los alumnos ven una tarjeta con el nombre. Nada se abre solo.',
+      'Página web: pulse «Mostrar a los alumnos» para verla en la pantalla de alumnos, o «Ver solo yo» para revisarla antes en su pantalla, sin sonido.',
+      '«Ver solo yo» abre la página en una ventana aparte, encima de Mi pantalla. Si tapa los botones, «Mostrar a los alumnos» está también en la barra de abajo, y la ventana se puede mover.',
+      'Video de otra plataforma: pulse «Reproducir». Se ve solo el video, en la pantalla de alumnos, y usted lo pausa, lo adelanta y le cambia el volumen desde Mi pantalla.',
+      'Mientras se muestra una página use «Subir», «Bajar», «Letra +» y «Letra −», o escriba otra dirección o lo que quiere buscar y pulse «Ir». Las flechas ↑ y ↓ del teclado también la mueven. Puede llevar el ratón a la pantalla de alumnos y hacer clic en la página.',
+      'La tecla B (o «Ocultar pantalla») esconde la página y apaga su sonido al instante. «Siguiente» la cierra y sigue con la clase.',
+      '¿El video no arranca? Pulse «Probar de otra forma». Si pide iniciar sesión, use «Ver solo yo», resuélvalo en su pantalla y después «Mostrar a los alumnos». También puede usar «Abrir en otro navegador».',
+      'Para buscar algo que no preparó, pulse «Navegador» (abajo, junto a «Pausa»), escriba lo que busca y pulse «Ir». La página se abre primero solo para usted; «Mostrar a los alumnos» la lleva a la pantalla de alumnos y «Volver al contenido» la cierra.',
+      'Si un enlace se ve mejor de otra manera, edítelo en Materiales (el lápiz) y elija en «Cómo abrirlo»: como video, como página web o fuera de la aplicación.',
+      'Todo esto necesita Internet. Sin Internet, Aula Digital lo avisa y el resto de la clase sigue funcionando.',
+      'No abra sus cuentas personales en el navegador de la clase si el computador es compartido. En Ajustes → «Páginas web en clase» puede borrar lo que recuerda, o apagar esta función si da problemas.',
     ],
   },
   {
@@ -172,6 +191,7 @@ const onlySuggestions = computed(() => props.topic === 'sugerencias')
           <tr><td><span class="kbd">←</span> <span class="kbd">RePág</span></td><td>Anterior</td></tr>
           <tr><td><span class="kbd">B</span> <span class="kbd">.</span></td><td>Ocultar / mostrar la pantalla de alumnos</td></tr>
           <tr><td><span class="kbd">Espacio</span></td><td>Reproducir o pausar el video</td></tr>
+          <tr><td><span class="kbd">↑</span> <span class="kbd">↓</span></td><td>Subir o bajar la página web que está abierta</td></tr>
         </tbody>
       </table>
       <p class="hint">Funcionan también con la mayoría de presentadores inalámbricos (clickers).</p>

@@ -233,6 +233,78 @@ pub struct Resource {
     pub tags: Vec<String>,
     /// PowerPoint (.pptx) guardado: sus textos se pueden editar sobre el diseño.
     pub editable_texts: bool,
+    /// Solo enlaces: cómo eligió el profesor abrirlo («Cómo abrirlo»).
+    #[serde(default)]
+    pub link_opts: Option<LinkOpts>,
+    /// Solo enlaces: qué es y cómo se abre (calculado; no se guarda). Supone
+    /// que el navegador de la clase está disponible; durante la clase vale
+    /// `SessionView.currentLink`, que sí lo sabe.
+    #[serde(default)]
+    pub link_info: Option<LinkInfo>,
+}
+
+/// «Cómo abrirlo»: lo que el profesor elige para un enlace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkMode {
+    /// «Automático»: lo decide la dirección.
+    #[default]
+    Auto,
+    /// «Como video (solo el video)»: en el navegador de la clase, aunque la
+    /// dirección no se reconozca como un video.
+    Video,
+    /// «Como página web»: en el navegador de la clase, la página entera.
+    Page,
+    /// «Fuera de la aplicación (otro navegador)»: como antes de que existiera
+    /// el navegador de la clase.
+    External,
+}
+
+/// Opciones guardadas de un enlace (`resources.link_opts`, en JSON).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct LinkOpts {
+    pub mode: LinkMode,
+    /// Forma de abrir un video de otra plataforma que funcionó la última vez
+    /// («Probar de otra forma»). 0: la primera.
+    pub variant: u8,
+}
+
+/// Dónde se ve un enlace en clase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkTargetKind {
+    /// Reproductor incrustado en la pantalla de alumnos (YouTube, Vimeo, archivo de video).
+    Embed,
+    /// Video de otra plataforma: navegador de la clase, «solo el video».
+    BrowserVideo,
+    /// Página web: navegador de la clase.
+    Page,
+    /// Fuera de la aplicación («Abrir en el navegador»): el profesor lo eligió
+    /// así, la dirección no se puede abrir dentro o no hay navegador de la clase.
+    External,
+}
+
+/// Qué es un enlace y cómo se abre, para decírselo al profesor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LinkInfo {
+    pub target: LinkTargetKind,
+    /// «Video de Facebook», «Video de YouTube», «Página web»…
+    pub label: String,
+    /// Nombre del sitio («www.facebook.com»).
+    pub site: String,
+    /// Reproductor incrustado que le corresponde por su dirección, si lo tiene.
+    pub provider: Option<crate::online_video::VideoProvider>,
+    /// Plataforma del video, si se reconoce por su dirección.
+    pub video_site: Option<crate::online_video::VideoSite>,
+    /// Formas de abrirlo en el navegador de la clase («Probar de otra forma»
+    /// sirve si hay más de una).
+    pub variants: u32,
 }
 
 /// Un tema y cuántos materiales lo tienen.
@@ -617,6 +689,8 @@ pub struct HomeSummary {
     pub resource_count: i32,
     pub missing_resource_count: i32,
     pub online_resource_count: i32,
+    /// Guías de estudio con secciones guardadas (por ejemplo, el manual de conducción).
+    pub guide_count: i32,
     pub next_class: Option<ClassSummary>,
     pub recent_classes: Vec<ClassSummary>,
     pub recent_sessions: Vec<SessionSummary>,
@@ -673,6 +747,27 @@ pub struct Settings {
     /// Versión que se acaba de instalar y sus novedades (se muestran una vez).
     pub whats_new_version: String,
     pub whats_new: String,
+    /// Mostrar páginas web dentro de la aplicación (navegador de la clase). Si se
+    /// apaga, los enlaces se abren fuera, como antes de que existiera.
+    pub browser_enabled: bool,
+    /// Tamaño de la letra de las páginas web (1.0 = normal; de 0.75 a 2.5).
+    pub browser_zoom: f64,
+    /// El profesor quitó de Inicio la lista «Para empezar».
+    pub first_steps_hidden: bool,
+}
+
+/// Límites del tamaño de la letra de las páginas web.
+pub const BROWSER_ZOOM_MIN: f64 = 0.75;
+pub const BROWSER_ZOOM_MAX: f64 = 2.5;
+/// Desde el fondo de un aula la letra normal de una página se ve pequeña.
+pub const BROWSER_ZOOM_DEFAULT: f64 = 1.25;
+
+/// Deja el tamaño de la letra dentro de sus límites (y con dos decimales).
+pub fn clamp_browser_zoom(zoom: f64) -> f64 {
+    if !zoom.is_finite() {
+        return BROWSER_ZOOM_DEFAULT;
+    }
+    (zoom.clamp(BROWSER_ZOOM_MIN, BROWSER_ZOOM_MAX) * 100.0).round() / 100.0
 }
 
 impl Default for Settings {
@@ -698,6 +793,9 @@ impl Default for Settings {
             check_updates: true,
             whats_new_version: String::new(),
             whats_new: String::new(),
+            browser_enabled: true,
+            browser_zoom: BROWSER_ZOOM_DEFAULT,
+            first_steps_hidden: false,
         }
     }
 }

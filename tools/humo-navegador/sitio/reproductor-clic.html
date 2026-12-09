@@ -1,0 +1,4 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>reproductor con botón, de otro sitio</title>
+<style>html,body{height:100%;margin:0;background:#222}#play{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:80px;cursor:pointer}</style></head>
+<body><div id="play" onclick="window.clics=(window.clics||0)+1;var v=document.createElement('video');v.id='v';v.src='/video.webm';v.style.cssText='width:60%;margin:20px';document.body.appendChild(v);this.remove();v.play()">▶</div>
+<script>window.clics=0;setInterval(function(){var v=document.getElementById('v');parent.postMessage({reproductor:{clics:window.clics,hay:!!v,paused:v?v.paused:null,muted:v?v.muted:null,t:v?+v.currentTime.toFixed(2):null}},'*')},200)</script></body></html>

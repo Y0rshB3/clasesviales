@@ -22,6 +22,23 @@ pub fn clean_text(s: &str, max_chars: usize) -> String {
         .collect()
 }
 
+/// Para buscar y comparar sin importar mayúsculas ni tildes: «SEÑALES de Tránsito» →
+/// «senales de transito». La ñ cuenta como n: quien escribe sin tildes tampoco la pone.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
 /// Letra para la opción `i` (0 → A).
 pub fn option_label(i: usize) -> String {
     ((b'A' + (i as u8 % 26)) as char).to_string()

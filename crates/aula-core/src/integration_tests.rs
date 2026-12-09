@@ -12,13 +12,90 @@ use crate::classroom::AudienceView;
 use crate::platform::*;
 use crate::{Core, PrivateView};
 
-/// Anfitrión de prueba: guarda todo lo que se envía a cada ventana.
+/// Anfitrión de prueba: guarda todo lo que se envía a cada ventana y todo lo
+/// que se le pide al navegador de la clase.
 #[derive(Default)]
 struct Recorder {
     audience: Mutex<Vec<String>>,
     private: Mutex<Vec<String>>,
     monitors: Mutex<Vec<MonitorInfo>>,
     open: Mutex<Option<String>>,
+    /// Navegador de la clase: lo que el núcleo quiso, en orden.
+    wants: Mutex<Vec<BrowserWant>>,
+    commands: Mutex<Vec<BrowserCommand>>,
+    /// Direcciones por las que se preguntó «¿se llega?» y qué se responde (`None`: sí).
+    preflights: Mutex<Vec<String>>,
+    unreachable: Mutex<Option<BrowserFailure>>,
+    cleared: Mutex<u32>,
+    /// Para comprobar que al navegador nunca se le llama con un candado del núcleo tomado.
+    core: Mutex<Option<std::sync::Weak<crate::core::Inner>>>,
+}
+
+impl Recorder {
+    fn assert_no_core_locks(&self, what: &str) {
+        let core = self.core.lock().unwrap().as_ref().and_then(|w| w.upgrade());
+        if let Some(core) = core {
+            assert!(core.classroom.try_lock().is_ok(), "{what}: se llamó al navegador con el candado de la clase tomado");
+            assert!(core.db.try_lock().is_ok(), "{what}: se llamó al navegador con el candado de la base de datos tomado");
+            assert!(core.live.try_lock().is_ok(), "{what}: se llamó al navegador con el candado de los celulares tomado");
+        }
+    }
+
+    /// Lo pedido al navegador, en pocas palabras: «private», «projected@Proyector+sonido», «hidden», «ninguna»…
+    fn places(&self) -> Vec<String> {
+        self.wants
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|w| {
+                if w.page.is_none() {
+                    return "ninguna".to_string();
+                }
+                let place = serde_json::to_value(w.place).unwrap().as_str().unwrap().to_string();
+                let monitor = w.monitor.as_ref().map(|m| format!("@{}", m.id)).unwrap_or_default();
+                format!("{place}{monitor}{}", if w.sound { "+sonido" } else { "" })
+            })
+            .collect()
+    }
+
+    fn last_want(&self) -> BrowserWant {
+        self.wants.lock().unwrap().last().cloned().expect("todavía no se le pidió nada al navegador")
+    }
+
+    /// `epoch` de la página abierta (para simular avisos del anfitrión).
+    fn epoch(&self) -> u64 {
+        self.last_want().page.expect("no hay página").epoch
+    }
+}
+
+impl BrowserHost for Recorder {
+    fn caps(&self) -> Option<BrowserCaps> {
+        Some(BrowserCaps { preview: true, real_input: false })
+    }
+    fn preflight(&self, url: &str) -> crate::update::BoxFuture<'_, Result<(), BrowserFailure>> {
+        self.assert_no_core_locks("preflight");
+        self.preflights.lock().unwrap().push(url.to_string());
+        let answer = match *self.unreachable.lock().unwrap() {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        };
+        Box::pin(async move { answer })
+    }
+    fn apply(&self, want: &BrowserWant) {
+        self.assert_no_core_locks("apply");
+        self.wants.lock().unwrap().push(want.clone());
+    }
+    fn command(&self, cmd: BrowserCommand) {
+        self.assert_no_core_locks("command");
+        self.commands.lock().unwrap().push(cmd);
+    }
+    fn preview(&self) -> Option<Vec<u8>> {
+        Some(b"\x89PNG foto de prueba".to_vec())
+    }
+    fn clear_data(&self) -> Result<(), String> {
+        *self.cleared.lock().unwrap() += 1;
+        Ok(())
+    }
 }
 
 impl EventSink for Recorder {
@@ -115,6 +192,13 @@ fn assert_audience_clean(rec: &Recorder, allow_reveal: bool) {
         assert!(!s.contains(".pdf"), "nombre de archivo en el proyector: {s}");
         if !allow_reveal {
             assert!(!s.contains("EXPLICACION_PRIVADA"), "explicación antes de revelar: {s}");
+        }
+        // Una página web: a los alumnos solo les llega el título del material, el nombre
+        // del sitio, el tipo y el estado. Nunca una dirección.
+        if s.contains("\"web_page\"") {
+            assert!(!s.contains("http") && !s.contains("://"), "dirección de una página en el proyector: {s}");
+            assert!(!s.contains("TITULO_DE_LA_PAGINA"), "título de la página en el proyector: {s}");
+            assert!(!s.contains("private") && !s.contains("privad"), "el proyector no sabe si el profesor mira la página solo él: {s}");
         }
     }
 }
@@ -1021,4 +1105,1705 @@ async fn materials_can_be_grouped_by_topic() {
     // Máximo 12.
     let many: Vec<String> = (0..13).map(|i| format!("Tema {i}")).collect();
     assert!(dispatch(&core, "resources.setTags", json!({"id": ids[2], "tags": many})).await.is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Navegador de la clase: páginas web en la pantalla de alumnos
+// ---------------------------------------------------------------------------
+
+const PAGE_URL: &str = "https://www.runt.gov.co/consulta/placa?numero=ABC123&clave=SECRETO";
+
+/// Núcleo con navegador de la clase (el de prueba, que anota todo lo que se le pide).
+fn setup_browser() -> (tempfile::TempDir, Core, Arc<Recorder>) {
+    let (dir, core, rec) = setup();
+    *rec.core.lock().unwrap() = Some(Arc::downgrade(&core.0));
+    core.set_browser(rec.clone());
+    (dir, core, rec)
+}
+
+/// Clase con: una página web, una ley en PDF publicada en la web (otro enlace) y un video de YouTube.
+async fn build_web_class(core: &Core) -> String {
+    let page = call(core, "resources.addLink", json!({"title": "Consulta del RUNT", "url": PAGE_URL})).await;
+    let law = call(core, "resources.addLink", json!({"title": "Ley de tránsito", "url": "https://leyes.ejemplo.org/docs/ley-769.pdf?version=2"})).await;
+    let yt = call(core, "resources.addLink", json!({"title": "Video de YouTube", "url": "https://youtu.be/dQw4w9WgXcQ"})).await;
+    let class = call(core, "classes.create", json!({"title": "Trámites", "templateId": "builtin:empty"})).await;
+    let block = class["blocks"][0]["id"].clone();
+    for r in [&page, &law, &yt] {
+        call(core, "items.add", json!({"blockId": block, "itemType": "resource", "refId": r["id"]})).await;
+    }
+    class["id"].as_str().unwrap().to_string()
+}
+
+/// Empieza la clase con el proyector abierto y el primer punto (la página web) en pantalla.
+async fn start_web_class(core: &Core) -> Value {
+    let class_id = build_web_class(core).await;
+    call(core, "projection.open", json!({})).await;
+    call(core, "classroom.start", json!({"classId": class_id})).await;
+    call(core, "classroom.show", json!({})).await;
+    call(core, "classroom.state", json!({})).await
+}
+
+async fn state(core: &Core) -> Value {
+    call(core, "classroom.state", json!({})).await
+}
+
+#[tokio::test]
+async fn una_clase_con_una_pagina_web_de_principio_a_fin() {
+    let (_dir, core, rec) = setup_browser();
+    let v = start_web_class(&core).await;
+    assert_eq!(v["browserCaps"], json!({"preview": true, "realInput": false}));
+    assert!(v["browser"].is_null(), "al entrar al punto no se abre nada");
+    assert_eq!(
+        v["audience"]["stage"],
+        json!({"type": "web_page", "title": "Consulta del RUNT", "site": "www.runt.gov.co", "kind": "page", "state": "waiting"})
+    );
+    assert!(rec.places().is_empty(), "nada se le pidió todavía al navegador");
+
+    // «Ver solo yo»: ventana en la pantalla del profesor, sin sonido. Los alumnos no reciben nada nuevo.
+    let sent_to_students = rec.audience.lock().unwrap().len();
+    let v = call(&core, "browser.open", json!({"place": "private"})).await;
+    assert_eq!(rec.places(), ["private"]);
+    assert_eq!(rec.preflights.lock().unwrap().as_slice(), [PAGE_URL], "antes de abrir se comprueba que se llega al sitio");
+    assert_eq!(rec.last_want().page.unwrap().url, PAGE_URL);
+    assert_eq!(rec.last_want().zoom, 1.25, "la letra empieza más grande que en un navegador normal");
+    assert!(!rec.last_want().cinema);
+    assert_eq!(v["browser"]["place"], "private");
+    assert_eq!(v["browser"]["shown"], false);
+    assert_eq!(v["browser"]["url"], PAGE_URL, "Mi pantalla sí ve la dirección completa");
+    assert_eq!(v["browser"]["site"], "www.runt.gov.co");
+    assert_eq!(v["browser"]["kind"], "page");
+    assert_eq!(v["browser"]["adhoc"], false);
+    assert_eq!(v["audience"]["stage"]["state"], "waiting");
+    assert_eq!(rec.audience.lock().unwrap().len(), sent_to_students, "la pantalla de alumnos no cambió");
+
+    // «Mostrar a los alumnos»: la MISMA página pasa al proyector, con sonido; no se vuelve a comprobar ni a cargar.
+    let v = call(&core, "browser.open", json!({"place": "students"})).await;
+    assert_eq!(rec.places(), ["private", "projected@Proyector+sonido"]);
+    assert_eq!(rec.preflights.lock().unwrap().len(), 1);
+    let (first, second) = {
+        let wants = rec.wants.lock().unwrap();
+        (wants[0].page.clone(), wants[1].page.clone())
+    };
+    assert_eq!(first, second, "misma página, misma navegación: solo cambia de lugar");
+    assert_eq!(v["browser"]["place"], "projected");
+    assert_eq!(v["browser"]["shown"], true);
+    assert_eq!(v["audience"]["stage"]["state"], "showing");
+
+    // Tecla B: se oculta (la página se conserva) y la pantalla de alumnos queda en la espera neutra.
+    assert_eq!(call(&core, "classroom.blank", json!({})).await, true);
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    assert_eq!(rec.last_want().page, first);
+    let v = state(&core).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "standby", "title": null, "subtitle": null}));
+    assert_eq!(v["browser"]["place"], "hidden");
+    assert_eq!(v["browser"]["shown"], true, "sigue pedida para los alumnos: vuelve al quitar B");
+    // B otra vez: vuelve al proyector.
+    assert_eq!(call(&core, "classroom.blank", json!({})).await, false);
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+
+    // Siguiente: la página se cierra (la ventana se destruye) y se ve el punto siguiente.
+    call(&core, "classroom.next", json!({})).await;
+    assert_eq!(rec.places(), ["private", "projected@Proyector+sonido", "hidden", "projected@Proyector+sonido", "ninguna"]);
+    let v = state(&core).await;
+    assert!(v["browser"].is_null());
+    assert_eq!(v["session"]["stopIndex"], 1);
+    assert_eq!(v["audience"]["stage"]["title"], "Ley de tránsito");
+    assert_eq!(v["audience"]["stage"]["site"], "leyes.ejemplo.org");
+
+    // Terminar la clase: no queda nada abierto ni nada más que pedir.
+    call(&core, "classroom.end", json!({})).await;
+    assert_eq!(rec.places().len(), 5);
+    assert_eq!(rec.last_want(), BrowserWant::none());
+    assert_audience_clean(&rec, true);
+    // Mi pantalla sí recibió la dirección; la de alumnos, nunca.
+    assert!(rec.private.lock().unwrap().iter().any(|s| s.contains(PAGE_URL)));
+    assert!(rec.audience.lock().unwrap().iter().all(|s| !s.contains("ABC123") && !s.contains("SECRETO") && !s.contains("consulta/placa")));
+}
+
+#[tokio::test]
+async fn terminar_la_clase_con_una_pagina_proyectada_la_cierra() {
+    let (_dir, core, rec) = setup_browser();
+    start_web_class(&core).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+    call(&core, "classroom.end", json!({})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido", "ninguna"]);
+    assert!(state(&core).await["browser"].is_null());
+    // Fuera de una clase no se abre nada.
+    let e = dispatch(&core, "browser.open", json!({"place": "private"})).await.unwrap_err();
+    assert!(e.message.contains("No hay ninguna clase"), "{}", e.message);
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn sin_internet_no_se_abre_nada_y_se_puede_reintentar() {
+    let (_dir, core, rec) = setup_browser();
+    start_web_class(&core).await;
+    *rec.unreachable.lock().unwrap() = Some(BrowserFailure::Offline);
+
+    // «Ver solo yo» sin Internet: el profesor ve el mensaje; los alumnos no se enteran.
+    let v = call(&core, "browser.open", json!({"place": "private"})).await;
+    assert!(rec.places().is_empty(), "no se abre ninguna ventana");
+    assert_eq!(v["browser"]["error"], "offline");
+    assert_eq!(v["browser"]["message"], "No hay Internet. Esta página no se puede mostrar ahora.");
+    assert_eq!(v["browser"]["place"], "hidden");
+    assert_eq!(v["browser"]["loading"], false);
+    assert_eq!(v["audience"]["stage"]["state"], "waiting");
+
+    // «Mostrar a los alumnos» sin Internet: mensaje en las dos pantallas.
+    let v = call(&core, "browser.open", json!({"place": "students"})).await;
+    assert!(rec.places().is_empty());
+    assert_eq!(v["browser"]["error"], "offline");
+    assert_eq!(v["browser"]["shown"], true);
+    assert_eq!(v["audience"]["stage"], json!({"type": "web_page", "title": "Consulta del RUNT", "site": "www.runt.gov.co", "kind": "page", "state": "offline"}));
+    // Las órdenes a la página no llegan a ninguna parte.
+    let e = dispatch(&core, "browser.command", json!({"action": "back"})).await.unwrap_err();
+    assert!(e.message.contains("Reintentar"), "{}", e.message);
+    assert!(rec.commands.lock().unwrap().is_empty());
+
+    // «Reintentar» todavía sin Internet, y con otro tipo de fallo.
+    call(&core, "browser.command", json!({"action": "retry"})).await;
+    assert!(rec.places().is_empty());
+    *rec.unreachable.lock().unwrap() = Some(BrowserFailure::NotFound);
+    call(&core, "browser.command", json!({"action": "retry"})).await;
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["error"], "not_found");
+    assert_eq!(v["browser"]["message"], "La página no abrió. Revise la dirección o inténtelo de nuevo.");
+    assert_eq!(v["audience"]["stage"]["state"], "failed");
+    assert!(rec.places().is_empty());
+
+    // Vuelve Internet: «Reintentar» la abre donde se había pedido (en el proyector).
+    *rec.unreachable.lock().unwrap() = None;
+    call(&core, "browser.command", json!({"action": "retry"})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+    let v = state(&core).await;
+    assert!(v["browser"]["error"].is_null() && v["browser"]["message"].is_null());
+    assert_eq!(v["browser"]["loading"], true);
+    assert_eq!(v["audience"]["stage"]["state"], "showing");
+    assert_eq!(rec.preflights.lock().unwrap().len(), 5);
+
+    // Con una página ya abierta, una dirección a la que no se llega no la quita: solo avisa.
+    *rec.unreachable.lock().unwrap() = Some(BrowserFailure::Offline);
+    let e = dispatch(&core, "browser.go", json!({"text": "mintransporte.gov.co"})).await.unwrap_err();
+    assert_eq!(e.message, "No hay Internet. Esta página no se puede mostrar ahora.");
+    let v = state(&core).await;
+    assert!(v["browser"]["error"].is_null());
+    assert_eq!(v["browser"]["url"], PAGE_URL);
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn lo_que_avisa_el_navegador_llega_a_la_clase() {
+    let (_dir, core, rec) = setup_browser();
+    start_web_class(&core).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    let epoch = rec.epoch();
+
+    // Estado de la página: va a Mi pantalla, nunca a la de alumnos.
+    let status = BrowserStatus {
+        url: "https://www.runt.gov.co/consulta/resultado?id=77".into(),
+        title: "TITULO_DE_LA_PAGINA".into(),
+        loading: false,
+        can_back: true,
+        can_forward: false,
+        editing: false,
+        video: Some(BrowserVideo { t: 12.5, d: Some(90.0), paused: false, muted: false, vol: 0.8, ended: false }),
+    };
+    core.on_browser_event(epoch, BrowserEvent::Status(status.clone()));
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["title"], "TITULO_DE_LA_PAGINA");
+    assert_eq!(v["browser"]["url"], "https://www.runt.gov.co/consulta/resultado?id=77");
+    assert_eq!(v["browser"]["canBack"], true);
+    assert_eq!(v["browser"]["video"], json!({"t": 12.5, "d": 90.0, "paused": false, "muted": false, "vol": 0.8, "ended": false}));
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"], "un aviso de estado no mueve la ventana");
+
+    // Un aviso de una página anterior (otro epoch) se ignora.
+    core.on_browser_event(epoch + 1, BrowserEvent::Failed(BrowserFailure::Crashed));
+    core.on_browser_event(epoch.wrapping_sub(1), BrowserEvent::Closed);
+    core.on_browser_event(epoch + 1, BrowserEvent::Key(BrowserKey::Blank));
+    let v = state(&core).await;
+    assert!(v["browser"]["error"].is_null());
+    assert_eq!(v["blank"], false);
+    assert_eq!(rec.places().len(), 1);
+
+    // Tecla B con el foco dentro de la página: oculta; otra vez, vuelve.
+    core.on_browser_event(epoch, BrowserEvent::Key(BrowserKey::Blank));
+    assert_eq!(state(&core).await["blank"], true);
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    core.on_browser_event(epoch, BrowserEvent::Key(BrowserKey::Blank));
+    assert_eq!(state(&core).await["blank"], false);
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+
+    // La página quiso descargar un archivo: aviso para el profesor, una vez por intento.
+    core.on_browser_event(epoch, BrowserEvent::Blocked(BrowserBlocked::Download));
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["blocked"], "download");
+    assert!(v["browser"]["blockedMessage"].as_str().unwrap().contains("no descarga archivos"));
+    assert_eq!(v["browser"]["blockedRev"], 1);
+    core.on_browser_event(epoch, BrowserEvent::Blocked(BrowserBlocked::Address));
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["blockedMessage"], "Esa dirección no se puede abrir aquí.");
+    assert_eq!(v["browser"]["blockedRev"], 2);
+
+    // Foto nueva de lo proyectado.
+    core.on_browser_event(epoch, BrowserEvent::Preview);
+    assert_eq!(state(&core).await["browser"]["previewRev"], 1);
+
+    // La página falla: se oculta y las dos pantallas lo dicen con sus palabras.
+    core.on_browser_event(epoch, BrowserEvent::Failed(BrowserFailure::Certificate));
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["message"], "Esta página no es segura y no se muestra.");
+    assert_eq!(v["audience"]["stage"]["state"], "failed");
+    call(&core, "browser.command", json!({"action": "retry"})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    assert_eq!(rec.last_want().page.unwrap().nav, 2, "reintentar es una navegación nueva en la misma ventana");
+    assert_eq!(rec.epoch(), epoch);
+
+    // Tecla «siguiente» (presentador) con el foco en la página proyectada: pasa de punto y la cierra.
+    core.on_browser_event(epoch, BrowserEvent::Key(BrowserKey::Next));
+    let v = state(&core).await;
+    assert_eq!(v["session"]["stopIndex"], 1);
+    assert!(v["browser"].is_null());
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    // «Anterior»: vuelve al punto, pero la página no se abre sola.
+    core.on_browser_event(epoch, BrowserEvent::Key(BrowserKey::Prev));
+    assert_eq!(state(&core).await["session"]["stopIndex"], 1, "un aviso de la página ya cerrada no hace nada");
+    call(&core, "classroom.prev", json!({})).await;
+    let v = state(&core).await;
+    assert_eq!(v["session"]["stopIndex"], 0);
+    assert!(v["browser"].is_null());
+    assert_eq!(v["audience"]["stage"]["state"], "waiting");
+
+    // En «solo para mí», las teclas de pasar de punto no le cierran la página al profesor; B sí funciona.
+    call(&core, "browser.open", json!({"place": "private"})).await;
+    let epoch2 = rec.epoch();
+    assert_ne!(epoch2, epoch, "cada página que se abre de nuevo tiene su propio epoch");
+    core.on_browser_event(epoch2, BrowserEvent::Key(BrowserKey::Next));
+    let v = state(&core).await;
+    assert_eq!(v["session"]["stopIndex"], 0);
+    assert_eq!(v["browser"]["place"], "private");
+    core.on_browser_event(epoch2, BrowserEvent::Key(BrowserKey::Blank));
+    let v = state(&core).await;
+    assert_eq!(v["blank"], true);
+    assert_eq!(v["browser"]["place"], "private", "ocultar la pantalla de alumnos no le quita la página al profesor");
+    core.on_browser_event(epoch2, BrowserEvent::Key(BrowserKey::Blank));
+
+    // El profesor cierra la ventana con la X: queda como si no se hubiera abierto, sin mensajes.
+    core.on_browser_event(epoch2, BrowserEvent::Closed);
+    let v = state(&core).await;
+    assert!(v["browser"].is_null());
+    assert_eq!(v["audience"]["stage"]["state"], "waiting");
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn la_pantalla_de_alumnos_no_puede_manejar_el_navegador() {
+    let (_dir, core, rec) = setup_browser();
+    start_web_class(&core).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    for (cmd, a) in [
+        ("browser.open", json!({"place": "students", "text": "https://ejemplo.org"})),
+        ("browser.go", json!({"text": "https://ejemplo.org"})),
+        ("browser.place", json!({"place": "private"})),
+        ("browser.command", json!({"action": "back"})),
+        ("browser.command", json!({"action": "click", "x": 0.5, "y": 0.5})),
+        ("browser.close", json!({})),
+        ("browser.adhoc", json!({})),
+        ("browser.clearData", json!({})),
+        ("classroom.state", json!({})),
+    ] {
+        let e = crate::api::dispatch_audience(&core, cmd, a).unwrap_err();
+        assert_eq!(e.code, "forbidden", "{cmd}");
+    }
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"], "nada cambió");
+    assert!(rec.commands.lock().unwrap().is_empty());
+    assert_eq!(state(&core).await["browser"]["url"], PAGE_URL);
+    // Lo único que la pantalla de alumnos recibe de una página: la tarjeta.
+    let snapshot = crate::api::dispatch_audience(&core, "audience.snapshot", json!({})).unwrap();
+    assert_eq!(snapshot["stage"], json!({"type": "web_page", "title": "Consulta del RUNT", "site": "www.runt.gov.co", "kind": "page", "state": "showing"}));
+    assert!(snapshot.get("browser").is_none() && snapshot.get("browserCaps").is_none());
+    // Las teclas del presentador siguen funcionando desde la ventana de alumnos.
+    crate::api::dispatch_audience(&core, "audience.key", json!({"action": "blank"})).unwrap();
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+}
+
+#[tokio::test]
+async fn botones_de_la_pagina_y_tamano_de_la_letra() {
+    let (_dir, core, rec) = setup_browser();
+    start_web_class(&core).await;
+    // Sin página abierta, los botones avisan en vez de fallar en silencio.
+    for action in ["back", "reload", "retry", "variant", "cinema"] {
+        let e = dispatch(&core, "browser.command", json!({"action": action})).await.unwrap_err();
+        assert_eq!(e.message, "No hay ninguna página abierta.", "{action}");
+    }
+    assert!(dispatch(&core, "browser.place", json!({"place": "students"})).await.is_err());
+    assert!(dispatch(&core, "browser.go", json!({"text": "ejemplo.org"})).await.is_err());
+
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    for a in [
+        json!({"action": "back"}),
+        json!({"action": "forward"}),
+        json!({"action": "reload"}),
+        json!({"action": "scroll", "value": 0.85}),
+        json!({"action": "scroll", "value": -400}),
+        json!({"action": "click", "x": 0.25, "y": 7}),
+        json!({"action": "wheel", "x": 0.5, "y": 0.5, "value": -120}),
+        json!({"action": "retry"}),
+    ] {
+        call(&core, "browser.command", a).await;
+    }
+    assert_eq!(
+        rec.commands.lock().unwrap().as_slice(),
+        [
+            BrowserCommand::Back,
+            BrowserCommand::Forward,
+            BrowserCommand::Reload,
+            BrowserCommand::ScrollPages(0.85),
+            BrowserCommand::ScrollPages(-10.0),
+            BrowserCommand::Click { x: 0.25, y: 1.0 },
+            BrowserCommand::Wheel { x: 0.5, y: 0.5, dy: -120.0 },
+            // «Reintentar» sobre una página sana solo la recarga.
+            BrowserCommand::Reload,
+        ]
+    );
+    for bad in [json!({"action": "scroll"}), json!({"action": "click", "x": 0.5}), json!({"action": "borrar"}), json!({"action": "video"})] {
+        assert!(dispatch(&core, "browser.command", bad).await.is_err());
+    }
+
+    // «Letra +» y «Letra −»: cambia la página abierta y queda guardado para las siguientes.
+    assert_eq!(call(&core, "browser.command", json!({"action": "zoom", "value": 1})).await, 1.38);
+    assert_eq!(rec.last_want().zoom, 1.38);
+    assert_eq!(call(&core, "settings.get", json!({})).await["browserZoom"], 1.38);
+    for _ in 0..12 {
+        call(&core, "browser.command", json!({"action": "zoom", "value": 1})).await;
+    }
+    assert_eq!(state(&core).await["browser"]["zoom"], 2.5, "tope por arriba");
+    for _ in 0..30 {
+        call(&core, "browser.command", json!({"action": "zoom", "value": -1})).await;
+    }
+    assert_eq!(rec.last_want().zoom, 0.75, "tope por abajo");
+    assert_eq!(call(&core, "settings.get", json!({})).await["browserZoom"], 0.75);
+    // La página siguiente se abre con ese tamaño.
+    call(&core, "classroom.next", json!({})).await;
+    call(&core, "browser.open", json!({"place": "private"})).await;
+    assert_eq!(rec.last_want().zoom, 0.75);
+
+    // «Solo el video».
+    assert_eq!(call(&core, "browser.command", json!({"action": "cinema"})).await, true);
+    assert!(rec.last_want().cinema);
+    assert_eq!(call(&core, "browser.command", json!({"action": "cinema", "on": false})).await, false);
+    assert!(!rec.last_want().cinema);
+
+    // «Ir»: otra dirección en la misma ventana (misma sesión, navegación nueva).
+    let before = rec.last_want().page.unwrap();
+    let v = call(&core, "browser.go", json!({"text": "mintransporte.gov.co/normas"})).await;
+    let after = rec.last_want().page.unwrap();
+    assert_eq!((after.epoch, after.nav), (before.epoch, before.nav + 1));
+    assert_eq!(after.url, "https://mintransporte.gov.co/normas");
+    assert_eq!(v["browser"]["place"], "private", "«Ir» no cambia a quién se le muestra");
+    // Una dirección de la propia aplicación o de este equipo no se abre.
+    for text in ["http://tauri.localhost/index.html", "aula.localhost/abc", "javascript:alert(1)", "http://127.0.0.1:11434"] {
+        let e = dispatch(&core, "browser.go", json!({"text": text})).await.unwrap_err();
+        assert_eq!(e.message, "Esa dirección no se puede abrir aquí.", "{text}");
+    }
+    assert_eq!(rec.last_want().page.unwrap(), after);
+
+    // «Cerrar la página».
+    call(&core, "browser.close", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    assert!(state(&core).await["browser"].is_null());
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn navegacion_libre_abre_primero_solo_para_el_profesor() {
+    let (dir, core, rec) = setup_browser();
+    let (class_id, _) = build_class(&core, dir.path()).await;
+    call(&core, "projection.open", json!({})).await;
+    call(&core, "classroom.start", json!({"classId": class_id})).await;
+    // Fuera de la navegación libre no se abre una dirección cualquiera.
+    let e = dispatch(&core, "browser.open", json!({"place": "private", "text": "glorietas"})).await.unwrap_err();
+    assert!(e.message.contains("Navegador"), "{}", e.message);
+    let e = dispatch(&core, "browser.open", json!({"place": "private"})).await.unwrap_err();
+    assert_eq!(e.message, "El punto actual no es una página web.");
+
+    // Ir hasta el PDF y dejarlo en pantalla.
+    call(&core, "classroom.goto", json!({"index": 1})).await;
+    let before = state(&core).await["audience"]["stage"].clone();
+    assert_eq!(before["type"], "pdf");
+    let sent = rec.audience.lock().unwrap().len();
+
+    // «Navegador»: aparece la caja de la dirección; no se abre nada ni cambia el proyector.
+    call(&core, "browser.adhoc", json!({})).await;
+    let v = state(&core).await;
+    assert_eq!(v["session"]["mode"], "browser");
+    assert!(v["browser"].is_null());
+    assert_eq!(v["audience"]["stage"], before);
+    let e = dispatch(&core, "browser.open", json!({"place": "private"})).await.unwrap_err();
+    assert!(e.message.contains("Escriba"), "{}", e.message);
+
+    // El profesor escribe «glorietas» y pulsa «Ir»: búsqueda segura, solo para él.
+    let v = call(&core, "browser.go", json!({"text": "glorietas en Colombia"})).await;
+    assert_eq!(rec.places(), ["private"]);
+    let search = "https://www.google.com/search?q=glorietas+en+Colombia&hl=es&safe=active";
+    assert_eq!(rec.last_want().page.unwrap().url, search);
+    assert_eq!(v["browser"]["adhoc"], true);
+    assert_eq!(v["browser"]["url"], search);
+    assert_eq!(v["audience"]["stage"], before, "los alumnos siguen viendo el PDF");
+    assert_eq!(rec.audience.lock().unwrap().len(), sent, "y no recibieron nada");
+
+    // «Mostrar a los alumnos».
+    let v = call(&core, "browser.place", json!({"place": "students"})).await;
+    assert!(v.is_null());
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    let v = state(&core).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "web_page", "title": "Página web", "site": "www.google.com", "kind": "page", "state": "showing"}));
+    // Otra búsqueda con la página proyectada: misma ventana.
+    call(&core, "browser.open", json!({"place": "students", "text": "www.runt.gov.co"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, "https://www.runt.gov.co/");
+    assert_eq!(rec.last_want().page.unwrap().nav, 2);
+    assert_eq!(state(&core).await["audience"]["stage"]["site"], "www.runt.gov.co");
+
+    // «Traer a mi pantalla»: los alumnos vuelven a ver el PDF.
+    call(&core, "browser.place", json!({"place": "private"})).await;
+    assert_eq!(rec.places().last().unwrap(), "private");
+    assert_eq!(state(&core).await["audience"]["stage"], before);
+
+    // «Siguiente» sale de la navegación libre (sin avanzar) y cierra la página.
+    call(&core, "browser.place", json!({"place": "students"})).await;
+    call(&core, "classroom.next", json!({})).await;
+    let v = state(&core).await;
+    assert_eq!(v["session"]["mode"], "item");
+    assert_eq!(v["session"]["stopIndex"], 1);
+    assert!(v["browser"].is_null());
+    assert_eq!(v["audience"]["stage"], before);
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+
+    // «Volver al contenido» con una página abierta, y cerrar la ventana con la X.
+    call(&core, "browser.adhoc", json!({})).await;
+    call(&core, "browser.open", json!({"place": "private", "text": "maps.google.com"})).await;
+    call(&core, "browser.close", json!({})).await;
+    assert_eq!(state(&core).await["session"]["mode"], "item");
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    call(&core, "browser.adhoc", json!({})).await;
+    call(&core, "browser.open", json!({"place": "students", "text": "maps.google.com"})).await;
+    core.on_browser_event(rec.epoch(), BrowserEvent::Closed);
+    let v = state(&core).await;
+    assert_eq!(v["session"]["mode"], "item");
+    assert!(v["browser"].is_null());
+
+    // Sin Internet en la navegación libre: mensaje y «Reintentar», nada abierto.
+    call(&core, "browser.adhoc", json!({})).await;
+    *rec.unreachable.lock().unwrap() = Some(BrowserFailure::Offline);
+    let opened = rec.places().len();
+    let v = call(&core, "browser.go", json!({"text": "simit.org.co"})).await;
+    assert_eq!(v["browser"]["error"], "offline");
+    assert_eq!(v["browser"]["url"], "https://simit.org.co/");
+    assert_eq!(rec.places().len(), opened);
+    assert_eq!(v["audience"]["stage"], before, "el profesor la abría solo para él: los alumnos no ven ningún aviso");
+    // Terminar la clase desde la navegación libre.
+    call(&core, "classroom.end", json!({})).await;
+    assert!(state(&core).await["browser"].is_null());
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn el_proyector_y_la_pagina_web() {
+    let (_dir, core, rec) = setup_browser();
+    let class_id = build_web_class(&core).await;
+    // Ensayo sin proyector: «Mostrar a los alumnos» la deja en la pantalla del profesor, con sonido.
+    call(&core, "classroom.start", json!({"classId": class_id, "rehearsal": true})).await;
+    call(&core, "classroom.show", json!({})).await;
+    let v = call(&core, "browser.open", json!({"place": "students"})).await;
+    assert_eq!(rec.places(), ["private+sonido"]);
+    assert_eq!(v["browser"]["place"], "private");
+    assert_eq!(v["browser"]["shown"], true);
+    assert_eq!(v["audience"]["stage"]["state"], "showing");
+
+    // Se abre el proyector a media clase: nada aparece de golpe.
+    call(&core, "projection.open", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    assert_eq!(state(&core).await["blank"], true);
+    call(&core, "classroom.blank", json!({"blank": false})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+
+    // El profesor arrastra Mi pantalla a la pantalla del proyector: la de alumnos se muda, y la página con ella.
+    let moved = vec![monitor("Pantalla del portátil", false), monitor("Proyector", true)];
+    *rec.monitors.lock().unwrap() = moved.clone();
+    core.on_monitors_changed(&moved);
+    assert_eq!(rec.places().last().unwrap(), "projected@Pantalla del portátil+sonido");
+    let back = vec![monitor("Pantalla del portátil", true), monitor("Proyector", false)];
+    *rec.monitors.lock().unwrap() = back.clone();
+    core.on_monitors_changed(&back);
+
+    // Se desconecta el proyector: la página se oculta y la clase sigue.
+    let single = vec![monitor("Pantalla del portátil", true)];
+    *rec.monitors.lock().unwrap() = single.clone();
+    core.on_monitors_changed(&single);
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    let v = state(&core).await;
+    assert_eq!(v["projector"]["disconnected"], true);
+    assert_eq!(v["browser"]["place"], "hidden");
+    assert!(rec.last_want().page.is_some(), "la página se conserva");
+    // Vuelve el proyector: sigue oculta hasta que el profesor quita «Ocultar pantalla».
+    *rec.monitors.lock().unwrap() = back.clone();
+    core.on_monitors_changed(&back);
+    call(&core, "projection.open", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    call(&core, "classroom.blank", json!({"blank": false})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+
+    // El profesor cierra la pantalla de alumnos: la página NO salta a su pantalla con sonido.
+    call(&core, "projection.close", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["shown"], false);
+    assert_eq!(v["audience"]["stage"]["state"], "waiting");
+    // Igual si la ventana de alumnos se cierra sola (Alt+F4).
+    call(&core, "projection.open", json!({})).await;
+    call(&core, "classroom.blank", json!({"blank": false})).await;
+    call(&core, "browser.place", json!({"place": "students"})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    core.on_audience_closed();
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    assert_eq!(state(&core).await["browser"]["shown"], false);
+
+    // Una pausa con cuenta regresiva oculta la página proyectada y al terminar vuelve.
+    call(&core, "projection.open", json!({})).await;
+    call(&core, "classroom.blank", json!({"blank": false})).await;
+    call(&core, "browser.place", json!({"place": "students"})).await;
+    call(&core, "classroom.countdown", json!({"minutes": 5})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    assert_eq!(state(&core).await["audience"]["stage"]["type"], "countdown");
+    call(&core, "classroom.countdownStop", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    call(&core, "classroom.end", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn el_interruptor_de_ajustes_deja_todo_como_antes() {
+    let (_dir, core, rec) = setup_browser();
+    let v = start_web_class(&core).await;
+    assert_eq!(v["audience"]["stage"]["type"], "web_page");
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+
+    // Apagar «Mostrar páginas web dentro de la aplicación» a media clase: la página se cierra ya.
+    let s = call(&core, "settings.update", json!({"patch": {"browserEnabled": false}})).await;
+    assert_eq!(s["browserEnabled"], false);
+    assert_eq!(rec.places(), ["projected@Proyector+sonido", "ninguna"]);
+    let v = state(&core).await;
+    assert!(v["browserCaps"].is_null() && v["browser"].is_null());
+    assert_eq!(v["audience"]["stage"], json!({"type": "link", "title": "Consulta del RUNT"}), "igual que antes de que existiera el navegador");
+    for (cmd, a) in [
+        ("browser.open", json!({"place": "students"})),
+        ("browser.adhoc", json!({})),
+        ("browser.go", json!({"text": "ejemplo.org"})),
+        ("browser.place", json!({"place": "students"})),
+    ] {
+        let e = dispatch(&core, cmd, a).await.unwrap_err();
+        assert!(e.message.contains("no están disponibles"), "{cmd}: {}", e.message);
+    }
+    assert_eq!(rec.places().len(), 2);
+    assert_eq!(rec.preflights.lock().unwrap().len(), 1);
+
+    // Encenderlo de nuevo.
+    call(&core, "settings.update", json!({"patch": {"browserEnabled": true}})).await;
+    let v = state(&core).await;
+    assert_eq!(v["browserCaps"]["preview"], true);
+    assert_eq!(v["audience"]["stage"]["type"], "web_page");
+    call(&core, "classroom.end", json!({})).await;
+
+    // Un anfitrión sin navegador (el de siempre) nunca recibe nada y rechaza los comandos.
+    let (_dir2, plain, rec2) = setup();
+    let class_id = build_web_class(&plain).await;
+    call(&plain, "classroom.start", json!({"classId": class_id})).await;
+    call(&plain, "classroom.show", json!({})).await;
+    let v = state(&plain).await;
+    assert!(v["browserCaps"].is_null());
+    assert_eq!(v["audience"]["stage"]["type"], "link");
+    assert!(dispatch(&plain, "browser.open", json!({"place": "students"})).await.is_err());
+    assert!(dispatch(&plain, "browser.adhoc", json!({})).await.is_err());
+    assert!(rec2.places().is_empty() && rec2.preflights.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn borrar_lo_que_recuerda_el_navegador_solo_fuera_de_clase() {
+    let (_dir, core, rec) = setup_browser();
+    call(&core, "browser.clearData", json!({})).await;
+    assert_eq!(*rec.cleared.lock().unwrap(), 1);
+    start_web_class(&core).await;
+    let e = dispatch(&core, "browser.clearData", json!({})).await.unwrap_err();
+    assert!(e.message.contains("Termine la clase"), "{}", e.message);
+    assert_eq!(*rec.cleared.lock().unwrap(), 1);
+    call(&core, "classroom.end", json!({})).await;
+    call(&core, "browser.clearData", json!({})).await;
+    assert_eq!(*rec.cleared.lock().unwrap(), 2);
+}
+
+#[tokio::test]
+async fn la_foto_de_lo_proyectado_solo_existe_mientras_se_proyecta() {
+    use crate::api::{is_private_resource, serve_resource, serve_resource_to, Viewer};
+    let (_dir, core, rec) = setup_browser();
+    let main = |core: &Core| serve_resource_to(core, Viewer::Main, "~navegador", None);
+    start_web_class(&core).await;
+    assert_eq!(main(&core).status, 404, "sin página no hay foto");
+    call(&core, "browser.open", json!({"place": "private"})).await;
+    assert_eq!(main(&core).status, 404, "«solo para mí» no tiene foto");
+    call(&core, "browser.place", json!({"place": "students"})).await;
+    let photo = main(&core);
+    assert_eq!((photo.status, photo.content_type), (200, "image/png"));
+    assert!(photo.body.starts_with(b"\x89PNG"));
+    assert!(photo.headers.iter().any(|(k, v)| *k == "Cache-Control" && v == "no-store"));
+
+    // La pantalla de alumnos NUNCA la recibe, ni siquiera mientras se proyecta: ni por
+    // el camino de siempre (`serve_resource`) ni diciendo quién es.
+    assert!(is_private_resource("~navegador") && !is_private_resource("abc") && !is_private_resource("abc~fondo"));
+    for photo in [serve_resource(&core, "~navegador", None), serve_resource_to(&core, Viewer::Audience, "~navegador", None)] {
+        assert_eq!(photo.status, 404);
+        assert!(photo.body.is_empty());
+    }
+    // Tampoco con otras formas de escribir el identificador.
+    for id in ["~navegador/", "/~navegador", "%7Enavegador", "~NAVEGADOR", "~navegador~fondo", "x/../~navegador"] {
+        assert_ne!(serve_resource(&core, id, None).status, 200, "{id}");
+        assert_ne!(serve_resource_to(&core, Viewer::Audience, id, None).status, 200, "{id}");
+    }
+    // Ni pidiéndola como si fuera un comando.
+    assert_eq!(crate::api::dispatch_audience(&core, "resources.get", json!({"id": "~navegador"})).unwrap_err().code, "forbidden");
+
+    call(&core, "classroom.blank", json!({"blank": true})).await;
+    assert_eq!(main(&core).status, 404, "oculta con B: tampoco");
+    call(&core, "classroom.end", json!({})).await;
+    assert_eq!(main(&core).status, 404);
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+}
+
+#[tokio::test]
+async fn salir_de_la_demostracion_cierra_la_pagina_abierta() {
+    let (_dir, core, rec) = setup_browser();
+    call(&core, "demo.start", json!({})).await;
+    assert_eq!(state(&core).await["browserCaps"]["preview"], true, "la demostración usa los mismos ajustes");
+    start_web_class(&core).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+    // Salir con la clase todavía en curso.
+    call(&core, "demo.stop", json!({})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido", "ninguna"]);
+    let v = state(&core).await;
+    assert!(v["session"].is_null() && v["browser"].is_null());
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn restaurar_una_copia_respeta_el_interruptor_guardado_en_ella() {
+    let (dir, core, rec) = setup_browser();
+    // Copia hecha con las páginas web apagadas.
+    call(&core, "settings.update", json!({"patch": {"browserEnabled": false}})).await;
+    let zip = dir.path().join("copia.zip");
+    call(&core, "backup.create", json!({"path": zip.to_string_lossy()})).await;
+    call(&core, "settings.update", json!({"patch": {"browserEnabled": true}})).await;
+    assert!(state(&core).await["browserCaps"].is_object());
+    // Con una clase en curso no se restaura (y por eso nunca hay una página abierta al restaurar).
+    start_web_class(&core).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    assert!(dispatch(&core, "backup.restore", json!({"path": zip.to_string_lossy()})).await.is_err());
+    call(&core, "classroom.end", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    call(&core, "backup.restore", json!({"path": zip.to_string_lossy()})).await;
+    let v = state(&core).await;
+    assert!(v["browserCaps"].is_null(), "los ajustes restaurados valen desde ya");
+    assert_eq!(rec.last_want(), BrowserWant::none());
+}
+
+#[tokio::test]
+async fn video_de_la_pagina_otra_forma_de_abrir_y_aviso_si_no_arranca() {
+    let (_dir, core, rec) = setup_browser();
+    start_web_class(&core).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    let epoch = rec.epoch();
+    let video = |t: f64, paused: bool| {
+        BrowserEvent::Status(BrowserStatus { video: Some(BrowserVideo { t, d: Some(60.0), paused, muted: false, vol: 1.0, ended: false }), ..Default::default() })
+    };
+
+    // Los botones del video van a la página.
+    core.on_browser_event(epoch, video(3.0, true));
+    for (action, value) in [("toggle", None), ("seek_by", Some(-10.0)), ("seek", Some(42.0)), ("volume", Some(7.0)), ("pause", None)] {
+        call(&core, "browser.command", json!({"action": "video", "video": action, "value": value})).await;
+    }
+    assert_eq!(
+        rec.commands.lock().unwrap().as_slice(),
+        [
+            BrowserCommand::Video(VideoCommand::Play),
+            BrowserCommand::Video(VideoCommand::SeekBy(-10.0)),
+            BrowserCommand::Video(VideoCommand::Seek(42.0)),
+            BrowserCommand::Video(VideoCommand::Volume(1.0)),
+            BrowserCommand::Video(VideoCommand::Pause),
+        ]
+    );
+    core.on_browser_event(epoch, video(5.0, false));
+    call(&core, "browser.command", json!({"action": "video", "video": "toggle"})).await;
+    assert_eq!(rec.commands.lock().unwrap().last(), Some(&BrowserCommand::Video(VideoCommand::Pause)), "si está sonando, alterna a pausa");
+    assert!(dispatch(&core, "browser.command", json!({"action": "video", "video": "bailar"})).await.is_err());
+
+    // «Reproducir» y el video no arranca: a los 8 segundos Mi pantalla avisa.
+    core.on_browser_event(epoch, video(5.0, true));
+    call(&core, "browser.command", json!({"action": "video", "video": "play"})).await;
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], false, "todavía es pronto");
+    assert_eq!(state(&core).await["browser"]["playAsked"], true, "Mi pantalla sabe que se espera el video");
+    let rewind = |ms: i64| {
+        let mut cs = core.classroom.lock().unwrap();
+        let b = cs.browser.as_mut().unwrap();
+        b.play_asked_at = b.play_asked_at.map(|at| at - ms);
+    };
+    rewind(9_000);
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], true);
+    // El video por fin avanza: el aviso desaparece.
+    core.on_browser_event(epoch, video(6.5, false));
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], false);
+    assert_eq!(state(&core).await["browser"]["playAsked"], false, "ya arrancó: no se espera nada");
+    // Tampoco avisa si el profesor lo pausó.
+    call(&core, "browser.command", json!({"action": "video", "video": "play"})).await;
+    call(&core, "browser.command", json!({"action": "video", "video": "pause"})).await;
+    assert!(core.classroom.lock().unwrap().browser.as_ref().unwrap().play_asked_at.is_none());
+    assert_eq!(state(&core).await["browser"]["playAsked"], false);
+
+    // «Probar de otra forma»: una página normal solo tiene una.
+    let v = state(&core).await;
+    assert_eq!((v["browser"]["variants"].as_u64(), v["browser"]["variant"].as_u64()), (Some(1), Some(0)));
+    let e = dispatch(&core, "browser.command", json!({"action": "variant"})).await.unwrap_err();
+    assert!(e.message.contains("una forma"), "{}", e.message);
+    // Un enlace con dos direcciones (como los videos de otras plataformas) pasa de una a otra.
+    {
+        let mut cs = core.classroom.lock().unwrap();
+        let b = cs.browser.as_mut().unwrap();
+        b.kind = crate::classroom::BrowserKind::Video { site: crate::online_video::VideoSite::Facebook };
+        b.urls = vec![PAGE_URL.into(), "https://www.runt.gov.co/otra-forma".into()];
+    }
+    call(&core, "browser.command", json!({"action": "variant"})).await;
+    let page = rec.last_want().page.unwrap();
+    assert_eq!((page.epoch, page.nav, page.url.as_str()), (epoch, 2, "https://www.runt.gov.co/otra-forma"));
+    let v = state(&core).await;
+    assert_eq!((v["browser"]["variants"].as_u64(), v["browser"]["variant"].as_u64()), (Some(2), Some(1)));
+    assert_eq!(v["browser"]["kind"], "video");
+    assert_eq!(v["browser"]["videoSite"], "facebook");
+    call(&core, "browser.command", json!({"action": "variant"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, PAGE_URL, "después de la última vuelve a la primera");
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn si_la_clase_sigue_mientras_se_comprueba_la_conexion_la_pagina_no_se_abre() {
+    // Un navegador de prueba que tarda en responder «¿se llega?»: espera a que la prueba le dé paso.
+    struct Slow {
+        rec: Arc<Recorder>,
+        asked: Arc<tokio::sync::Notify>,
+        answer: Arc<tokio::sync::Notify>,
+    }
+    impl BrowserHost for Slow {
+        fn caps(&self) -> Option<BrowserCaps> {
+            self.rec.caps()
+        }
+        fn preflight(&self, _: &str) -> crate::update::BoxFuture<'_, Result<(), BrowserFailure>> {
+            Box::pin(async {
+                self.asked.notify_one();
+                self.answer.notified().await;
+                Ok(())
+            })
+        }
+        fn apply(&self, want: &BrowserWant) {
+            self.rec.apply(want)
+        }
+        fn command(&self, cmd: BrowserCommand) {
+            self.rec.command(cmd)
+        }
+    }
+    let (_dir, core, rec) = setup();
+    let (asked, answer) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+    core.set_browser(Arc::new(Slow { rec: rec.clone(), asked: asked.clone(), answer: answer.clone() }));
+    start_web_class(&core).await;
+    // El profesor pulsa «Mostrar a los alumnos» y, mientras se comprueba la conexión, «Siguiente».
+    let opening = {
+        let core = core.clone();
+        tokio::spawn(async move { dispatch(&core, "browser.open", json!({"place": "students"})).await })
+    };
+    asked.notified().await;
+    call(&core, "classroom.next", json!({})).await;
+    answer.notify_one();
+    assert!(opening.await.unwrap().is_ok());
+    let v = state(&core).await;
+    assert_eq!(v["session"]["stopIndex"], 1);
+    assert!(v["browser"].is_null(), "la página del punto anterior no aparece sobre el punto nuevo");
+    assert!(rec.places().is_empty());
+
+    // Lo mismo si mientras tanto termina la clase.
+    call(&core, "classroom.prev", json!({})).await;
+    let opening = {
+        let core = core.clone();
+        tokio::spawn(async move { dispatch(&core, "browser.open", json!({"place": "private"})).await })
+    };
+    asked.notified().await;
+    call(&core, "classroom.end", json!({})).await;
+    answer.notify_one();
+    assert!(opening.await.unwrap().is_ok());
+    assert!(state(&core).await["browser"].is_null());
+    assert!(rec.places().is_empty());
+}
+
+#[test]
+fn un_navegador_que_avisa_desde_dentro_no_deja_bloqueada_la_clase() {
+    // Un anfitrión que rompe la regla y le avisa al núcleo desde dentro de `apply`.
+    // El de verdad no lo hace, pero un descuido así no puede congelar una clase.
+    struct Reentrant {
+        rec: Arc<Recorder>,
+        core: Mutex<Option<Core>>,
+    }
+    impl BrowserHost for Reentrant {
+        fn caps(&self) -> Option<BrowserCaps> {
+            self.rec.caps()
+        }
+        fn preflight(&self, _: &str) -> crate::update::BoxFuture<'_, Result<(), BrowserFailure>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn apply(&self, want: &BrowserWant) {
+            self.rec.apply(want);
+            let core = self.core.lock().unwrap().clone();
+            let (Some(core), Some(page)) = (core, want.page.as_ref()) else { return };
+            core.on_browser_event(page.epoch, BrowserEvent::Status(BrowserStatus { title: "Cargando".into(), loading: true, ..Default::default() }));
+            // Y, nada más proyectarse, la tecla B desde la página.
+            if want.place == BrowserPlace::Projected && core.private_view().blank == false {
+                core.on_browser_event(page.epoch, BrowserEvent::Key(BrowserKey::Blank));
+            }
+        }
+        fn command(&self, cmd: BrowserCommand) {
+            self.rec.command(cmd)
+        }
+    }
+
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let outcome = runtime.block_on(async {
+            let (_dir, core, rec) = setup();
+            let host = Arc::new(Reentrant { rec: rec.clone(), core: Mutex::new(Some(core.clone())) });
+            core.set_browser(host);
+            start_web_class(&core).await;
+            call(&core, "browser.open", json!({"place": "students"})).await;
+            let v = state(&core).await;
+            (rec.places(), v["blank"].clone(), v["browser"]["title"].clone())
+        });
+        let _ = done.send(outcome);
+    });
+    let (places, blank, title) = match result.recv_timeout(std::time::Duration::from_secs(30)) {
+        Ok(outcome) => outcome,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("el núcleo se quedó bloqueado"),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => panic!("la prueba falló dentro de su hilo"),
+    };
+    // Se proyectó, la «tecla B» la ocultó, y lo último pedido es lo que vale.
+    assert_eq!(places, ["projected@Proyector+sonido", "hidden"]);
+    assert_eq!(blank, true);
+    assert_eq!(title, "Cargando");
+}
+
+// ---------------------------------------------------------------------------
+// Videos de otras plataformas (Facebook, TikTok…) y «Cómo abrirlo»
+// ---------------------------------------------------------------------------
+
+const FB_URL: &str = "https://www.facebook.com/ansvcol/videos/1234567890123456?mibextid=SECRETO";
+const FB_PLAYER: &str = "https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Fwatch%2F%3Fv%3D1234567890123456&show_text=false";
+const YT_URL: &str = "https://youtu.be/dQw4w9WgXcQ";
+
+async fn add_link(core: &Core, title: &str, url: &str) -> String {
+    call(core, "resources.addLink", json!({"title": title, "url": url})).await["id"].as_str().unwrap().to_string()
+}
+
+/// Crea una clase con esos materiales (uno por punto), la empieza con el proyector abierto
+/// y deja el primer punto en pantalla.
+async fn start_class_with(core: &Core, resources: &[&str]) -> Value {
+    let class = call(core, "classes.create", json!({"title": "Videos", "templateId": "builtin:empty"})).await;
+    for id in resources {
+        call(core, "items.add", json!({"blockId": class["blocks"][0]["id"], "itemType": "resource", "refId": id})).await;
+    }
+    call(core, "projection.open", json!({})).await;
+    call(core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(core, "classroom.show", json!({})).await;
+    state(core).await
+}
+
+/// Aviso del anfitrión: la página tiene un video en ese segundo.
+fn video_status(t: f64, paused: bool, ended: bool) -> BrowserEvent {
+    BrowserEvent::Status(BrowserStatus { video: Some(BrowserVideo { t, d: Some(60.0), paused, muted: false, vol: 1.0, ended }), ..Default::default() })
+}
+
+fn video_commands(rec: &Recorder) -> Vec<BrowserCommand> {
+    rec.commands.lock().unwrap().clone()
+}
+
+const PLAY: BrowserCommand = BrowserCommand::Video(VideoCommand::Play);
+const PAUSE: BrowserCommand = BrowserCommand::Video(VideoCommand::Pause);
+
+#[tokio::test]
+async fn un_video_de_facebook_se_reproduce_en_el_proyector_con_un_clic() {
+    let (_dir, core, rec) = setup_browser();
+    let fb = add_link(&core, "Glorietas en Facebook", FB_URL).await;
+    let page = add_link(&core, "Consulta del RUNT", PAGE_URL).await;
+    let v = start_class_with(&core, &[&fb, &page]).await;
+
+    // Al entrar al punto no se abre nada: la tarjeta, en espera, y Mi pantalla sabe qué es.
+    assert_eq!(
+        v["audience"]["stage"],
+        json!({"type": "web_page", "title": "Glorietas en Facebook", "site": "www.facebook.com", "kind": "video", "state": "waiting"})
+    );
+    assert_eq!(
+        v["session"]["currentLink"],
+        json!({"target": "browser_video", "label": "Video de Facebook", "site": "www.facebook.com", "provider": null, "videoSite": "facebook", "variants": 2})
+    );
+    assert!(v["browser"].is_null());
+    assert!(rec.places().is_empty() && rec.preflights.lock().unwrap().is_empty());
+
+    // «Reproducir»: un solo clic lo abre en el proyector, en «solo el video», con sonido, y lo reproduce.
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+    let want = rec.last_want();
+    assert!(want.cinema, "un video se abre en «solo el video»");
+    assert_eq!(want.page.as_ref().unwrap().url, FB_PLAYER, "primero el reproductor del sitio, armado con el identificador");
+    assert_eq!(rec.preflights.lock().unwrap().as_slice(), [FB_PLAYER]);
+    assert_eq!(video_commands(&rec), [PLAY]);
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["place"], "projected");
+    assert_eq!(v["browser"]["shown"], true);
+    assert_eq!(v["browser"]["kind"], "video");
+    assert_eq!(v["browser"]["videoSite"], "facebook");
+    assert_eq!(v["browser"]["cinema"], true);
+    assert_eq!((v["browser"]["variants"].as_u64(), v["browser"]["variant"].as_u64()), (Some(2), Some(0)));
+    assert_eq!(v["browser"]["noVideoYet"], false);
+    assert_eq!(v["audience"]["stage"]["state"], "showing");
+    assert_eq!(v["audience"]["stage"]["kind"], "video");
+
+    // El video avanza: Mi pantalla ve el tiempo. Los demás botones van a la página.
+    let epoch = rec.epoch();
+    core.on_browser_event(epoch, video_status(3.0, false, false));
+    assert_eq!(state(&core).await["browser"]["video"]["t"], 3.0);
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    call(&core, "classroom.video", json!({"action": "seek_by", "value": -10})).await;
+    call(&core, "classroom.video", json!({"action": "seek", "value": 42})).await;
+    call(&core, "classroom.video", json!({"action": "volume", "value": 0.5})).await;
+    assert_eq!(
+        video_commands(&rec)[1..],
+        [
+            PAUSE,
+            BrowserCommand::Video(VideoCommand::SeekBy(-10.0)),
+            BrowserCommand::Video(VideoCommand::Seek(42.0)),
+            BrowserCommand::Video(VideoCommand::Volume(0.5)),
+        ]
+    );
+    core.on_browser_event(epoch, video_status(42.0, true, false));
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    assert_eq!(video_commands(&rec).last(), Some(&PLAY), "en pausa, alterna a reproducir");
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"], "nada de esto movió la ventana");
+    assert!(dispatch(&core, "classroom.video", json!({"action": "bailar"})).await.is_err());
+
+    // Con la pantalla oculta (tecla B), «Reproducir» la vuelve a mostrar, como en cualquier video.
+    call(&core, "classroom.blank", json!({"blank": true})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    call(&core, "classroom.video", json!({"action": "pause"})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden", "pausar no la muestra");
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    assert_eq!(state(&core).await["blank"], false);
+    // Lo mismo durante una pausa con cuenta regresiva: se oculta, y «Reproducir» vuelve al video.
+    call(&core, "classroom.countdown", json!({"minutes": 5})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    assert_eq!(state(&core).await["audience"]["stage"]["type"], "countdown");
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    assert_eq!(state(&core).await["session"]["mode"], "item");
+    assert_eq!(rec.preflights.lock().unwrap().len(), 1, "la página ya estaba abierta: no se comprueba ni se carga otra vez");
+    assert_eq!(rec.epoch(), epoch);
+
+    // Siguiente: el video se cierra y el punto siguiente es una página normal.
+    call(&core, "classroom.next", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    let v = state(&core).await;
+    assert!(v["browser"].is_null());
+    assert_eq!(v["session"]["currentLink"]["target"], "page");
+    assert_eq!(v["session"]["currentLink"]["label"], "Página web");
+    call(&core, "classroom.end", json!({})).await;
+
+    // A la pantalla de alumnos nunca le llegó ninguna dirección: ni la que pegó el profesor ni la del reproductor.
+    assert_audience_clean(&rec, true);
+    for s in rec.audience.lock().unwrap().iter() {
+        for forbidden in ["1234567890123456", "SECRETO", "mibextid", "plugins", "video.php", "facebook.com/", "ansvcol"] {
+            assert!(!s.contains(forbidden), "«{forbidden}» llegó a la pantalla de alumnos: {s}");
+        }
+    }
+    // Mi pantalla sí la vio.
+    assert!(rec.private.lock().unwrap().iter().any(|s| s.contains(FB_PLAYER)));
+}
+
+#[tokio::test]
+async fn si_el_video_no_arranca_se_avisa_y_se_prueba_de_otra_forma() {
+    let (_dir, core, rec) = setup_browser();
+    let fb = add_link(&core, "Glorietas en Facebook", FB_URL).await;
+    let pasted = "https://www.facebook.com/ansvcol/videos/1234567890123456?mibextid=SECRETO";
+    start_class_with(&core, &[&fb]).await;
+    let no_video_yet = |rec: &Recorder| -> bool {
+        let last: Value = serde_json::from_str(rec.private.lock().unwrap().last().unwrap()).unwrap();
+        last["browser"]["noVideoYet"] == true
+    };
+
+    // «Reproducir» y la página no avisa nada (no hay video, pide iniciar sesión…).
+    // La espera es de 8 segundos; en la prueba se acorta para no esperar.
+    assert_eq!(core.video_start_ms(), 8_000);
+    core.set_video_start_ms(300);
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], false, "todavía es pronto");
+    // Pasado el tiempo, Mi pantalla recibe el aviso sin que nadie pregunte.
+    for _ in 0..100 {
+        if no_video_yet(&rec) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(no_video_yet(&rec), "«El video no arrancó» debe aparecer solo");
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"], "el aviso no hace nada por su cuenta");
+    // Un video que está en la página pero no avanza tampoco cuenta como arrancado.
+    let epoch = rec.epoch();
+    core.on_browser_event(epoch, video_status(0.0, true, false));
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], true);
+    core.set_video_start_ms(8_000);
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], false, "con la espera normal todavía no habría aviso");
+    core.set_video_start_ms(0);
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], true);
+    core.set_video_start_ms(8_000);
+
+    // «Probar de otra forma»: la misma ventana carga la dirección siguiente y vuelve a intentar reproducir.
+    let v = call(&core, "resources.get", json!({"id": fb})).await;
+    assert_eq!(v["linkOpts"], json!({"mode": "auto", "variant": 0}));
+    call(&core, "browser.command", json!({"action": "variant"})).await;
+    let page = rec.last_want().page.unwrap();
+    assert_eq!((page.epoch, page.nav, page.url.as_str()), (epoch, 2, pasted), "la dirección tal como la pegó el profesor");
+    assert_eq!(rec.preflights.lock().unwrap().as_slice(), [FB_PLAYER, pasted]);
+    assert_eq!(video_commands(&rec), [PLAY, PLAY], "el profesor ya había pedido reproducir: la forma nueva arranca sola");
+    let v = state(&core).await;
+    assert_eq!((v["browser"]["variants"].as_u64(), v["browser"]["variant"].as_u64()), (Some(2), Some(1)));
+    assert_eq!(v["browser"]["noVideoYet"], false, "la espera empieza de nuevo");
+    assert_eq!(v["browser"]["place"], "projected");
+    assert_eq!(v["browser"]["cinema"], true);
+
+    // Todavía no se recuerda: hay que ver que el video se reproduce de verdad (su tiempo avanza).
+    core.on_browser_event(epoch, video_status(1.0, false, false));
+    assert_eq!(call(&core, "resources.get", json!({"id": fb})).await["linkOpts"]["variant"], 0);
+    core.on_browser_event(epoch, video_status(2.2, false, false));
+    assert_eq!(call(&core, "resources.get", json!({"id": fb})).await["linkOpts"], json!({"mode": "auto", "variant": 1}), "la forma que funcionó queda guardada en el enlace");
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["noVideoYet"], false);
+    assert_eq!(v["session"]["class"]["blocks"][0]["items"][0]["resource"]["linkOpts"]["variant"], 1, "también en la clase en curso");
+
+    // Si se cierra y se vuelve a reproducir, empieza por la forma que funcionó.
+    call(&core, "browser.close", json!({})).await;
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, pasted);
+    assert_eq!(state(&core).await["browser"]["variant"], 1);
+    // Y en la clase siguiente también.
+    call(&core, "classroom.end", json!({})).await;
+    start_class_with(&core, &[&fb]).await;
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, pasted);
+    let epoch = rec.epoch();
+
+    // «Probar de otra forma» otra vez: después de la última vuelve a la primera, y si esa
+    // se reproduce, es la que se recuerda.
+    call(&core, "browser.command", json!({"action": "variant"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, FB_PLAYER);
+    core.on_browser_event(epoch, video_status(4.0, false, false));
+    core.on_browser_event(epoch, video_status(5.0, false, false));
+    assert_eq!(call(&core, "resources.get", json!({"id": fb})).await["linkOpts"], json!({"mode": "auto", "variant": 0}));
+
+    // Un aviso atrasado de la página anterior (un solo aviso con el video andando) no guarda nada.
+    call(&core, "browser.command", json!({"action": "variant"})).await;
+    core.on_browser_event(epoch, video_status(30.0, false, false));
+    assert_eq!(call(&core, "resources.get", json!({"id": fb})).await["linkOpts"]["variant"], 0);
+    // Sin Internet, «Probar de otra forma» avisa y deja la página como está.
+    *rec.unreachable.lock().unwrap() = Some(BrowserFailure::Offline);
+    let before = rec.last_want();
+    let e = dispatch(&core, "browser.command", json!({"action": "variant"})).await.unwrap_err();
+    assert_eq!(e.message, "No hay Internet. Esta página no se puede mostrar ahora.");
+    assert_eq!(rec.last_want(), before);
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn ver_solo_yo_un_video_no_lo_proyecta_y_sin_internet_no_se_abre() {
+    let (_dir, core, rec) = setup_browser();
+    let fb = add_link(&core, "Glorietas en Facebook", FB_URL).await;
+    start_class_with(&core, &[&fb]).await;
+
+    // Con el video cerrado, lo único que tiene sentido es «Reproducir».
+    for (action, value) in [("pause", None), ("seek_by", Some(10.0)), ("seek", Some(5.0)), ("volume", Some(0.5))] {
+        let e = dispatch(&core, "classroom.video", json!({"action": action, "value": value})).await.unwrap_err();
+        assert_eq!(e.message, "El video todavía no está abierto. Pulse «Reproducir».", "{action}");
+    }
+    assert!(rec.places().is_empty() && video_commands(&rec).is_empty());
+
+    // «Ver solo yo»: en la pantalla del profesor, sin sonido, en «solo el video».
+    let sent_to_students = rec.audience.lock().unwrap().len();
+    call(&core, "browser.open", json!({"place": "private"})).await;
+    assert_eq!(rec.places(), ["private"]);
+    assert!(rec.last_want().cinema && !rec.last_want().sound);
+    // «Reproducir» mientras lo revisa solo él: se reproduce ahí mismo, no salta al proyector.
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    assert_eq!(video_commands(&rec), [PLAY, PLAY], "sin aviso de la página, alternar es reproducir");
+    assert_eq!(rec.places(), ["private"]);
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["place"], "private");
+    assert_eq!(v["audience"]["stage"]["state"], "waiting");
+    assert_eq!(rec.audience.lock().unwrap().len(), sent_to_students, "la pantalla de alumnos no cambió");
+    // «Mostrar a los alumnos»: la misma página pasa al proyector, con sonido.
+    call(&core, "browser.place", json!({"place": "students"})).await;
+    assert_eq!(rec.places(), ["private", "projected@Proyector+sonido"]);
+
+    // Se cierra la pantalla de alumnos: el video deja de mostrarse. «Reproducir» en un
+    // ensayo sin proyector lo deja en la pantalla del profesor, con sonido.
+    call(&core, "projection.close", json!({})).await;
+    assert_eq!(rec.places().last().unwrap(), "hidden");
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.places().last().unwrap(), "private+sonido");
+    call(&core, "browser.close", json!({})).await;
+    call(&core, "projection.open", json!({})).await;
+    call(&core, "classroom.blank", json!({"blank": false})).await;
+
+    // Sin Internet: «Reproducir» no abre nada ni manda nada a ninguna página; las dos pantallas lo dicen.
+    *rec.unreachable.lock().unwrap() = Some(BrowserFailure::Offline);
+    let asked = (rec.places().len(), video_commands(&rec).len());
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!((rec.places().len(), video_commands(&rec).len()), asked);
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["error"], "offline");
+    assert_eq!(v["browser"]["message"], "No hay Internet. Esta página no se puede mostrar ahora.");
+    assert_eq!(v["browser"]["noVideoYet"], false);
+    assert_eq!(v["audience"]["stage"], json!({"type": "web_page", "title": "Glorietas en Facebook", "site": "www.facebook.com", "kind": "video", "state": "offline"}));
+    let e = dispatch(&core, "classroom.video", json!({"action": "pause"})).await.unwrap_err();
+    assert!(e.message.contains("todavía no está abierto"), "{}", e.message);
+    // Vuelve Internet: «Reproducir» otra vez lo abre y lo reproduce.
+    *rec.unreachable.lock().unwrap() = None;
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    assert_eq!(video_commands(&rec).len(), asked.1 + 1);
+    assert!(state(&core).await["browser"]["error"].is_null());
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn cuando_el_video_termina_no_empieza_nada_mas() {
+    let (_dir, core, rec) = setup_browser();
+    let fb = add_link(&core, "Glorietas en Facebook", FB_URL).await;
+    let page = add_link(&core, "Consulta del RUNT", PAGE_URL).await;
+    start_class_with(&core, &[&fb, &page]).await;
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    let epoch = rec.epoch();
+    core.on_browser_event(epoch, video_status(58.0, false, false));
+    core.on_browser_event(epoch, video_status(59.0, false, false));
+    // El video llega al final.
+    core.on_browser_event(epoch, video_status(60.0, true, true));
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["video"]["ended"], true);
+    assert_eq!(v["browser"]["noVideoYet"], false);
+    assert_eq!(video_commands(&rec), [PLAY], "al terminar no hace falta mandar nada");
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"], "el último cuadro se queda en el proyector");
+    // La página sigue sola con el video siguiente de la lista: se pausa, las veces que haga falta.
+    core.on_browser_event(epoch, video_status(0.4, false, false));
+    assert_eq!(video_commands(&rec), [PLAY, PAUSE]);
+    core.on_browser_event(epoch, video_status(1.4, false, false));
+    assert_eq!(video_commands(&rec), [PLAY, PAUSE, PAUSE]);
+    // En pausa no hay nada que detener.
+    core.on_browser_event(epoch, video_status(1.4, true, false));
+    assert_eq!(video_commands(&rec).len(), 3);
+    // Lo que arrancó solo tampoco cuenta como «el video funciona» ni quita ningún aviso.
+    assert_eq!(state(&core).await["browser"]["noVideoYet"], false);
+    // El profesor pulsa «Reproducir» otra vez: ahora sí puede sonar.
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    core.on_browser_event(epoch, video_status(2.0, false, false));
+    core.on_browser_event(epoch, video_status(3.0, false, false));
+    assert_eq!(video_commands(&rec), [PLAY, PAUSE, PAUSE, PLAY]);
+
+    // En una página normal (sin «solo el video») no se retiene nada: es la página la que manda.
+    call(&core, "classroom.next", json!({})).await;
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    let epoch = rec.epoch();
+    let before = video_commands(&rec).len();
+    core.on_browser_event(epoch, video_status(60.0, true, true));
+    core.on_browser_event(epoch, video_status(0.5, false, false));
+    assert_eq!(video_commands(&rec).len(), before);
+    // …salvo que el profesor ponga «solo el video» en esa página.
+    call(&core, "browser.command", json!({"action": "cinema", "on": true})).await;
+    core.on_browser_event(epoch, video_status(60.0, true, true));
+    core.on_browser_event(epoch, video_status(0.5, false, false));
+    assert_eq!(video_commands(&rec).last(), Some(&PAUSE));
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn como_abrirlo_fuera_de_la_aplicacion_como_video_o_como_pagina() {
+    let (dir, core, rec) = setup_browser();
+
+    // Al agregar el enlace se puede decir cómo abrirlo. «Fuera de la aplicación» = como antes.
+    let fb = call(&core, "resources.addLink", json!({"title": "Glorietas en Facebook", "url": FB_URL, "linkOpts": {"mode": "external"}})).await;
+    assert_eq!(fb["linkOpts"], json!({"mode": "external", "variant": 0}));
+    assert_eq!(fb["linkInfo"]["target"], "external");
+    assert_eq!(fb["linkInfo"]["label"], "Video de Facebook", "sigue diciendo qué es");
+    let fb = fb["id"].as_str().unwrap().to_string();
+    let v = start_class_with(&core, &[&fb]).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "link", "title": "Glorietas en Facebook"}), "la tarjeta de siempre, aunque haya navegador de la clase");
+    assert_eq!(v["session"]["currentLink"]["target"], "external");
+    let e = dispatch(&core, "classroom.video", json!({"action": "play"})).await.unwrap_err();
+    assert_eq!(e.message, "El punto actual no es un video.");
+    let e = dispatch(&core, "browser.open", json!({"place": "students"})).await.unwrap_err();
+    assert_eq!(e.message, "El punto actual no es una página web.");
+    assert!(rec.places().is_empty() && rec.preflights.lock().unwrap().is_empty(), "el navegador de la clase no se entera");
+    call(&core, "classroom.end", json!({})).await;
+
+    // «Como página web»: la página entera de Facebook, sin «solo el video».
+    let r = call(&core, "resources.update", json!({"id": fb, "patch": {"linkOpts": {"mode": "page"}}})).await;
+    assert_eq!(r["linkOpts"]["mode"], "page");
+    assert_eq!((r["linkInfo"]["target"].as_str(), r["linkInfo"]["label"].as_str()), (Some("page"), Some("Página web")));
+    let v = start_class_with(&core, &[&fb]).await;
+    assert_eq!(v["audience"]["stage"]["type"], "web_page");
+    assert_eq!(v["audience"]["stage"]["kind"], "page");
+    assert_eq!(dispatch(&core, "classroom.video", json!({"action": "play"})).await.unwrap_err().message, "El punto actual no es un video.");
+    call(&core, "browser.open", json!({"place": "students"})).await;
+    assert!(!rec.last_want().cinema);
+    assert_eq!(rec.last_want().page.unwrap().url, FB_URL, "la dirección que pegó el profesor, no el reproductor");
+    assert_eq!(state(&core).await["browser"]["variants"], 1);
+    // Si la página abierta tiene un video, los botones de video (y la barra espaciadora) lo manejan.
+    core.on_browser_event(rec.epoch(), video_status(7.0, false, false));
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    assert_eq!(video_commands(&rec), [PAUSE]);
+    call(&core, "classroom.end", json!({})).await;
+
+    // «Como video» en una página cualquiera: «solo el video», un clic para reproducir.
+    let page = add_link(&core, "Noticia con video", "https://noticias.ejemplo.org/glorietas?id=77").await;
+    let r = call(&core, "resources.update", json!({"id": page, "patch": {"linkOpts": {"mode": "video"}}})).await;
+    assert_eq!((r["linkInfo"]["target"].as_str(), r["linkInfo"]["label"].as_str()), (Some("browser_video"), Some("Video en línea")));
+    let v = start_class_with(&core, &[&page, &fb]).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "web_page", "title": "Noticia con video", "site": "noticias.ejemplo.org", "kind": "video", "state": "waiting"}));
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    let want = rec.last_want();
+    assert!(want.cinema && want.sound);
+    assert_eq!(want.place, BrowserPlace::Projected);
+    assert_eq!(want.page.unwrap().url, "https://noticias.ejemplo.org/glorietas?id=77");
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["kind"], "video");
+    assert_eq!(v["browser"]["videoSite"], "other");
+    assert_eq!(v["browser"]["variants"], 1);
+    let e = dispatch(&core, "browser.command", json!({"action": "variant"})).await.unwrap_err();
+    assert!(e.message.contains("una forma"), "{}", e.message);
+    call(&core, "classroom.end", json!({})).await;
+
+    // YouTube: automático sigue incrustado; «como video» y «como página» lo llevan al navegador de la clase.
+    let yt = add_link(&core, "Video de YouTube", YT_URL).await;
+    let v = start_class_with(&core, &[&yt]).await;
+    assert_eq!(v["audience"]["stage"]["type"], "online_video");
+    assert_eq!(v["session"]["currentLink"]["target"], "embed");
+    let asked = rec.places().len();
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(state(&core).await["audience"]["stage"]["playing"], true, "el reproductor incrustado de siempre");
+    assert_eq!(rec.places().len(), asked, "sin tocar el navegador de la clase");
+    call(&core, "classroom.end", json!({})).await;
+    let r = call(&core, "resources.update", json!({"id": yt, "patch": {"linkOpts": {"mode": "video"}}})).await;
+    assert_eq!((r["linkInfo"]["target"].as_str(), r["linkInfo"]["label"].as_str()), (Some("browser_video"), Some("Video de YouTube")));
+    let v = start_class_with(&core, &[&yt]).await;
+    assert_eq!(v["audience"]["stage"]["type"], "web_page");
+    assert_eq!(v["audience"]["stage"]["kind"], "video");
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, YT_URL);
+    assert!(rec.last_want().cinema);
+    call(&core, "classroom.end", json!({})).await;
+    // «Fuera de la aplicación» también vale para YouTube: la tarjeta, sin reproductor.
+    call(&core, "resources.update", json!({"id": yt, "patch": {"linkOpts": {"mode": "external"}}})).await;
+    let v = start_class_with(&core, &[&yt]).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "link", "title": "Video de YouTube"}));
+    assert!(dispatch(&core, "classroom.video", json!({"action": "play"})).await.is_err());
+    call(&core, "classroom.end", json!({})).await;
+
+    // Lo que se guarda y lo que no.
+    // Cambiar solo el nombre no toca «Cómo abrirlo» ni la forma recordada.
+    call(&core, "resources.update", json!({"id": fb, "patch": {"linkOpts": {"mode": "auto", "variant": 1}}})).await;
+    let r = call(&core, "resources.update", json!({"id": fb, "patch": {"title": "Glorietas", "linkOpts": {"mode": "auto"}}})).await;
+    assert_eq!(r["linkOpts"], json!({"mode": "auto", "variant": 1}));
+    let r = call(&core, "resources.update", json!({"id": fb, "patch": {"title": "Glorietas (video)"}})).await;
+    assert_eq!(r["linkOpts"], json!({"mode": "auto", "variant": 1}));
+    // Cambiar el modo o la dirección sí: la forma recordada era de lo de antes.
+    let r = call(&core, "resources.update", json!({"id": fb, "patch": {"linkOpts": {"mode": "video"}}})).await;
+    assert_eq!(r["linkOpts"], json!({"mode": "video", "variant": 0}));
+    call(&core, "resources.update", json!({"id": fb, "patch": {"linkOpts": {"variant": 1}}})).await;
+    let r = call(&core, "resources.update", json!({"id": fb, "patch": {"url": "https://www.facebook.com/reel/1195289147628387"}})).await;
+    assert_eq!(r["linkOpts"], json!({"mode": "video", "variant": 0}));
+    assert_eq!(r["linkInfo"]["variants"], 2);
+    // Volver a «Automático» deja el enlace como recién agregado.
+    let r = call(&core, "resources.update", json!({"id": fb, "patch": {"linkOpts": {"mode": "auto"}}})).await;
+    assert_eq!(r["linkOpts"], json!({"mode": "auto", "variant": 0}));
+    let stored: Option<String> = core.db().query_row("SELECT link_opts FROM resources WHERE id = ?1", [&fb], |r| r.get(0)).unwrap();
+    assert_eq!(stored, None);
+    // Un modo que no existe no cambia nada.
+    let e = dispatch(&core, "resources.update", json!({"id": fb, "patch": {"title": "Otro", "linkOpts": {"mode": "magia"}}})).await.unwrap_err();
+    assert_eq!(e.message, "Los datos enviados no son válidos.");
+    assert_eq!(call(&core, "resources.get", json!({"id": fb})).await["title"], "Glorietas (video)");
+    assert!(dispatch(&core, "resources.addLink", json!({"url": FB_URL, "linkOpts": {"mode": "magia"}})).await.is_err());
+    // Solo los enlaces tienen «Cómo abrirlo».
+    let p = dir.path().join("Lectura.pdf");
+    std::fs::write(&p, "%PDF-1.4\n% lectura").unwrap();
+    let pdf = call(&core, "resources.import", json!({"paths": [p.to_string_lossy()]})).await;
+    assert!(pdf[0]["resource"]["linkOpts"].is_null() && pdf[0]["resource"]["linkInfo"].is_null());
+    let e = dispatch(&core, "resources.update", json!({"id": pdf[0]["resource"]["id"], "patch": {"linkOpts": {"mode": "video"}}})).await.unwrap_err();
+    assert_eq!(e.message, "Solo un enlace se puede abrir de varias formas.");
+    // En la lista de materiales cada enlace dice qué es.
+    let all = call(&core, "resources.list", json!({"kind": "link"})).await;
+    let labels: Vec<(&str, &str)> = all.as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), r["linkInfo"]["label"].as_str().unwrap())).collect();
+    assert!(labels.contains(&("Glorietas (video)", "Video de Facebook")), "{labels:?}");
+    assert!(labels.contains(&("Noticia con video", "Video en línea")), "{labels:?}");
+    assert!(labels.contains(&("Video de YouTube", "Video de YouTube")), "{labels:?}");
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn cambiar_como_abrir_el_enlace_sin_salir_de_la_clase() {
+    let (dir, core, rec) = setup_browser();
+    let yt = add_link(&core, "Video de YouTube", YT_URL).await;
+    let v = start_class_with(&core, &[&yt]).await;
+    assert_eq!(v["audience"]["stage"]["type"], "online_video");
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(state(&core).await["audience"]["stage"]["playing"], true);
+
+    // El video no se deja incrustar: «Abrir como página» lo lleva al navegador de la clase, en «solo el video».
+    call(&core, "classroom.linkMode", json!({"mode": "video"})).await;
+    let v = state(&core).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "web_page", "title": "Video de YouTube", "site": "youtu.be", "kind": "video", "state": "waiting"}));
+    assert_eq!((v["session"]["currentLink"]["target"].as_str(), v["session"]["currentLink"]["label"].as_str()), (Some("browser_video"), Some("Video de YouTube")));
+    assert_eq!(v["session"]["video"]["playing"], false, "el reproductor incrustado ya no cuenta");
+    assert_eq!(v["session"]["class"]["blocks"][0]["items"][0]["resource"]["linkOpts"], json!({"mode": "video", "variant": 0}));
+    assert_eq!(v["session"]["class"]["blocks"][0]["items"][0]["resource"]["linkInfo"]["target"], "browser_video");
+    assert!(rec.places().is_empty(), "cambiar el modo no abre nada por sí solo");
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.places(), ["projected@Proyector+sonido"]);
+    assert_eq!(rec.last_want().page.unwrap().url, YT_URL);
+    assert!(rec.last_want().cinema);
+    assert_eq!(video_commands(&rec), [PLAY]);
+    // Queda guardado en el enlace para la próxima clase.
+    assert_eq!(call(&core, "resources.get", json!({"id": yt})).await["linkOpts"]["mode"], "video");
+
+    // Volver a «Automático»: lo abierto de la otra forma se cierra y vuelve el reproductor de siempre, en pausa.
+    call(&core, "classroom.linkMode", json!({"mode": "auto"})).await;
+    assert_eq!(rec.places().last().unwrap(), "ninguna");
+    let v = state(&core).await;
+    assert!(v["browser"].is_null());
+    assert_eq!(v["audience"]["stage"]["type"], "online_video");
+    assert_eq!(v["audience"]["stage"]["playing"], false);
+    assert_eq!(call(&core, "resources.get", json!({"id": yt})).await["linkOpts"]["mode"], "auto");
+
+    // Solo por esta clase (sin guardar): «fuera de la aplicación».
+    call(&core, "classroom.linkMode", json!({"mode": "external", "remember": false})).await;
+    let v = state(&core).await;
+    assert_eq!(v["audience"]["stage"], json!({"type": "link", "title": "Video de YouTube"}));
+    assert_eq!(v["session"]["currentLink"]["target"], "external");
+    assert_eq!(call(&core, "resources.get", json!({"id": yt})).await["linkOpts"]["mode"], "auto", "el enlace guardado no cambió");
+    assert!(dispatch(&core, "classroom.linkMode", json!({"mode": "magia"})).await.is_err());
+
+    // El botón «Abrir como página» de Mi pantalla: una sola orden cambia el modo (solo por esta clase) y reproduce.
+    let before = video_commands(&rec).len();
+    call(&core, "classroom.linkMode", json!({"mode": "video", "remember": false, "play": true})).await;
+    assert_eq!(rec.places().last().unwrap(), "projected@Proyector+sonido");
+    assert_eq!(video_commands(&rec)[before..], [PLAY]);
+    let v = state(&core).await;
+    assert_eq!(v["audience"]["stage"]["state"], "showing");
+    assert_eq!(v["browser"]["playAsked"], true);
+    assert_eq!(call(&core, "resources.get", json!({"id": yt})).await["linkOpts"]["mode"], "auto", "el enlace guardado no cambió");
+    // Con un modo que no es del navegador de la clase no hay nada que reproducir allí: lo dice y el modo queda cambiado.
+    let e = dispatch(&core, "classroom.linkMode", json!({"mode": "external", "remember": false, "play": true})).await.unwrap_err();
+    assert_eq!(e.message, "El punto actual no es un video.");
+    assert_eq!(state(&core).await["session"]["currentLink"]["target"], "external");
+    call(&core, "classroom.end", json!({})).await;
+
+    // Solo vale para un enlace, y con una clase en curso.
+    let e = dispatch(&core, "classroom.linkMode", json!({"mode": "video"})).await.unwrap_err();
+    assert_eq!(e.message, "No hay ninguna clase en curso.");
+    let (class_id, _) = build_class(&core, dir.path()).await;
+    call(&core, "classroom.start", json!({"classId": class_id})).await;
+    call(&core, "classroom.goto", json!({"index": 1})).await;
+    let e = dispatch(&core, "classroom.linkMode", json!({"mode": "video"})).await.unwrap_err();
+    assert_eq!(e.message, "El punto actual no es un enlace.");
+    assert_eq!(crate::api::dispatch_audience(&core, "classroom.linkMode", json!({"mode": "video"})).unwrap_err().code, "forbidden");
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn sin_navegador_de_la_clase_los_videos_de_otras_plataformas_quedan_como_siempre() {
+    // El anfitrión de siempre (sin navegador) y el interruptor de Ajustes apagado se comportan igual.
+    let (_d1, plain, rec1) = setup();
+    let (_d2, off, rec2) = setup_browser();
+    call(&off, "settings.update", json!({"patch": {"browserEnabled": false}})).await;
+    for (core, rec) in [(&plain, &rec1), (&off, &rec2)] {
+        let fb = add_link(core, "Glorietas en Facebook", FB_URL).await;
+        let yt = add_link(core, "Video de YouTube", YT_URL).await;
+        // «Como video» en YouTube no tiene efecto sin navegador de la clase: sigue incrustado.
+        call(core, "resources.update", json!({"id": yt, "patch": {"linkOpts": {"mode": "video"}}})).await;
+        let v = start_class_with(core, &[&fb, &yt]).await;
+        assert!(v["browserCaps"].is_null());
+        assert_eq!(v["audience"]["stage"], json!({"type": "link", "title": "Glorietas en Facebook"}), "como antes de esta versión");
+        assert_eq!(v["session"]["currentLink"]["target"], "external");
+        assert_eq!(v["session"]["currentLink"]["label"], "Video de Facebook");
+        let e = dispatch(core, "classroom.video", json!({"action": "play"})).await.unwrap_err();
+        assert_eq!(e.message, "El punto actual no es un video.");
+        // La pista del diálogo dice la verdad: se abrirá fuera.
+        let hint = call(core, "links.inspect", json!({"url": FB_URL})).await;
+        assert_eq!((hint["target"].as_str(), hint["label"].as_str()), (Some("external"), Some("Video de Facebook")));
+        call(core, "classroom.next", json!({})).await;
+        let v = state(core).await;
+        assert_eq!(v["audience"]["stage"]["type"], "online_video");
+        assert_eq!(v["session"]["currentLink"]["target"], "embed");
+        call(core, "classroom.video", json!({"action": "play"})).await;
+        assert_eq!(state(core).await["audience"]["stage"]["playing"], true);
+        call(core, "classroom.end", json!({})).await;
+        assert!(rec.places().iter().all(|p| p == "ninguna"), "{:?}", rec.places());
+        assert!(rec.preflights.lock().unwrap().is_empty() && rec.commands.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn la_pista_del_dialogo_de_enlaces() {
+    let (_dir, core, _rec) = setup_browser();
+    let hint = |v: &Value| (v["target"].as_str().unwrap().to_string(), v["label"].as_str().unwrap().to_string());
+    for (url, target, label) in [
+        (FB_URL, "browser_video", "Video de Facebook"),
+        ("https://fb.watch/abC12dEfGh/", "browser_video", "Video de Facebook"),
+        ("https://www.tiktok.com/@scout2015/video/6718335390845095173", "browser_video", "Video de TikTok"),
+        ("https://www.instagram.com/reel/Chunk8-jurw/", "browser_video", "Video de Instagram"),
+        ("https://drive.google.com/file/d/1RAGWRgzn85TXCaCk4gxnwF6TGUaZatzE/view", "browser_video", "Video de Google Drive"),
+        ("https://x.com/ansvcol/status/1790000000000000000", "browser_video", "Video de X"),
+        ("https://clips.twitch.tv/FaintLightGullWholeWheat", "browser_video", "Video de Twitch"),
+        ("https://dai.ly/x94cnnk", "browser_video", "Video de Dailymotion"),
+        (YT_URL, "embed", "Video de YouTube"),
+        ("https://vimeo.com/76979871", "embed", "Video de Vimeo"),
+        ("https://ejemplo.org/clase.mp4", "embed", "Video en línea"),
+        ("https://www.runt.gov.co/consulta", "page", "Página web"),
+        ("https://www.google.com/maps/place/Bogot%C3%A1", "page", "Página web"),
+        ("  https://www.facebook.com/ansvcol  ", "page", "Página web"),
+        ("http://localhost:3000/", "external", "Página web"),
+    ] {
+        let v = call(&core, "links.inspect", json!({"url": url})).await;
+        assert_eq!(hint(&v), (target.to_string(), label.to_string()), "{url}");
+    }
+    // Con lo que el profesor elige en «Cómo abrirlo».
+    let v = call(&core, "links.inspect", json!({"url": "https://www.runt.gov.co/consulta", "mode": "video"})).await;
+    assert_eq!(hint(&v), ("browser_video".into(), "Video en línea".into()));
+    let v = call(&core, "links.inspect", json!({"url": FB_URL, "mode": "external"})).await;
+    assert_eq!(hint(&v), ("external".into(), "Video de Facebook".into()));
+    let v = call(&core, "links.inspect", json!({"url": FB_URL})).await;
+    assert_eq!(v, json!({"target": "browser_video", "label": "Video de Facebook", "site": "www.facebook.com", "provider": null, "videoSite": "facebook", "variants": 2}));
+    // Mientras el profesor escribe, lo que todavía no es una dirección no tiene pista.
+    for text in ["", "   ", "glorietas", "www.runt.gov.co", "https://", "https://www.runt.gov.co/con sulta", "javascript:alert(1)", "file:///C:/video.mp4"] {
+        assert!(call(&core, "links.inspect", json!({"url": text})).await.is_null(), "{text}");
+    }
+    assert!(call(&core, "links.inspect", json!({"url": format!("https://ejemplo.org/{}", "a".repeat(2100))})).await.is_null());
+    assert!(dispatch(&core, "links.inspect", json!({})).await.is_err());
+    // No es un comando de la pantalla de alumnos.
+    assert_eq!(crate::api::dispatch_audience(&core, "links.inspect", json!({"url": FB_URL})).unwrap_err().code, "forbidden");
+}
+
+#[tokio::test]
+async fn los_botones_de_video_solo_valen_si_lo_que_hay_es_un_video() {
+    let (dir, core, rec) = setup_browser();
+    // Un PDF, una pregunta, una pausa: nada de eso es un video.
+    let (class_id, _) = build_class(&core, dir.path()).await;
+    call(&core, "projection.open", json!({})).await;
+    call(&core, "classroom.start", json!({"classId": class_id})).await;
+    call(&core, "classroom.show", json!({})).await;
+    for index in 0..5 {
+        call(&core, "classroom.goto", json!({"index": index})).await;
+        let before = state(&core).await;
+        let e = dispatch(&core, "classroom.video", json!({"action": "toggle"})).await.unwrap_err();
+        assert_eq!(e.message, "El punto actual no es un video.", "punto {index}");
+        let after = state(&core).await;
+        assert_eq!(after["session"]["mode"], before["session"]["mode"], "no cambia nada (ni saca de una pausa)");
+        assert_eq!(after["session"]["video"]["playing"], false);
+        assert_eq!(after["audience"], before["audience"]);
+    }
+    // Navegación libre: solo se maneja el video de la página abierta, si lo tiene.
+    call(&core, "classroom.goto", json!({"index": 1})).await;
+    call(&core, "browser.adhoc", json!({})).await;
+    let e = dispatch(&core, "classroom.video", json!({"action": "toggle"})).await.unwrap_err();
+    assert_eq!(e.message, "Esta página no tiene un video que se pueda manejar desde aquí.");
+    call(&core, "browser.go", json!({"text": "glorietas"})).await;
+    assert!(dispatch(&core, "classroom.video", json!({"action": "toggle"})).await.is_err());
+    core.on_browser_event(rec.epoch(), video_status(3.0, true, false));
+    call(&core, "classroom.video", json!({"action": "toggle"})).await;
+    assert_eq!(video_commands(&rec), [PLAY]);
+    assert_eq!(state(&core).await["session"]["mode"], "browser", "manejar el video no saca de la navegación libre");
+    assert_eq!(rec.places(), ["private"], "ni la muestra a los alumnos");
+    // Sin clase no hay nada que reproducir.
+    call(&core, "classroom.end", json!({})).await;
+    let e = dispatch(&core, "classroom.video", json!({"action": "play"})).await.unwrap_err();
+    assert_eq!(e.message, "No hay ninguna clase en curso.");
+    assert_audience_clean(&rec, true);
+}
+
+#[tokio::test]
+async fn un_enlace_corto_y_un_video_sin_nombre() {
+    let (_dir, core, rec) = setup_browser();
+    // Enlace corto de TikTok, agregado sin nombre: el material se llama como su dirección.
+    let short = add_link(&core, "", "https://vm.tiktok.com/ZTR45GpSF/").await;
+    let v = start_class_with(&core, &[&short]).await;
+    assert_eq!(
+        v["audience"]["stage"],
+        json!({"type": "web_page", "title": "Video en línea", "site": "vm.tiktok.com", "kind": "video", "state": "waiting"}),
+        "la dirección no se muestra ni como título"
+    );
+    assert_eq!(v["session"]["currentLink"]["label"], "Video de TikTok");
+    assert_eq!(v["session"]["currentLink"]["variants"], 1);
+    call(&core, "classroom.video", json!({"action": "play"})).await;
+    assert_eq!(rec.last_want().page.unwrap().url, "https://vm.tiktok.com/ZTR45GpSF/", "el navegador sigue la redirección por sí mismo");
+    assert_eq!(state(&core).await["browser"]["videoSite"], "tiktok");
+    // La página llega a otra dirección (la del video de verdad): solo la ve el profesor.
+    core.on_browser_event(
+        rec.epoch(),
+        BrowserEvent::Status(BrowserStatus { url: "https://www.tiktok.com/@scout2015/video/6718335390845095173".into(), title: "TITULO_DE_LA_PAGINA".into(), ..Default::default() }),
+    );
+    let v = state(&core).await;
+    assert_eq!(v["browser"]["site"], "www.tiktok.com");
+    assert_eq!(v["audience"]["stage"]["site"], "vm.tiktok.com", "la tarjeta dice el sitio del material");
+    assert_audience_clean(&rec, true);
+    assert!(rec.audience.lock().unwrap().iter().all(|s| !s.contains("ZTR45GpSF") && !s.contains("6718335390845095173")));
+}
+
+#[test]
+fn los_avisos_del_navegador_se_leen_de_json() {
+    // Las formas que usan el puente de pruebas (`/test/browser`) y cualquier anfitrión.
+    let read = |v: Value| serde_json::from_value::<BrowserEvent>(v.clone()).unwrap_or_else(|e| panic!("{v}: {e}"));
+    let full = read(json!({"type": "status", "value": {
+        "url": "https://ejemplo.org/a", "title": "Página", "loading": false, "canBack": true, "canForward": false, "editing": true,
+        "video": {"t": 12.5, "d": 90, "paused": true, "muted": true, "vol": 0.8, "ended": false}}}));
+    assert_eq!(
+        full,
+        BrowserEvent::Status(BrowserStatus {
+            url: "https://ejemplo.org/a".into(),
+            title: "Página".into(),
+            loading: false,
+            can_back: true,
+            can_forward: false,
+            editing: true,
+            video: Some(BrowserVideo { t: 12.5, d: Some(90.0), paused: true, muted: true, vol: 0.8, ended: false }),
+        })
+    );
+    // Lo que no se envía: sin video; y de un video, andando y con todo el volumen.
+    assert_eq!(read(json!({"type": "status", "value": {}})), BrowserEvent::Status(BrowserStatus::default()));
+    assert_eq!(
+        read(json!({"type": "status", "value": {"video": {"t": 3}}})),
+        BrowserEvent::Status(BrowserStatus { video: Some(BrowserVideo { t: 3.0, d: None, paused: false, muted: false, vol: 1.0, ended: false }), ..Default::default() })
+    );
+    assert_eq!(read(json!({"type": "failed", "value": "offline"})), BrowserEvent::Failed(BrowserFailure::Offline));
+    assert_eq!(read(json!({"type": "failed", "value": "not_found"})), BrowserEvent::Failed(BrowserFailure::NotFound));
+    assert_eq!(read(json!({"type": "failed", "value": "certificate"})), BrowserEvent::Failed(BrowserFailure::Certificate));
+    assert_eq!(read(json!({"type": "failed", "value": "crashed"})), BrowserEvent::Failed(BrowserFailure::Crashed));
+    assert_eq!(read(json!({"type": "blocked", "value": "download"})), BrowserEvent::Blocked(BrowserBlocked::Download));
+    assert_eq!(read(json!({"type": "blocked", "value": "address"})), BrowserEvent::Blocked(BrowserBlocked::Address));
+    assert_eq!(read(json!({"type": "key", "value": "blank"})), BrowserEvent::Key(BrowserKey::Blank));
+    assert_eq!(read(json!({"type": "key", "value": "next"})), BrowserEvent::Key(BrowserKey::Next));
+    assert_eq!(read(json!({"type": "key", "value": "prev"})), BrowserEvent::Key(BrowserKey::Prev));
+    assert_eq!(read(json!({"type": "preview"})), BrowserEvent::Preview);
+    assert_eq!(read(json!({"type": "closed"})), BrowserEvent::Closed);
+    for bad in [json!({"type": "failed", "value": "nada"}), json!({"type": "tecla", "value": "blank"}), json!({"value": "offline"}), json!("closed")] {
+        assert!(serde_json::from_value::<BrowserEvent>(bad.clone()).is_err(), "{bad}");
+    }
+}
+
+// ---------- Comprobación de conexión de verdad (contra este mismo equipo) ----------
+
+/// Servidor mínimo: acepta conexiones y responde lo que se le diga (o nada).
+async fn tiny_server(reply: Option<&'static [u8]>) -> (u16, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(vec![]));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 2048];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                log.lock().unwrap().push(String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string());
+                match reply {
+                    Some(bytes) => {
+                        let _ = socket.write_all(bytes).await;
+                        let _ = socket.shutdown().await;
+                    }
+                    // Nunca responde.
+                    None => tokio::time::sleep(std::time::Duration::from_secs(30)).await,
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+/// Un puerto de este equipo donde no escucha nadie.
+async fn closed_port() -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn comprobacion_de_conexion_de_verdad() {
+    use crate::browser::{http_preflight, preflight_with};
+    use std::time::Duration;
+    let never = || async { panic!("si se llega al sitio no hace falta preguntar si hay Internet") };
+    let t = Duration::from_secs(4);
+
+    // Cualquier respuesta del sitio cuenta: 200, 404, 500 o una redirección.
+    for reply in [
+        &b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"[..],
+        &b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"[..],
+        &b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"[..],
+        &b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/otra\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"[..],
+    ] {
+        let (port, seen) = tiny_server(Some(reply)).await;
+        let url = format!("http://127.0.0.1:{port}/consulta/placa?numero=ABC123#resultado");
+        assert_eq!(preflight_with(&url, t, never).await, Ok(()), "{}", String::from_utf8_lossy(reply));
+        // Solo se pregunta por el sitio: el resto de la dirección no se envía, ni se sigue la redirección.
+        assert_eq!(seen.lock().unwrap().as_slice(), ["GET / HTTP/1.1"]);
+    }
+    // La función de verdad, la que usa la aplicación.
+    let (port, _) = tiny_server(Some(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")).await;
+    assert_eq!(http_preflight(format!("http://127.0.0.1:{port}/pagina")).await, Ok(()));
+
+    // Se llega al sitio pero falla el cifrado (la comprobación no entiende lo que responde):
+    // el sitio está ahí; lo que pase después lo decide el navegador de verdad.
+    let (port, _) = tiny_server(Some(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")).await;
+    assert_eq!(preflight_with(&format!("https://127.0.0.1:{port}/"), t, never).await, Ok(()));
+
+    // Puerto cerrado: no se llega. El mensaje depende de si hay Internet.
+    let port = closed_port().await;
+    let url = format!("http://127.0.0.1:{port}/pagina");
+    assert_eq!(preflight_with(&url, t, || async { true }).await, Err(BrowserFailure::NotFound), "con Internet: «revise la dirección»");
+    assert_eq!(preflight_with(&url, t, || async { false }).await, Err(BrowserFailure::Offline), "sin Internet");
+    let real = http_preflight(url).await;
+    assert!(matches!(real, Err(BrowserFailure::NotFound | BrowserFailure::Offline)), "{real:?}");
+
+    // Un sitio que no responde a tiempo.
+    let (port, _) = tiny_server(None).await;
+    let started = std::time::Instant::now();
+    let slow = preflight_with(&format!("http://127.0.0.1:{port}/"), Duration::from_millis(400), || async { false }).await;
+    assert_eq!(slow, Err(BrowserFailure::Offline));
+    assert!(started.elapsed() < Duration::from_secs(3), "no espera más de lo indicado");
+
+    // Lo que no es una dirección web ni siquiera se intenta.
+    for bad in ["no es una dirección", "file:///C:/x.txt", "javascript:alert(1)"] {
+        assert_eq!(preflight_with(bad, t, never).await, Err(BrowserFailure::NotFound), "{bad}");
+    }
 }

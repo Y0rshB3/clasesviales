@@ -13,6 +13,12 @@ jobs:
   pruebas:
     name: Pruebas (núcleo, interfaz y extremo a extremo)
     runs-on: ubuntu-24.04
+    env:
+      # Sin información de depuración. Este trabajo compila dos aplicaciones Tauri (la de verdad y la de la
+      # prueba de humo) y con ella la carpeta target llenó el disco de la máquina de GitHub al terminar.
+      # Las pruebas no la usan: un fallo sigue diciendo el archivo y la línea.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,9 +29,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Dependencias del sistema
         run: |
+          df -h /
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev ffmpeg
           sudo apt-get install -y --no-install-recommends libreoffice-impress
+          # Para la prueba de humo del navegador de la clase: pantalla virtual, gestor de ventanas, ratón y teclado.
+          sudo apt-get install -y xvfb openbox xdotool x11-utils wmctrl
       - run: npm ci
       - name: Pruebas del núcleo (Rust)
         run: cargo test -p aula-core
@@ -39,6 +48,8 @@ jobs:
           node scripts/check-audience-bundle.mjs dist
       - name: Compilar la app de escritorio (Linux, comprobación)
         run: cargo build -p aula-digital
+      - name: Pruebas de la app de escritorio (guardián de aula:// y navegador de la clase)
+        run: cargo test -p aula-digital
       - name: Puente de pruebas
         run: |
           npm run build:bridge
@@ -59,6 +70,26 @@ jobs:
         with:
           name: fallos-playwright
           path: test-results/
+      # El anfitrión REAL del navegador de la clase (src-tauri/src/navegador.rs y js/aula-nav.js) en una
+      # aplicación Tauri de verdad, con WebKitGTK bajo Xvfb. No sustituye la prueba manual en Windows.
+      - name: Navegador de la clase, prueba de humo (Tauri real en Linux)
+        timeout-minutes: 20
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: python3 tools/humo-navegador/humo.py --salida "$RUNNER_TEMP/humo-navegador"
+      - name: Informe de la prueba de humo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: humo-navegador
+          path: ${{ runner.temp }}/humo-navegador/
+          if-no-files-found: ignore
+      # Queda en el registro cuánto disco sobró: si vuelve a faltar, se ve aquí y no al guardar la caché.
+      - name: Espacio en disco al terminar
+        if: always()
+        run: |
+          df -h /
+          du -sh target 2>/dev/null || true
 
   windows:
     name: Instalador para Windows

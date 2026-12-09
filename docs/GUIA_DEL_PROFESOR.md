@@ -16,6 +16,22 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 > **Importante:** todo se guarda solo. No existe un botón «Guardar».
 
+### «Para empezar»: cuatro pasos en Inicio
+
+Después de la bienvenida, en **Inicio** aparece la lista **Para empezar**. Son los cuatro pasos para dejar lista su primera clase, y cada uno tiene un botón que lo lleva al sitio:
+
+1. **Traiga el manual oficial de conducción** → abre Normativa en «Traer artículos», en la pestaña «Desde un PDF» (vea [El manual oficial de conducción como base](#el-manual-oficial-de-conducción-como-base)).
+2. **Cree su primera clase.**
+3. **Prepare preguntas para sus alumnos.**
+4. **Dicte la clase con el proyector.**
+
+![Para empezar, en Inicio](capturas/02-inicio.jpg)
+
+- Los pasos se marcan solos como «Listo» cuando ya los hizo; no tiene que marcar nada.
+- Puede hacerlos en el orden que quiera. Ninguno es obligatorio.
+- Cuando los cuatro están listos, la lista desaparece sola. Si no la quiere ver, pulse **No mostrar más** (el aviso trae «Deshacer» por si fue sin querer).
+- En la Demostración no aparece.
+
 ### ¿Quiere verla funcionando primero? La demostración
 
 La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre Aula Digital con clases, materiales, preguntas y resultados de ejemplo. Puede iniciar una clase, proyectarla y responder con su celular, sin preparar nada.
@@ -49,12 +65,13 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 
 - ¿Tiene un PowerPoint? Arrástrelo tal cual: se convierte solo (ver la sección siguiente).
 - Puede usar la misma presentación en dos partes indicando las páginas (por ejemplo, 1 a 12 y 13 a 24).
-- **Videos de YouTube o Vimeo:** en Materiales → **Agregar enlace**, pegue la dirección del video. En clase se ve **dentro de Aula Digital**, en el proyector, y se controla desde Mi pantalla con **Reproducir**, **Pausar**, **±10 s** y el volumen, como un video propio. Si el enlace dice dónde empezar (por ejemplo, `?t=90`), empieza ahí. Necesita Internet; si algo falla, el botón **Navegador** lo abre aparte.
+- **Videos de YouTube o Vimeo:** en Materiales → **Agregar enlace**, pegue la dirección del video. En clase se ve **dentro de Aula Digital**, en el proyector, y se controla desde Mi pantalla con **Reproducir**, **Pausar**, **±10 s** y el volumen, como un video propio. Si el enlace dice dónde empezar (por ejemplo, `?t=90`), empieza ahí. Necesita Internet; si el video no se deja ver ahí, el botón **Abrir como página** lo muestra en la pantalla de alumnos de otra forma (sección 6 bis).
 
   ![Enlace de video](capturas/50-enlace-video.jpg)
 - **¿Se equivocó de enlace?** En Materiales, pulse el **lápiz** del enlace: puede cambiar el **nombre** y también la **dirección**. Las clases que lo usan toman el enlace corregido solas, sin volver a armarlas.
 
   ![Editar enlace](capturas/53-editar-enlace.jpg)
+- **Videos de Facebook, TikTok o Instagram y páginas web:** se agregan igual, con **Agregar enlace** (también desde el editor de la clase, en **Material**). En clase se ven en la pantalla de alumnos: vea la sección 6 bis.
 - **Duplicar** crea una copia de la clase. **Plantilla** la guarda como modelo para las próximas.
 
 ### Ordenar los materiales por tema
@@ -272,7 +289,7 @@ El Ministerio de Transporte y la Agencia Nacional de Seguridad Vial (ANSV) publi
 
 Queda como **guía de estudio**:
 
-- **En el orden del manual,** por capítulo y con «Sección 1.2.1».
+- **En el orden del manual,** con «Sección 1.2.1» y agrupado por los **temas de su índice** («2.1.2. Normas de tránsito»). Como son muchas secciones, los temas llegan cerrados: pulse uno para abrirlo, o **Abrir todos los temas**.
 - **Ver en el PDF · pág. N** abre la página del manual. Sirve para las tablas y las imágenes de señales, que en texto no se ven bien.
 - **Para enseñar:** puede sacar preguntas con la IA de una sección o proyectarla en clase («Sección 2.1 · …»).
 - **No reemplaza la norma.** El mismo manual lo aclara. Para lo que dice la ley y las multas, traiga también el Código Nacional de Tránsito vigente.
@@ -281,6 +298,26 @@ Queda como **guía de estudio**:
 ![El manual como guía de estudio](capturas/66-normativa-guia-de-estudio.jpg)
 
 ![Ver la sección en el PDF](capturas/67-ver-seccion-en-el-pdf.jpg)
+
+![Los temas del manual, plegados](capturas/86-normativa-temas-plegados.jpg)
+
+**Buscar** no depende de tildes ni de mayúsculas: «senal» encuentra «Señal».
+
+**Cuando termine de revisarlo.** Todo lo que se trae queda «Pendiente de validación». Cuando haya comparado el texto con el documento oficial, pulse **Ya revisé todo**: la aplicación le pregunta una vez y marca la guía y todas sus secciones como validadas. (Cada sección también se puede cambiar por separado, con el lápiz.)
+
+![Ya revisé todo](capturas/85-ya-revise-todo.jpg)
+
+**Si vuelve a traer el mismo manual** (porque faltó marcar algo, o porque salió una edición nueva), hágalo igual que la primera vez. Aula Digital reconoce que ya lo tiene y **no lo duplica**: actualiza las secciones que cambiaron, agrega las nuevas en su sitio y conserva sus resúmenes, favoritos y preguntas. Solo vuelven a «Pendiente de validación» las que cambiaron de texto. Al final le dice cuántas eran nuevas, cuántas se actualizaron y cuántas quedaron igual.
+
+![Traer de nuevo sin duplicar](capturas/84-traer-de-nuevo-sin-duplicar.jpg)
+
+**En clase, una sección larga se pasa por pantallas.** El texto no se achica ni se corta: en la esquina dice «1 de 6» y **Siguiente** pasa a la pantalla que sigue (también puede usar las flechas de «Texto: pantalla 1 de 6»). Al terminar el texto, «Siguiente» continúa con la clase. Lo mismo pasa con un artículo largo de una ley.
+
+![Una sección larga, por pantallas](capturas/87-alumnos-seccion-por-pantallas.jpg)
+
+![Mi pantalla con el texto por pantallas](capturas/88-mi-pantalla-seccion-por-pantallas.jpg)
+
+> Algunas secciones del manual son muy largas (decenas de pantallas). Para esas conviene proyectar solo lo que va a explicar: cree una sección propia con el fragmento (**+ Sección**) o use **Ver en el PDF**.
 
 ---
 
@@ -324,6 +361,94 @@ Pulse **Iniciar clase**. El proyector empieza en **pantalla de espera** y nada s
 Así lo ven los alumnos:
 
 ![Pantalla de alumnos](capturas/11-alumnos-presentacion.jpg)
+
+---
+
+## 6 bis. Páginas web y videos de Facebook y otras plataformas
+
+Los videos de **Facebook, TikTok, Instagram** y otras plataformas, y cualquier **página web** (una página oficial, un mapa, una búsqueda), se ven **en la pantalla de alumnos**, dentro de Aula Digital. Usted los maneja desde Mi pantalla, sin mostrar otra ventana. Necesitan Internet.
+
+### Agregar el enlace
+
+1. En **Materiales** (o en el editor de la clase, en **Material**) pulse **Agregar enlace**.
+2. Pegue la dirección. Aula Digital le dice qué es y cómo se verá: «Video de Facebook: se verá en la pantalla de alumnos», «Página web: se verá en la pantalla de alumnos»…
+3. Póngale un nombre y pulse **Agregar**.
+
+![Agregar un enlace a una página web](capturas/72-enlace-pagina-web.jpg)
+
+### Una página web en clase
+
+Al llegar a ese punto, los alumnos ven una tarjeta con el nombre. **Nada se abre solo.**
+
+![Página web en la clase](capturas/74-pagina-web-en-clase.jpg)
+
+- **Mostrar a los alumnos:** la página se abre en la pantalla de alumnos, a pantalla completa.
+- **Ver solo yo:** la página se abre en su pantalla, sin sonido, para revisarla antes (cerrar un aviso, llegar a la parte que quiere mostrar). Los alumnos siguen viendo la tarjeta. Después pulse **Mostrar a los alumnos**: es la misma página, en el mismo lugar.
+  - La página se abre en una ventana aparte, encima de Mi pantalla. Si tapa los botones, **Mostrar a los alumnos** está también en la barra de abajo; la ventana se puede mover arrastrándola por su borde de arriba.
+
+| Lo que ven los alumnos antes | «Ver solo yo» |
+|---|---|
+| ![Tarjeta de la página](capturas/75-alumnos-tarjeta-pagina-web.jpg) | ![Solo en su pantalla](capturas/77-pagina-web-solo-yo.jpg) |
+
+Mientras la página se muestra, usted la maneja desde Mi pantalla:
+
+![Página web mostrándose](capturas/76-pagina-web-mostrando.jpg)
+
+- **Subir** y **Bajar** (o las flechas **↑** y **↓** del teclado) mueven la página. **Letra +** y **Letra −** cambian el tamaño.
+- **Atrás**, **Adelante** y **Recargar**, como en cualquier navegador.
+- En la caja, escriba **otra dirección o lo que quiere buscar** y pulse **Ir**.
+- En el recuadro ve una **foto de lo que ven los alumnos**. Puede hacer **clic** sobre ella y usar la **rueda del ratón**. También puede llevar el ratón a la pantalla de alumnos y hacer clic allí.
+- **Traer a mi pantalla** la deja solo para usted. **Cerrar la página** la cierra.
+- **Ocultar pantalla** (tecla **B**) esconde la página y **apaga su sonido** al instante. **Siguiente** la cierra y sigue con la clase.
+
+### Un video de Facebook, TikTok, Instagram…
+
+Pulse **Reproducir**: el video se abre en la pantalla de alumnos y se ve **solo el video**, sin el resto de la página. Se maneja como cualquier otro video: **Pausar**, **±10 segundos** y **Volumen**.
+
+![Video de Facebook](capturas/81-video-de-facebook.jpg)
+
+- **Ver solo yo** lo abre en su pantalla, sin sonido, para revisarlo antes.
+- **¿El video no arranca?** A los pocos segundos Aula Digital le avisa. Pulse **Probar de otra forma**. Si el video pide iniciar sesión o cerrar un aviso, use **Ver solo yo**, resuélvalo en su pantalla y después **Mostrar a los alumnos**. Como último recurso, **Abrir en otro navegador**.
+
+  ![El video no arrancó](capturas/80-video-no-arranco.jpg)
+- Con un video de **YouTube o Vimeo** que no se deja ver, pulse **Abrir como página**.
+- El video puede ser privado o haber sido borrado: pruébelo antes de la clase. Si tiene permiso para descargarlo, es más seguro agregarlo como archivo MP4, que no depende de Internet.
+
+### Buscar algo que no tenía preparado: «Navegador»
+
+Durante la clase, pulse **Navegador** (abajo, junto a **Pausa**). Escriba una dirección o lo que quiere buscar y pulse **Ir**, o use los botones **Google**, **Google Maps** y **YouTube**.
+
+![Navegador](capturas/82-navegador-busqueda.jpg)
+
+La página se abre **primero solo para usted**. Cuando quiera, pulse **Mostrar a los alumnos**. **Volver al contenido** la cierra y la clase sigue donde iba.
+
+### Si no hay Internet
+
+Aula Digital lo avisa en su pantalla y en la de alumnos, y no se muestra ninguna página de error. Pulse **Reintentar** cuando vuelva la conexión. El resto de la clase sigue funcionando.
+
+| Mi pantalla | Pantalla de alumnos |
+|---|---|
+| ![Sin Internet](capturas/78-pagina-web-sin-internet.jpg) | ![Sin Internet, alumnos](capturas/79-alumnos-sin-internet.jpg) |
+
+### Elegir cómo se abre un enlace
+
+En Materiales, pulse el **lápiz** del enlace y elija en **Cómo abrirlo**:
+
+- **Automático:** Aula Digital decide (es lo normal).
+- **Como video (solo el video):** para una página cualquiera que tiene un video.
+- **Como página web:** para ver la página completa.
+- **Fuera de la aplicación (otro navegador):** si ese enlace da problemas.
+
+![Cómo abrirlo](capturas/73-como-abrir-el-enlace.jpg)
+
+### Para tener en cuenta
+
+- El navegador de la clase **no es su Chrome ni su Edge**: no tiene sus cuentas ni su historial. **No abra sus cuentas personales** en él si el computador es compartido.
+- Aula Digital **no descarga archivos** de Internet ni deja que las páginas usen la cámara, el micrófono o la ubicación.
+- En **Ajustes → Páginas web en clase** puede **borrar lo que recuerda el navegador de la clase** (cuentas abiertas y avisos aceptados).
+- **Si algo no funciona bien en su equipo**, apague ahí **Mostrar páginas web dentro de la aplicación**: los enlaces vuelven a abrirse en el navegador del computador, como antes.
+
+![Ajustes: páginas web en clase](capturas/83-ajustes-paginas-web.jpg)
 
 ---
 
@@ -454,3 +579,4 @@ Todo lo que propone queda como **borrador** que usted revisa y aprueba: **no es 
 | ← · RePág | Anterior |
 | B · . | Ocultar o mostrar la pantalla de alumnos |
 | Espacio | Reproducir o pausar el video |
+| ↑ · ↓ | Subir o bajar la página web que está abierta |

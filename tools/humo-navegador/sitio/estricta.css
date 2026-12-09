@@ -1,0 +1,4 @@
+body{margin:0;font-family:sans-serif;background:#f0f2f5}#cab{background:#1877f2;color:#fff;padding:10px;font-size:20px}
+#caja{width:500px;margin:20px;transform:translateZ(0);border:1px solid #999;background:#fff}video{width:500px;display:block}
+#aviso{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:3px solid #1877f2;padding:18px;font-size:22px;z-index:9999}
+#lado{position:fixed;right:10px;top:70px;width:260px;background:#fff;padding:10px}

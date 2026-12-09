@@ -129,7 +129,7 @@ pub fn list_classes(conn: &Connection, filter: &ClassFilter) -> AppResult<Vec<Cl
         args.push(Box::new(m.clone()));
     }
     if let Some(s) = filter.search.as_ref().filter(|s| !s.trim().is_empty()) {
-        sql.push_str(&format!(" AND c.title LIKE ?{} ESCAPE '\\'", args.len() + 1));
+        sql.push_str(&format!(" AND sin_tildes(c.title) LIKE ?{} ESCAPE '\\'", args.len() + 1));
         args.push(Box::new(like_pattern(s)));
     }
     sql.push_str(" AND (c.module_id IS NULL OR m.deleted_at IS NULL) ORDER BY c.title COLLATE NOCASE");
@@ -148,8 +148,10 @@ pub fn recent_classes(conn: &Connection, limit: usize) -> AppResult<Vec<ClassSum
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Patrón de búsqueda «contiene», sin importar mayúsculas ni tildes («senales» encuentra
+/// «Señales»). Se compara con `sin_tildes(columna) LIKE ? ESCAPE '\\'`.
 pub fn like_pattern(s: &str) -> String {
-    let escaped = s.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let escaped = crate::util::fold(s.trim()).replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
     format!("%{escaped}%")
 }
 

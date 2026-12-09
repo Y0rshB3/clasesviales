@@ -44,4 +44,17 @@ checkUpdates: boolean,
 /**
  * Versión que se acaba de instalar y sus novedades (se muestran una vez).
  */
-whatsNewVersion: string, whatsNew: string, };
+whatsNewVersion: string, whatsNew: string, 
+/**
+ * Mostrar páginas web dentro de la aplicación (navegador de la clase). Si se
+ * apaga, los enlaces se abren fuera, como antes de que existiera.
+ */
+browserEnabled: boolean, 
+/**
+ * Tamaño de la letra de las páginas web (1.0 = normal; de 0.75 a 2.5).
+ */
+browserZoom: number, 
+/**
+ * El profesor quitó de Inicio la lista «Para empezar».
+ */
+firstStepsHidden: boolean, };
