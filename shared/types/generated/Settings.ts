@@ -57,4 +57,14 @@ browserZoom: number,
 /**
  * El profesor quitó de Inicio la lista «Para empezar».
  */
-firstStepsHidden: boolean, };
+firstStepsHidden: boolean, 
+/**
+ * La carga inicial (el manual que viene con la aplicación) ya se hizo, o el profesor
+ * ya tenía ese manual. No se repite: si después lo borra, no vuelve solo.
+ */
+starterDone: boolean, 
+/**
+ * Ya se avisó que la carga inicial no se pudo hacer. Se sigue intentando al abrir la
+ * aplicación, pero sin repetir el aviso cada vez.
+ */
+starterWarned: boolean, };

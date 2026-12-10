@@ -142,6 +142,13 @@ export const api = {
     writeText: (path: string, text: string) => call<string>('files.writeText', { path, text }),
   },
 
+  /** Carga inicial: el manual oficial que viene con la aplicación. */
+  starter: {
+    /** Nombre del manual que trae la aplicación, si trae alguno. */
+    available: () => call<string | null>('starter.available'),
+    /** Lo deja en Materiales. Sin `force`, solo la primera vez y si el profesor aún no lo tiene. */
+    manual: (force = false) => call<T.StarterManual | null>('starter.manual', { force }),
+  },
   settings: {
     get: () => call<T.Settings>('settings.get'),
     update: (patch: Partial<T.Settings>) => call<T.Settings>('settings.update', { patch }),

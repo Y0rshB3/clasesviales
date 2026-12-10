@@ -175,6 +175,8 @@ pub struct Inner {
     browser_epoch: AtomicU64,
     /// Cuánto se espera a que arranque un video (ver `set_video_start_ms`).
     video_start_ms: AtomicI64,
+    /// Carpeta con la carga inicial que viene con la aplicación (la pone el anfitrión).
+    starter_dir: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Clone)]
@@ -238,7 +240,18 @@ impl Core {
             browser_applied: Mutex::new(BrowserWant::none()),
             browser_epoch: AtomicU64::new(0),
             video_start_ms: AtomicI64::new(VIDEO_START_MS),
+            starter_dir: Mutex::new(None),
         })))
+    }
+
+    /// Dónde está la carga inicial que viene con la aplicación (ver `starter`). Sin esta
+    /// llamada no hay carga inicial y el profesor trae el manual desde su propio PDF.
+    pub fn set_starter_dir(&self, dir: Option<PathBuf>) {
+        *lock(&self.starter_dir) = dir;
+    }
+
+    pub fn starter_dir(&self) -> Option<PathBuf> {
+        lock(&self.starter_dir).clone()
     }
 
     pub fn set_updater(&self, updater: Arc<dyn crate::update::AppUpdater>) {

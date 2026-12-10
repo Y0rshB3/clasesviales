@@ -9,8 +9,10 @@
 //!      [--wifi-simulado 192.168.1.20]   (para grabar la demostración sin WiFi)
 //!      [--navegador si|no]              (navegador de la clase simulado; ver `TestBrowser`)
 //!
-//! Rutas solo para las pruebas: `/test/state`, `/test/monitors`, `/test/update`
-//! y `/test/browser` (navegador de la clase simulado).
+//!      [--carga-inicial CARPETA]        (el manual que «viene con la aplicación»; ver `starter`)
+//!
+//! Rutas solo para las pruebas: `/test/state`, `/test/monitors`, `/test/update`,
+//! `/test/browser` (navegador de la clase simulado) y `/test/starter` (carga inicial).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -472,6 +474,12 @@ async fn set_update(State(st): State<AppState>, Json(info): Json<Option<UpdateIn
     Json(json!({"ok": true}))
 }
 
+/// La carpeta de la carga inicial (el manual que «viene con la aplicación»), o `null` para quitarla.
+async fn set_starter(State(st): State<AppState>, Json(dir): Json<Option<String>>) -> impl IntoResponse {
+    st.core.set_starter_dir(dir.map(PathBuf::from));
+    Json(json!({"ok": true}))
+}
+
 #[derive(Deserialize)]
 struct UpdateInfoInput {
     version: String,
@@ -508,6 +516,8 @@ async fn main() {
         .unwrap_or_else(|e| panic!("no se pudo abrir el núcleo: {e}"));
     let updater = Arc::new(TestUpdater::default());
     core.set_updater(updater.clone());
+    // Sin `--carga-inicial` el puente no trae manual: cada prueba que lo necesita lo pone con `/test/starter`.
+    core.set_starter_dir(arg("--carga-inicial").map(PathBuf::from));
     // Navegador de la clase simulado. Empieza encendido o apagado según `--navegador`;
     // cada prueba puede cambiarlo con `/test/browser`.
     let browser_on = arg("--navegador").map(|v| matches!(v.as_str(), "si" | "sí" | "on" | "1" | "true")).unwrap_or(BROWSER_ON_BY_DEFAULT);
@@ -524,6 +534,7 @@ async fn main() {
         .route("/test/state", get(bridge_state))
         .route("/test/update", post(set_update))
         .route("/test/browser", post(set_browser))
+        .route("/test/starter", post(set_starter))
         .fallback_service(tower_http::services::ServeDir::new(&dist).fallback(tower_http::services::ServeFile::new(index)))
         .with_state(state);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

@@ -12,6 +12,7 @@ import { useClassroom } from './stores/classroom'
 import { useImport } from './composables/useImport'
 import { currentDropHandler, dropHint } from './composables/useDrop'
 import { t } from './texts/es'
+import { loadStarterManual, starter } from './lib/starter'
 
 const route = useRoute()
 const router = useRouter()
@@ -42,6 +43,19 @@ onMounted(async () => {
   } finally {
     ready.value = true
   }
+  // Carga inicial: el manual que viene con la aplicación, una sola vez y sin detener nada.
+  void loadStarterManual().then(() => {
+    if (starter.phase === 'done') {
+      // En la bienvenida solo avisa: «Ver» sacaría al profesor de los tres pasos.
+      const see = route.name === 'welcome' ? undefined : { label: 'Ver', run: () => void router.push({ path: '/normativa', query: { fuente: starter.sourceId } }) }
+      ui.toast(`«${starter.name}» ya está en Normativa, separado por temas.`, 'ok', see, 10000)
+    }
+    else if (starter.phase === 'failed' && !ui.settings?.starterWarned) {
+      // Se avisa una sola vez; al abrir la aplicación se intenta de nuevo, sin repetir el aviso.
+      ui.toast('No se pudo preparar el manual que viene con la aplicación. Puede traerlo en Normativa → Traer artículos.', 'error', undefined, 10000)
+      void ui.updateSettings({ starterWarned: true }).catch(() => {})
+    }
+  })
   platform
     .onFileDrop(
       async (paths) => {

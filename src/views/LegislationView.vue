@@ -13,6 +13,7 @@ import { useUi } from '@/stores/ui'
 import { validationStatuses } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
 import ImportLawDialog from '@/components/ImportLawDialog.vue'
+import { starter, starterProgress } from '@/lib/starter'
 
 const ui = useUi()
 const sources = ref<LegalSource[]>([])
@@ -37,6 +38,9 @@ async function loadArticles() {
 const route = useRoute()
 onMounted(async () => {
   await loadSources()
+  // «Ver» en el aviso de la carga inicial: abre directamente esa fuente.
+  const wanted = route.query.fuente
+  if (typeof wanted === 'string' && sources.value.some((s) => s.id === wanted)) sourceId.value = wanted
   await loadArticles()
   // Desde el asistente: «Buscar y guardar artículos» abre «Traer artículos» con lo que escribió.
   const q = route.query.traer
@@ -48,6 +52,22 @@ onMounted(async () => {
   }
 })
 watch([sourceId, favorites], loadArticles)
+// La carga inicial (el manual que viene con la aplicación) puede terminar con esta pantalla abierta.
+const loadingManual = computed(() => starterProgress(starter))
+/** Nombre del manual que viene con la aplicación, si trae alguno. */
+const starterName = ref<string | null>(null)
+onMounted(async () => {
+  starterName.value = await api.starter.available().catch(() => null)
+})
+watch(
+  () => starter.phase,
+  async (phase) => {
+    if (phase !== 'done') return
+    await loadSources()
+    if (starter.sourceId && sources.value.some((s) => s.id === starter.sourceId)) sourceId.value = starter.sourceId
+    await loadArticles()
+  },
+)
 let t: number | undefined
 watch(search, () => {
   window.clearTimeout(t)
@@ -370,8 +390,14 @@ async function saveSummary() {
         Aula Digital no trae legislación incluida. Con <strong>«Traer artículos»</strong> la busca en Internet, la toma de la página o del PDF oficial (o del
         texto que pegue) y usted elige qué artículos e infracciones guardar. Use el texto <strong>vigente</strong>: así se ve cómo se actualizó cada
         artículo («modificado por…»). Todo queda como <strong>«Pendiente de validación»</strong> hasta que lo compare con el texto oficial.
-        También puede traer una <strong>guía de estudio</strong> en PDF, como el manual oficial de conducción del Ministerio de Transporte y la ANSV: se
-        separa por las secciones de su índice.
+        <template v-if="starterName">
+          El <strong>manual oficial de conducción</strong> del Ministerio de Transporte y la ANSV sí viene incluido, como <strong>guía de estudio</strong>,
+          separado por los temas de su índice.
+        </template>
+        <template v-else>
+          También puede traer una <strong>guía de estudio</strong> en PDF, como el manual oficial de conducción del Ministerio de Transporte y la ANSV: se
+          separa por las secciones de su índice.
+        </template>
       </span>
     </div>
 
@@ -397,19 +423,21 @@ async function saveSummary() {
           </span>
           <span class="badge" :class="badge(s.validationStatus)">{{ s.validationStatus === 'validated' ? '✓' : '!' }}</span>
         </button>
-        <p v-if="!sources.length" class="subtle">Agregue la primera fuente, por ejemplo el código o la ley de tránsito vigente.</p>
+        <p v-if="loadingManual" class="subtle" data-testid="starter-loading">Aula Digital ya trae el manual oficial de conducción. {{ loadingManual }}</p>
+        <p v-else-if="!sources.length" class="subtle">Agregue la primera fuente, por ejemplo el código o la ley de tránsito vigente.</p>
       </div>
 
       <div class="col">
         <div v-if="current && !search" class="card">
-          <div class="row">
-            <div class="spacer">
+          <div class="row source-head">
+            <div class="spacer source-title">
               <h2>{{ current.name }}</h2>
               <p class="subtle">
                 {{ current.issuer || 'Emisor sin indicar' }}<span v-if="current.consultedAt"> · consultada el {{ current.consultedAt }}</span>
               </p>
               <a v-if="current.url" :href="current.url" class="small" target="_blank" rel="noreferrer">{{ current.url }}</a>
             </div>
+            <div class="row source-actions">
             <span v-if="current.kind === 'guide'" class="badge badge-blue" data-testid="source-guide"><BookOpen :size="14" /> Guía de estudio</span>
             <span class="badge" :class="badge(current.validationStatus)">{{ validationStatuses[current.validationStatus] }}</span>
             <button v-if="hasPending" class="btn btn-sm" data-testid="validate-all" @click="confirmValidate = true">
@@ -418,6 +446,7 @@ async function saveSummary() {
             <button class="btn btn-sm" @click="editSource(current)"><Pencil :size="16" /> Editar</button>
             <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar fuente" @click="removeSource(current)"><Trash2 :size="16" /></button>
             <button class="btn btn-primary" data-testid="new-article" @click="newArticle"><Plus :size="18" /> {{ current.kind === 'guide' ? 'Sección' : 'Artículo' }}</button>
+            </div>
           </div>
           <p v-if="current.kind === 'guide'" class="small subtle" style="margin: 8px 0 0" data-testid="source-guide-note">
             Material oficial para aprender y sacar preguntas. No reemplaza la norma: para lo que dice la ley y las multas, use la norma vigente.
@@ -731,6 +760,19 @@ async function saveSummary() {
 </template>
 
 <style scoped>
+/* Cabecera de la fuente: el nombre no se aprieta; las etiquetas y los botones bajan si no caben. */
+.source-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.source-title {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+.source-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .law-tabs {
   position: sticky;
   top: 0;

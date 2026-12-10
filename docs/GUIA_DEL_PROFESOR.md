@@ -20,7 +20,7 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 Después de la bienvenida, en **Inicio** aparece la lista **Para empezar**. Son los cuatro pasos para dejar lista su primera clase, y cada uno tiene un botón que lo lleva al sitio:
 
-1. **Traiga el manual oficial de conducción** → abre Normativa en «Traer artículos», en la pestaña «Desde un PDF» (vea [El manual oficial de conducción como base](#el-manual-oficial-de-conducción-como-base)).
+1. **El manual oficial de conducción, por temas.** Ya viene con Aula Digital y se carga solo la primera vez que abre la aplicación: este paso aparece **Listo** sin que usted haga nada (vea [El manual oficial de conducción como base](#el-manual-oficial-de-conducción-como-base)).
 2. **Cree su primera clase.**
 3. **Prepare preguntas para sus alumnos.**
 4. **Dicte la clase con el proyector.**
@@ -211,7 +211,7 @@ Pulse **Plantilla Excel**, complétela, guárdela como CSV y use **Importar Exce
 
 ## 4. Normativa
 
-En **Normativa** se guardan las normas y los artículos que respaldan sus preguntas. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta, o como una parte más de la clase.
+En **Normativa** se guardan las normas y los artículos que respaldan sus preguntas. Aula Digital no trae leyes incluidas ni las inventa (lo único que trae es el manual oficial de conducción, como guía de estudio): lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta, o como una parte más de la clase.
 
 ![Normativa](capturas/05-normativa.jpg)
 
@@ -281,8 +281,20 @@ El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Rev
 
 El Ministerio de Transporte y la Agencia Nacional de Seguridad Vial (ANSV) publican el **«Manual de referencia para la conducción de vehículos»** en PDF. Trae lo básico para obtener la licencia y, según el mismo manual, el examen teórico se basa en sus temas. Por eso sirve como **base** de su Normativa. Después usted agrega lo demás: la ley vigente y sus propias secciones.
 
-1. Descargue el PDF desde la página oficial de la ANSV o del Ministerio de Transporte.
-2. Pulse **Normativa → Traer artículos → Desde un PDF** y elíjalo. Aula Digital reconoce que es un **manual** y lo separa por las secciones de su índice («1.2.1 La licencia de tránsito», «2.1.2.5 El alcohol…»). El glosario queda término por término.
+**Ya viene con Aula Digital.** La primera vez que abre la aplicación, el manual se carga solo: en unos segundos aparece el aviso «…ya está en Normativa, separado por temas» y lo encuentra en **Normativa**, con sus secciones bajo los temas del índice («1.2. Documentos obligatorios», «2.1.2. Normas de tránsito»…) y el glosario término por término. El PDF queda también en **Materiales**. No necesita Internet ni buscar ningún archivo.
+
+![El manual, ya cargado al abrir la aplicación](capturas/89-manual-ya-cargado.jpg)
+
+*(En la captura el manual es uno inventado para las pruebas.)*
+
+- Es la **copia exacta** del PDF oficial (edición 2026): no se le cambió nada.
+- Se carga **una sola vez**. Si lo borra, no vuelve solo.
+- Si usted ya lo había traído por su cuenta, Aula Digital lo reconoce y no lo duplica.
+
+**Si lo borró, o si salió una edición nueva:**
+
+1. Pulse **Normativa → Traer artículos → Desde un PDF**.
+2. Pulse **Usar el manual que viene con Aula Digital**. Si tiene una edición más nueva que descargó de la página de la ANSV o del Ministerio de Transporte, pulse **Elegir el PDF** y elíjala.
 3. Pulse **Marcar todos** y **Guardar**.
 
 ![Traer el manual por secciones](capturas/65-traer-manual-por-secciones.jpg)
@@ -294,6 +306,7 @@ Queda como **guía de estudio**:
 - **Para enseñar:** puede sacar preguntas con la IA de una sección o proyectarla en clase («Sección 2.1 · …»).
 - **No reemplaza la norma.** El mismo manual lo aclara. Para lo que dice la ley y las multas, traiga también el Código Nacional de Tránsito vigente.
 - **El texto no se cambia,** porque el manual pide no alterarlo. Sus explicaciones van en el resumen o en secciones propias (**+ Sección**).
+- **Llega «Pendiente de validación»,** como todo lo que se trae: el texto se saca del PDF y las tablas pueden quedar desordenadas. Cuando lo haya revisado, pulse **Ya revisé todo** (más abajo).
 
 ![El manual como guía de estudio](capturas/66-normativa-guia-de-estudio.jpg)
 

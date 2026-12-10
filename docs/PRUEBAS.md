@@ -2,27 +2,27 @@
 
 **Fecha:** 7 de diciembre de 2026 (versión 1.1.0)
 **Entorno:** contenedor Linux (Ubuntu 24.04) con Rust 1.97, Node 22, Chromium (Playwright 1.63) y WebKitGTK 2.52.
-**Resultado general:** todas las pruebas automáticas pasan. **Ninguna se ejecutó en Windows ni en WebView2:** el navegador de la clase (páginas web y videos de otras plataformas, versión 1.1.0) queda pendiente de la [lista manual de Windows](#navegador-de-la-clase-páginas-web-y-videos-de-otras-plataformas).
+**Resultado general:** todas las pruebas automáticas pasan. **Ninguna se ejecutó en Windows ni en WebView2:** el navegador de la clase (páginas web y videos de otras plataformas, versión 1.1.0) queda pendiente de la [lista manual de Windows](#navegador-de-la-clase-páginas-web-y-videos-de-otras-plataformas). La **carga inicial del manual** (versión 1.2.0) se comprobó además en la aplicación de escritorio real en Linux, con el manual de verdad; en Windows también está pendiente.
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase y enlaces) | `cargo test -p aula-core` | 287 | ✅ 287 de 287 |
-| Lógica de la interfaz | Vitest | 71 | ✅ 71 de 71 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase, enlaces y carga inicial) | `cargo test -p aula-core` | 293 | ✅ 293 de 293 |
+| Lógica de la interfaz | Vitest | 74 | ✅ 74 de 74 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 6 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, y páginas web y videos de otras plataformas (navegador de la clase simulado) | Playwright + `aula-bridge` | 89 | ✅ 89 de 89 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, páginas web y videos de otras plataformas (navegador de la clase simulado), y la carga inicial del manual | Playwright + `aula-bridge` | 93 | ✅ 93 de 93 |
 | El guion que se inyecta en las páginas (`src-tauri/js/aula-nav.js`), de verdad, en Chromium | Playwright (misma corrida) | 11 | ✅ 11 de 11 |
 | Guardián de `aula://` y piezas del navegador de la clase en la app de escritorio | `cargo test -p aula-digital` | 12 | ✅ 12 de 12 |
 | Navegador de la clase en una aplicación Tauri real (Linux, WebKitGTK, un monitor) | `tools/humo-navegador/humo.py` (Xvfb + openbox + xdotool) | 117 comprobaciones | ✅ |
 | Código de WebView2 del navegador de la clase | `tools/tipos-windows/comprobar.sh` | solo tipos | ✅ compila; **nunca se ejecutó** |
 | Video de demostración (profesor, proyector y 2 celulares) | Playwright + ffmpeg (`npm run demo:video`) | 1 recorrido | ✅ |
-| Aplicación de escritorio real (Tauri): una clase con celulares y, en la 1.1.0, una clase con una página web y un video en el navegador de la clase | WebDriver (`tauri-driver`) en Xvfb, a mano (no está en CI) | 2 recorridos | ✅ |
+| Aplicación de escritorio real (Tauri): una clase con celulares ; en la 1.1.0, una clase con una página web y un video en el navegador de la clase; en la 1.2.0, la carga inicial con el manual real | WebDriver (`tauri-driver`) en Xvfb y, para la carga inicial, la aplicación abierta desde cero; a mano (no está en CI) | 3 recorridos | ✅ |
 
 Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, de la app de escritorio y la prueba de humo se repiten en cada envío al repositorio (GitHub Actions, `.github/workflows/ci.yml`). Ese mismo workflow ejecuta las pruebas del núcleo **en Windows** y compila el **instalador NSIS**. La prueba de humo es el último paso del trabajo de Linux y **todavía no ha corrido en GitHub** (aquí pasa en la misma distribución).
 
 ---
 
-## 1. Núcleo en Rust (287 pruebas)
+## 1. Núcleo en Rust (293 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -195,6 +195,12 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - **«Ya revisé todo»** marca la fuente y todo lo suyo; sin referencia (dirección, notas o PDF) no valida.
 - **Buscar** no depende de tildes ni de mayúsculas (clases, materiales, preguntas, artículos e infracciones).
 
+**Carga inicial: el manual que viene con la aplicación** (`starter.rs`, `api.rs`)
+- La carpeta de la carga inicial se lee de su `carga-inicial.json`. Sin carpeta, sin el PDF, con un archivo que no es PDF, con una ruta que sale de la carpeta o sin nombre, no hay carga inicial (y la aplicación sigue como antes).
+- `starter.manual` copia el PDF a Materiales con el nombre oficial (no el del archivo), una sola vez: llamarlo de nuevo no crea otra copia. Con `starterDone` no hace nada; con `force` (el botón de «Traer artículos») sí, aunque ya esté hecha.
+- Si el profesor ya trajo ese manual (el mismo PDF, por su huella, o una guía con el mismo nombre sin importar tildes ni mayúsculas), no se toca nada y la carga se da por hecha. Una ley con el mismo nombre no cuenta.
+- En la demostración no hay carga inicial.
+
 **Texto por pantallas en el proyector** (`screens.rs`, `classroom.rs`)
 - Un texto corto va en una pantalla con letra grande; uno mediano, con letra normal o un poco más chica si así cabe en una.
 - Un texto largo se reparte sin perder ni cambiar una palabra; ninguna pantalla se pasa de lo que cabe y todas menos la última quedan aprovechadas.
@@ -208,7 +214,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 **Sugerencias** (`repo/suggestions.rs`): no se guardan vacías; se marcan como enviadas una sola vez y se pueden borrar.
 
-## 2. Interfaz: Vitest (71 pruebas)
+## 2. Interfaz: Vitest (74 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -223,6 +229,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
   - sin avisos antes de empezar.
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
 - **«Para empezar»** (`firstSteps`): los cuatro pasos en orden; cada uno queda listo con lo que el profesor ya tiene (un manual con secciones, una clase, una pregunta —también en borrador—, una clase dictada) y no antes.
+- **Carga inicial** (`src/lib/starter.ts`): la guía se crea con el nombre, el emisor y la nota del manual, con su PDF y «pendiente de validación»; el avance dice «Leyendo el manual… página 12 de 129»; con menos de 5 secciones no se guarda nada; y cuando la aplicación trae el manual, el paso 1 de «Para empezar» dice «Cargar el manual» en vez de mandar a descargarlo.
 - **Resumen de «traer de nuevo»** (`importSummary`): «3 secciones nuevas, 2 actualizadas y 146 quedaron igual», con el género y el número correctos, y sin lo que no pasó.
 - **Textos de los enlaces y del navegador de la clase** (`linkTexts`): la pista del diálogo, las etiquetas de Materiales, las cuatro opciones de «Cómo abrirlo», el estado de la página (cerrada, falló, mostrando, solo para mí) y el botón de reintento según el fallo. Ya no hay un detector de enlaces en TypeScript: lo dice el núcleo.
 - **La foto de la página** (`browserMirror`): un clic sobre la foto se convierte en un punto de la página (de 0 a 1) con cualquier proporción; un clic en las franjas no cuenta.
@@ -247,7 +254,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - **Versión para publicar**: el mismo número en `tauri.conf.json`, `package.json` y `Cargo.toml`, con sus novedades en `docs/NOVEDADES.md`, y el actualizador con su clave pública y su dirección.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (100 pruebas, 93 capturas)
+## 3. Extremo a extremo: Playwright (104 pruebas, 94 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -353,6 +360,15 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 En cada paso se revisa todo lo que recibió la pantalla de alumnos (su página y cada mensaje): nunca aparecen la dirección, la búsqueda ni el título de la página.
 
+**Carga inicial** (`tests/e2e/carga-inicial.spec.ts`, 4 pruebas). El puente no trae ningún manual; la prueba le entrega una carpeta con un manual **inventado** (un PDF de 8 páginas con portada, índice, dos capítulos y glosario) con `/test/starter`. El manual de verdad se probó aparte (sección 4).
+
+| # | Recorrido | Qué se comprueba |
+|---|---|---|
+| 85 | Al abrir la aplicación | Sin elegir ningún archivo aparece el aviso «… ya está en Normativa, separado por temas»; la guía queda con su nombre, su emisor, su nota, su PDF y «pendiente de validación», con 12 secciones; el PDF está en Materiales con el nombre del manual; «Ver» abre Normativa en esa guía, con las secciones bajo los temas del índice |
+| 86 | Una sola vez | Al abrir de nuevo no se duplica ni avisa; si el profesor borra la guía, no vuelve sola; en Inicio el paso 1 dice «Aula Digital ya lo trae» y «Cargar el manual» |
+| 87 | Volver a cargarla | «Cargar el manual» abre «Traer artículos» en «Desde un PDF»; «Usar el manual que viene con Aula Digital» lo separa sin buscar el archivo; se guardan las 12 secciones con su emisor y su nota, y en Materiales sigue habiendo un solo PDF |
+| 88 | Si no se puede separar | Con un PDF sin índice ni secciones: no se guarda ninguna guía a medias, la carga queda pendiente y avisa «No se pudo preparar el manual…»; al abrir de nuevo lo intenta otra vez **sin repetir el aviso** y sin copiar el PDF dos veces |
+
 **El guion inyectado, de verdad** (`tests/e2e/agente-navegador.spec.ts`, 11 pruebas). Carga el archivo real `src-tauri/js/aula-nav.js` en Chromium (el motor de WebView2, **no** WebView2) sobre páginas de prueba locales, en la página y en sus marcos, y le habla como lo hace la aplicación. No usa el puente.
 
 - Un video que arranca solo con sonido queda en 0 s, pausado y callado; «solo para mí» es sin sonido aunque la página lo quite; proyectado suena y «solo el video» llena la ventana (también con una CSP estricta y Trusted Types).
@@ -395,6 +411,13 @@ Capturas: `docs/capturas/app-escritorio-*.jpg`.
 
 Con un solo monitor, la pantalla de alumnos y la página «proyectada» son ventanas normales. Es WebKitGTK, no WebView2.
 
+**Versión 1.2.0: la carga inicial con el manual de verdad** (comprobación hecha a mano; **no está en CI**). Dos formas, las dos partiendo de datos vacíos:
+
+- **La aplicación de escritorio real** (`npx tauri build --debug --no-bundle`, WebKitGTK, Xvfb), abierta sin tocar nada durante 40 segundos y revisando después su base de datos. La carpeta `carga-inicial` llegó por el camino de recursos de Tauri (`resource_dir()`), el PDF se leyó por `aula://` con pdf.js dentro de la ventana y quedó: 1 guía «Manual de referencia para la conducción de vehículos» (emisor y nota del manifiesto, «pendiente de validación», con su PDF), **151 secciones en 13 temas** (3 sin tema), todas con su página y ninguna vacía; 1 material (el PDF, 9 055 074 bytes, con la misma huella SHA-256 que el archivo incluido) y `starterDone`. Entre copiar el PDF y guardar la guía pasaron 1,4 segundos. Al abrirla otra vez: lo mismo, sin duplicados.
+- **La interfaz en Chromium con el núcleo real** (`aula-bridge --carga-inicial src-tauri/resources/carga-inicial`): el mismo resultado; la bienvenida muestra «Aula Digital ya trae el manual oficial…», Inicio dice «1 de 4 listos» con el paso del manual marcado y Normativa abre la guía por temas.
+
+Esto es Linux: **en Windows no se ha ejecutado**. Allí cambian el lugar donde el instalador deja la carpeta `carga-inicial` (junto al ejecutable) y el motor que lee el PDF (WebView2).
+
 ## 5. Navegador de la clase: la ventana de verdad, en Linux
 
 `python3 tools/humo-navegador/humo.py`. Una aplicación Tauri mínima con las tres ventanas (`main`, `audience` y `navegador`) que compila **el anfitrión real** (`src-tauri/src/navegador.rs`, `navegador_linux.rs` y `js/aula-nav.js`) y lo maneja con ratón y teclado de verdad (`xdotool`) sobre una pantalla virtual con gestor de ventanas (Xvfb + openbox). 117 comprobaciones:
@@ -414,6 +437,7 @@ Con un solo monitor, la pantalla de alumnos y la página «proyectada» son vent
 ## 6. Límites: lo que no está comprobado
 
 - **Nada se ejecutó en Windows ni en WebView2.** Solo comprobado de tipos: silencio nativo, resultado de la carga, página de error del motor desactivada, teclas del presentador antes que la página, diálogos y autocompletado desactivados, permisos, enlaces que abren otros programas, caída del proceso, historial y la foto (`CapturePreview`).
+- **La carga inicial en Windows:** que el instalador NSIS deje la carpeta `carga-inicial` donde la aplicación la busca y que WebView2 lea el PDF al abrir. Si fallara, la aplicación sigue funcionando: avisa una vez y el profesor puede traer el manual desde su propio PDF.
 - **Dos monitores:** dos ventanas a pantalla completa sobre el proyector (cuál queda encima, la barra de tareas), el foco después de mostrar y la colocación con distinta escala en cada pantalla.
 - **Sitios reales:** ninguna prueba abrió Facebook, TikTok, Instagram, Google Drive ni Google. Las direcciones del reproductor de cada plataforma se arman y se prueban como texto. Que cada una funcione como página, y que el guion alcance su video, es una suposición; por eso existen «Probar de otra forma», «Ver solo yo» y «Abrir en otro navegador».
 - **La comprobación de conexión** solo corrió contra este equipo: nunca contra un sitio real, un portal cautivo ni el proxy de un colegio.
@@ -453,7 +477,9 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] Cerrar la aplicación en plena demostración y volver a abrirla: abre con los datos del profesor, sin restos de la demostración.
 - [ ] (Opcional) Ollama instalado con un modelo pequeño: generar preguntas y diapositivas.
 - [ ] Traer el **manual oficial de conducción** (PDF de la ANSV o del Ministerio de Transporte) con «Desde un PDF»: revisar que salgan sus secciones en orden, agrupadas por los temas del índice (plegados), el glosario y que «Ver en el PDF» abra la página correcta.
-- [ ] En **Inicio**, con la aplicación recién instalada: la lista **Para empezar** aparece; **Traer el manual** abre Normativa en «Desde un PDF»; después de traerlo, el paso queda «Listo».
+- [ ] **Carga inicial (1.2.0).** Instalar en un equipo donde nunca estuvo Aula Digital y abrirla: a los pocos segundos avisa «Manual de referencia para la conducción de vehículos ya está en Normativa, separado por temas». En **Normativa** está la guía con sus secciones por temas y «Ver en el PDF» abre la página; en **Materiales** está el PDF; en **Inicio**, el paso 1 de **Para empezar** dice «Listo». Cerrar y abrir: no se duplica.
+- [ ] **Actualizar desde la 1.1.0** con el manual ya traído a mano: no aparece una segunda guía. Sin el manual: aparece solo.
+- [ ] Borrar la guía y volver a cargarla con **Traer artículos → Desde un PDF → Usar el manual que viene con Aula Digital**.
 - [ ] Traer **otra vez** el mismo PDF: avisa «Ya tiene…», no duplica y dice cuántas quedaron igual. Pulsar **Ya revisé todo** y comprobar que nada queda «Pendiente de validación».
 - [ ] Poner en una clase una **sección larga** del manual y proyectarla: se lee desde el fondo del salón, dice «1 de N», «Siguiente» pasa de pantalla y nada queda cortado ni tapa la nota amarilla. Probarlo en el proyector real (si no es panorámico, la letra puede bajar un poco: debe seguir leyéndose).
 - [ ] Instalar desde **Releases** la versión publicada; luego publicar una versión siguiente (por ejemplo 1.0.1) y comprobar que la copia instalada avisa, actualiza sola y muestra las novedades, sin perder clases.

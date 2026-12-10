@@ -38,6 +38,8 @@ El actualizador descarga sin iniciar sesión en GitHub. Si este repositorio es *
 
 Cada copia de Aula Digital busca las versiones en la dirección con la que se compiló. Si cambia de opción después de instalar, el profesor debe reinstalar una vez con el instalador nuevo.
 
+> **Antes de hacer públicas las versiones:** desde la 1.2.0 el instalador incluye la copia exacta del manual oficial de conducción (Ministerio de Transporte y ANSV), que se carga solo la primera vez. Mientras las versiones son privadas, el manual solo llega a quien usted le entrega el instalador. Si las publica para que cualquiera las descargue, o si vende la aplicación, pida primero a la ANSV autorización por escrito para distribuirlo. Si no la tiene, quítelo: los dos pasos están en `src-tauri/resources/carga-inicial/LEEME.md` y la aplicación sigue funcionando (el profesor trae su copia del PDF).
+
 ### 3. A dónde llegan las sugerencias (opcional)
 
 En **Ayuda → Sugerencias**, el profesor puede enviar sus ideas por WhatsApp o por correo si el instalador trae el destino. Agréguelo como **variables** (no van en el código):

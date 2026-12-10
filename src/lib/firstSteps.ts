@@ -14,15 +14,24 @@ export interface FirstStep {
 
 type Counts = Pick<HomeSummary, 'guideCount' | 'classCount' | 'questionCount' | 'draftQuestionCount'> & { recentSessions: unknown[] }
 
-export function firstSteps(home: Counts): FirstStep[] {
+/**
+ * `manualIncluded`: esta copia de Aula Digital trae el manual oficial (la carga inicial lo
+ * pone sola en Normativa). Si el profesor lo borró, el paso le dice que no hay que descargarlo.
+ */
+export function firstSteps(home: Counts, opts: { manualIncluded?: boolean } = {}): FirstStep[] {
+  const manual = opts.manualIncluded
+    ? {
+        title: 'El manual oficial de conducción, por temas',
+        hint: 'Es la base del examen teórico y Aula Digital ya lo trae. Queda por secciones y temas, listo para proyectar y para sacar preguntas.',
+        action: 'Cargar el manual',
+      }
+    : {
+        title: 'Traiga el manual oficial de conducción',
+        hint: 'Es la base del examen teórico. Descargue el PDF de la página de la ANSV o del Ministerio de Transporte: queda por secciones, listo para proyectar y para sacar preguntas.',
+        action: 'Traer el manual',
+      }
   return [
-    {
-      id: 'manual',
-      title: 'Traiga el manual oficial de conducción',
-      hint: 'Es la base del examen teórico. Descargue el PDF de la página de la ANSV o del Ministerio de Transporte: queda por secciones, listo para proyectar y para sacar preguntas.',
-      action: 'Traer el manual',
-      done: home.guideCount > 0,
-    },
+    { id: 'manual', ...manual, done: home.guideCount > 0 },
     {
       id: 'class',
       title: 'Cree su primera clase',

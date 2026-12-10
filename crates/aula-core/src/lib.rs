@@ -25,6 +25,7 @@ pub mod pptx;
 pub mod repo;
 pub mod screens;
 pub mod slides;
+pub mod starter;
 pub mod util;
 
 pub use crate::core::{Core, Paths, PrivateView};

@@ -4,7 +4,7 @@
 // «Pendiente de validación» hasta que los compare con el texto oficial.
 // Una guía o manual (por ejemplo, el manual oficial de conducción) se separa por las
 // secciones de su índice y queda como «guía de estudio».
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { BookOpen, ClipboardPaste, FileText, Globe, Scale, Search } from 'lucide-vue-next'
 import type { ArticleDraft, ImportReport, ImportTarget, InfractionDraft, LegalSource, SourceKind } from '@shared/types'
 import { articleLabel } from '@shared/lawFormat'
@@ -48,7 +48,15 @@ const filter = ref('')
 const target = ref<string>('__new')
 const newName = ref('')
 const newUrl = ref('')
+/** Quién publica el documento y la nota de la fuente (los trae el manual que viene con la aplicación). */
+const newIssuer = ref('')
+const newNotes = ref('')
 const LIMIT = 200
+/** Nombre del manual que viene con la aplicación, si trae alguno. */
+const starterName = ref<string | null>(null)
+onMounted(async () => {
+  starterName.value = await api.starter.available().catch(() => null)
+})
 
 function searchWeb() {
   const q = query.value.trim()
@@ -86,6 +94,8 @@ async function showDrafts(text: string, name: string, sourceUrl = '', resourceId
   tab.value = 'articles'
   newName.value = niceName(name)
   newUrl.value = sourceUrl
+  newIssuer.value = ''
+  newNotes.value = ''
   // Si ya trajo este documento (la misma dirección, el mismo PDF o el mismo nombre), lo que
   // marque se guarda en esa fuente: lo que ya estaba se actualiza en su sitio, sin duplicar.
   const kind: SourceKind = mode.value === 'sections' ? 'guide' : 'law'
@@ -130,6 +140,17 @@ function pickPdf() {
     if (!r?.resource) throw new Error(r?.error ?? 'No se pudo abrir el PDF.')
     if (r.resource.kind !== 'pdf') throw new Error('Elija un archivo PDF.')
     await fromPdfResource(r.resource.id, r.resource.title)
+  })
+}
+
+/** El manual oficial que viene con la aplicación: no hay que buscar ni descargar nada. */
+function useStarter() {
+  withBusy('Abriendo el manual…', async () => {
+    const m = await api.starter.manual(true)
+    if (!m) throw new Error('Esta copia de Aula Digital no trae el manual. Elija su PDF.')
+    await fromPdfResource(m.resourceId, m.name, m.url)
+    newIssuer.value = m.issuer
+    newNotes.value = m.notes
   })
 }
 
@@ -183,10 +204,10 @@ function save() {
             sourceId: null,
             newSource: {
               name: newName.value,
-              issuer: '',
+              issuer: newIssuer.value,
               url: newUrl.value,
               consultedAt: new Date().toISOString().slice(0, 10),
-              notes: '',
+              notes: newNotes.value,
               validationStatus: 'pending',
               kind: sourceKind.value,
               resourceId: pdfId.value ?? undefined,
@@ -279,7 +300,13 @@ const depth = (r: ArticleDraft) => (mode.value === 'sections' && r.number ? Math
           No necesita Internet.
         </p>
         <p class="hint">El PDF también queda en Materiales, por si quiere proyectar sus páginas.</p>
-        <div><button class="btn btn-primary btn-lg" :disabled="!!busy" data-testid="law-pick-pdf" @click="pickPdf"><FileText :size="20" /> Elegir el PDF</button></div>
+        <div class="row" style="flex-wrap: wrap">
+          <button class="btn btn-primary btn-lg" :disabled="!!busy" data-testid="law-pick-pdf" @click="pickPdf"><FileText :size="20" /> Elegir el PDF</button>
+          <button v-if="starterName" class="btn btn-lg" :disabled="!!busy" data-testid="law-use-starter" @click="useStarter">
+            <BookOpen :size="20" /> Usar el manual que viene con Aula Digital
+          </button>
+        </div>
+        <p v-if="starterName" class="hint" data-testid="law-starter-hint">Aula Digital ya trae «{{ starterName }}», sin cambios. No necesita descargarlo.</p>
       </div>
 
       <div v-else class="col" style="margin-top: 14px">

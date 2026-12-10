@@ -277,7 +277,7 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - **Página de cada sección:** `extractDocumentText` empieza cada página con `\f`, así que cada sección (y cada artículo traído de un PDF) sabe su página.
   - **Fuente tipo guía** (migración v8: `legal_sources.kind`, `resource_id`; `legal_articles.page`, `position`). Se muestra en el orden del documento, con «Sección 1.2.1» o «Capítulo 3», la nota «no reemplaza la norma» y **Ver en el PDF · pág. N**. En el proyector y en las preguntas se usa la misma etiqueta. El texto de una sección puede ser largo (hasta 120 000 caracteres), y la IA recibe más texto cuando se eligen pocas secciones.
   - **«Traer artículos»** decide solo si el documento es una ley o una guía (gana el que encuentra más), y el profesor puede cambiarlo.
-  - **El manual no se incluye en el instalador ni en el repositorio.** El profesor lo carga desde su copia del PDF oficial. La prueba usa un manual inventado con la misma forma.
+  - **El manual no se incluye en el instalador ni en el repositorio.** El profesor lo carga desde su copia del PDF oficial. La prueba usa un manual inventado con la misma forma. *(Cambió en la versión 1.2.0: ver ADR-30.)*
 - **Consecuencias:**
   - Con el manual real salen todas sus secciones (44 con texto) y unos 100 términos del glosario.
   - Las tablas se leen desordenadas en texto: para eso está «Ver en el PDF».
@@ -372,3 +372,25 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - La cuenta de pantallas depende de medidas que también están en `stage.css`: quien cambie unas debe cambiar las otras (está anotado en los dos archivos).
   - Quedan propuestas mayores sin hacer, para decidir con el profesor: armar el curso desde el índice del manual, simulacro de examen, preguntas con imágenes y proyectar la página del PDF como parte de la clase.
 
+
+## ADR-30 — El manual oficial viene con la aplicación y se carga solo la primera vez
+
+- **Estado:** Aceptada. Cambia la última decisión de ADR-24 (el manual no se incluía).
+- **Contexto:** el dueño del producto pidió desde el principio que el manual fuera la «carga base», y al probar la 1.1.0 lo confirmó: quería que el primer cargado de datos fuera el PDF con sus temas ya puestos, sin que el profesor tenga que buscarlo, descargarlo y traerlo. En la 1.0.0 y la 1.1.0 no se incluyó por una lectura prudente de los derechos del documento. Esa lectura se revisó:
+  - El manual lleva «@Agencia Nacional de Seguridad Vial, Bogotá - Colombia 2026» y **no trae una licencia propia**.
+  - Las tres condiciones que se citaban (sin fines comerciales, sin alterarlo, sin integrarlo en obras derivadas) están en el capítulo 3 del manual y, leídas al pie de la letra, hablan de los **Recursos Educativos Digitales** de la Escuela Virtual de la ANSV, no del manual. Se toman igual como la postura de la entidad.
+  - Distribuir la copia exacta dentro del instalador es redistribuir una obra de la ANSV. Es una decisión del dueño del producto, no técnica; el repositorio y las versiones son privados hoy.
+- **Decisión:**
+  - **Va la copia exacta del PDF** en `src-tauri/resources/carga-inicial/` (con su huella SHA-256 en `LEEME.md`) y `carga-inicial.json`, que dice cómo se llama, quién lo publica y la nota de la fuente. Tauri lo instala junto a la aplicación (`bundle.resources`). **No va el texto ya separado**: separar por secciones se hace en el equipo del profesor, igual que si él hubiera elegido el archivo.
+  - **Carga de la primera vez** (`starter.rs`, `starter.manual`, `src/lib/starter.ts`). Al abrir la aplicación, si la carga inicial no se ha hecho: el núcleo copia el PDF a Materiales con su nombre oficial y la interfaz lee su texto (pdf.js), lo separa (`legal.parseSections`) y lo guarda como guía de estudio con su emisor, su nota y su PDF (`legal.importArticles`). Corre en segundo plano, sin detener la bienvenida; avisa al terminar y el paso 1 de «Para empezar» queda listo. Con el manual real, en la prueba tardó unos 2 segundos y dejó 151 entradas en 13 temas (3 secciones quedan sin tema).
+  - **Una sola vez** (`Settings.starterDone`). Si el profesor borra la guía, no vuelve sola. Si ya la tenía (el mismo PDF, por su huella, o una guía con el mismo nombre sin tildes ni mayúsculas), no se toca nada y se da por hecha: quien actualiza desde la 1.1.0 con el manual ya traído no ve duplicados; quien no lo tenía lo recibe.
+  - **Sigue «pendiente de validación».** Que venga con la aplicación no lo valida: el texto se extrae del PDF y las tablas salen desordenadas. El profesor lo revisa y pulsa «Ya revisé todo».
+  - **Se puede volver a cargar a mano:** «Traer artículos → Desde un PDF → Usar el manual que viene con Aula Digital» (`starter.manual` con `force`). Sirve si lo borró o si una versión nueva trae otra edición; no duplica (ADR-29).
+  - **Si falla** (el PDF no se pudo leer o salieron menos de 5 secciones), no se guarda nada a medias y la carga queda pendiente: se intenta de nuevo cada vez que se abre la aplicación. El aviso «No se pudo preparar el manual…» sale **una sola vez** (`Settings.starterWarned`), para no molestar al profesor en cada apertura; el paso 1 de «Para empezar» sigue ofreciendo «Cargar el manual».
+  - **Nunca en la demostración**, y sin carpeta de carga inicial todo funciona como antes (el puente de pruebas no la trae; cada prueba la pone con `/test/starter`).
+  - **Respeto al documento:** el PDF no se toca, el texto no se cambia (solo números de página y de lista, como en ADR-24), la fuente dice de quién es, aclara que no reemplaza la norma y abre cada sección en su página del PDF.
+- **Consecuencias:**
+  - El instalador pesa unos 9 MB más (el PDF ocupa 8,6 MB y casi no se comprime).
+  - **Pendiente del dueño del producto:** antes de vender la aplicación o de publicar el instalador para descarga libre, pedir a la ANSV autorización por escrito para distribuir el manual. Sin ella, se quita en dos pasos (`LEEME.md` de la carpeta) y la aplicación vuelve a pedirle al profesor su copia.
+  - Una edición nueva del manual llega con una versión nueva de la aplicación, pero en los equipos que ya lo tienen no se cambia sola: no se pisa lo que el profesor ya revisó.
+  - Se descartó descargarlo de la página oficial con un clic: necesitaría Internet la primera vez y una dirección estable que desde aquí no se pudo comprobar.
