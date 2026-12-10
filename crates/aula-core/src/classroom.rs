@@ -168,6 +168,8 @@ pub enum AudienceStage {
         /// Cómo se actualizó («Artículo modificado por el artículo 15 de la Ley … de 2016»).
         /// Solo va en la primera pantalla.
         modifications: Vec<String>,
+        /// Página del PDF de la fuente donde empieza («pág. 57»): de dónde sale el texto.
+        page: Option<i32>,
     },
     Countdown {
         #[ts(type = "number")]
@@ -765,6 +767,7 @@ pub fn build_audience_stage(state: &ClassroomState, live: Option<&LivePublic>) -
             } else {
                 vec![]
             },
+            page: a.page.filter(|p| *p > 0),
         };
     }
     if let Some(q) = &item.question {

@@ -47,6 +47,8 @@ export const api = {
 
   items: {
     add: (i: T.NewItem) => call<T.ClassDetail>('items.add', i),
+    /** Varios al final de una parte, de una vez (por ejemplo, un tema completo del manual). */
+    addMany: (blockId: string, itemType: T.ItemType, refIds: string[]) => call<T.ClassDetail>('items.addMany', { blockId, itemType, refIds }),
     setPages: (id: string, pageFrom: number | null, pageTo: number | null) =>
       call<T.ClassDetail>('items.setPages', { id, pageFrom, pageTo }),
     remove: (id: string) => call<T.ClassDetail>('items.delete', { id }),

@@ -31,4 +31,8 @@ summary: string | null,
  * Cómo se actualizó («Artículo modificado por el artículo 15 de la Ley … de 2016»).
  * Solo va en la primera pantalla.
  */
-modifications: Array<string>, } | { "type": "countdown", endsAtMs: number, message: string, } | { "type": "join", url: string, pin: string, qrSvg: string, wifiName: string | null, connected: number, };
+modifications: Array<string>, 
+/**
+ * Página del PDF de la fuente donde empieza («pág. 57»): de dónde sale el texto.
+ */
+page: number | null, } | { "type": "countdown", endsAtMs: number, message: string, } | { "type": "join", url: string, pin: string, qrSvg: string, wifiName: string | null, connected: number, };

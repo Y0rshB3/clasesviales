@@ -6,11 +6,11 @@
 
 | Nivel | Herramienta | Pruebas | Resultado |
 |---|---|---|---|
-| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase, enlaces y carga inicial) | `cargo test -p aula-core` | 293 | ✅ 293 de 293 |
-| Lógica de la interfaz | Vitest | 74 | ✅ 74 de 74 |
+| Núcleo (datos, privacidad, red local, respaldo, IA, PowerPoint, diapositivas, demostración, normativa, guías de estudio, actualizador, sugerencias, navegador de la clase, enlaces, carga inicial y manual como diccionario) | `cargo test -p aula-core` | 294 | ✅ 294 de 294 |
+| Lógica de la interfaz | Vitest | 80 | ✅ 80 de 80 |
 | Tipos de toda la interfaz | `vue-tsc` | — | ✅ sin errores |
 | Paquete de la pantalla de alumnos sin código privado | `scripts/check-audience-bundle.mjs` | 6 archivos | ✅ |
-| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, páginas web y videos de otras plataformas (navegador de la clase simulado), y la carga inicial del manual | Playwright + `aula-bridge` | 93 | ✅ 93 de 93 |
+| Recorrido completo con celulares simulados, PowerPoint, diapositivas, demostración, duraciones, normativa, el manual como guía de estudio, sugerencias, actualizador, páginas web y videos de otras plataformas (navegador de la clase simulado), y la carga inicial del manual con su uso como diccionario | Playwright + `aula-bridge` | 96 | ✅ 96 de 96 |
 | El guion que se inyecta en las páginas (`src-tauri/js/aula-nav.js`), de verdad, en Chromium | Playwright (misma corrida) | 11 | ✅ 11 de 11 |
 | Guardián de `aula://` y piezas del navegador de la clase en la app de escritorio | `cargo test -p aula-digital` | 12 | ✅ 12 de 12 |
 | Navegador de la clase en una aplicación Tauri real (Linux, WebKitGTK, un monitor) | `tools/humo-navegador/humo.py` (Xvfb + openbox + xdotool) | 117 comprobaciones | ✅ |
@@ -22,7 +22,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 ---
 
-## 1. Núcleo en Rust (293 pruebas)
+## 1. Núcleo en Rust (294 pruebas)
 
 `cargo test -p aula-core`. Además, genera los tipos TypeScript (`shared/types/generated`).
 
@@ -201,6 +201,10 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - Si el profesor ya trajo ese manual (el mismo PDF, por su huella, o una guía con el mismo nombre sin importar tildes ni mayúsculas), no se toca nada y la carga se da por hecha. Una ley con el mismo nombre no cuenta.
 - En la demostración no hay carga inicial.
 
+**El manual como diccionario** (`repo/classes.rs`, `classroom.rs`)
+- `items.addMany` agrega un tema completo a una parte de la clase, en el orden del manual, y cada elemento conserva su página. Si una entrada no existe no entra ninguna: la clase no queda a medias.
+- En clase, la pantalla de alumnos recibe el nombre del manual, «Sección 1.1» y la **página del PDF** donde empieza.
+
 **Texto por pantallas en el proyector** (`screens.rs`, `classroom.rs`)
 - Un texto corto va en una pantalla con letra grande; uno mediano, con letra normal o un poco más chica si así cabe en una.
 - Un texto largo se reparte sin perder ni cambiar una palabra; ninguna pantalla se pasa de lo que cabe y todas menos la última quedan aprovechadas.
@@ -214,7 +218,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 **Sugerencias** (`repo/suggestions.rs`): no se guardan vacías; se marcan como enviadas una sola vez y se pueden borrar.
 
-## 2. Interfaz: Vitest (74 pruebas)
+## 2. Interfaz: Vitest (80 pruebas)
 
 - **Pegar desde Word**:
   - varias preguntas, con o sin línea en blanco entre ellas;
@@ -230,6 +234,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - **Duración de la clase**: horas y minutos ↔ minutos (1 h 45 min = 105), con mínimo de 10 minutos y máximo de 6 h 55 min.
 - **«Para empezar»** (`firstSteps`): los cuatro pasos en orden; cada uno queda listo con lo que el profesor ya tiene (un manual con secciones, una clase, una pregunta —también en borrador—, una clase dictada) y no antes.
 - **Carga inicial** (`src/lib/starter.ts`): la guía se crea con el nombre, el emisor y la nota del manual, con su PDF y «pendiente de validación»; el avance dice «Leyendo el manual… página 12 de 129»; con menos de 5 secciones no se guarda nada; y cuando la aplicación trae el manual, el paso 1 de «Para empezar» dice «Cargar el manual» en vez de mandar a descargarlo.
+- **El manual como diccionario** (`src/lib/dictionary.ts`): agrupa por temas en el orden del documento (el mismo nombre más adelante es otro grupo); «pág. 57» o «págs. 40 a 52», y nada si no hay PDF; el adelanto no corta palabras; al buscar muestra el trozo donde aparece la palabra, sin tildes ni mayúsculas y sin cambiar una letra del texto; «secciones» si todas llevan número, «entradas» si hay términos del glosario y «artículos» en una ley; propone la primera parte de tipo «Tema».
 - **Resumen de «traer de nuevo»** (`importSummary`): «3 secciones nuevas, 2 actualizadas y 146 quedaron igual», con el género y el número correctos, y sin lo que no pasó.
 - **Textos de los enlaces y del navegador de la clase** (`linkTexts`): la pista del diálogo, las etiquetas de Materiales, las cuatro opciones de «Cómo abrirlo», el estado de la página (cerrada, falló, mostrando, solo para mí) y el botón de reintento según el fallo. Ya no hay un detector de enlaces en TypeScript: lo dice el núcleo.
 - **La foto de la página** (`browserMirror`): un clic sobre la foto se convierte en un punto de la página (de 0 a 1) con cualquier proporción; un clic en las franjas no cuenta.
@@ -254,7 +259,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 - **Versión para publicar**: el mismo número en `tauri.conf.json`, `package.json` y `Cargo.toml`, con sus novedades en `docs/NOVEDADES.md`, y el actualizador con su clave pública y su dirección.
 - **Modelo de IA recomendado**: en Gemini, el «flash» estable más nuevo (sin experimentales, de vista previa, «lite», imagen ni voz); en Ollama, el primero instalado.
 
-## 3. Extremo a extremo: Playwright (104 pruebas, 94 capturas)
+## 3. Extremo a extremo: Playwright (107 pruebas, 97 capturas)
 
 `npx playwright test`. Se usa el **mismo núcleo** que la aplicación (mediante `aula-bridge`), la **interfaz real** en Chromium (el motor de WebView2), una segunda página como **pantalla de alumnos** (1280×720) y **celulares Pixel 7** simulados que se conectan al servidor de red local real.
 
@@ -360,7 +365,7 @@ Las pruebas del núcleo, de la interfaz, del paquete de alumnos, de Playwright, 
 
 En cada paso se revisa todo lo que recibió la pantalla de alumnos (su página y cada mensaje): nunca aparecen la dirección, la búsqueda ni el título de la página.
 
-**Carga inicial** (`tests/e2e/carga-inicial.spec.ts`, 4 pruebas). El puente no trae ningún manual; la prueba le entrega una carpeta con un manual **inventado** (un PDF de 8 páginas con portada, índice, dos capítulos y glosario) con `/test/starter`. El manual de verdad se probó aparte (sección 4).
+**Carga inicial y manual como diccionario** (`tests/e2e/carga-inicial.spec.ts`, 7 pruebas). El puente no trae ningún manual; la prueba le entrega una carpeta con un manual **inventado** (un PDF de 8 páginas con portada, índice, dos capítulos y glosario) con `/test/starter`. El manual de verdad se probó aparte (sección 4).
 
 | # | Recorrido | Qué se comprueba |
 |---|---|---|
@@ -368,6 +373,9 @@ En cada paso se revisa todo lo que recibió la pantalla de alumnos (su página y
 | 86 | Una sola vez | Al abrir de nuevo no se duplica ni avisa; si el profesor borra la guía, no vuelve sola; en Inicio el paso 1 dice «Aula Digital ya lo trae» y «Cargar el manual» |
 | 87 | Volver a cargarla | «Cargar el manual» abre «Traer artículos» en «Desde un PDF»; «Usar el manual que viene con Aula Digital» lo separa sin buscar el archivo; se guardan las 12 secciones con su emisor y su nota, y en Materiales sigue habiendo un solo PDF |
 | 88 | Si no se puede separar | Con un PDF sin índice ni secciones: no se guarda ninguna guía a medias, la carga queda pendiente y avisa «No se pudo preparar el manual…»; al abrir de nuevo lo intenta otra vez **sin repetir el aviso** y sin copiar el PDF dos veces |
+| 89 | «Usar este tema en una clase» | Desde Normativa, el tema «1. Papeles de la carga»: la ventana dice «2 secciones · págs. 4 a 5 de «Manual…»», propone el nombre de la clase nueva y la crea; un término del glosario («1 entrada · pág. 8») va a la misma clase, que ya sale elegida; repetir el tema avisa «Todo esto ya está en esa parte» y no deja agregar; en la clase cada elemento dice «Manual… · pág. 4», en la parte de tipo «Tema» y en el orden del manual |
+| 90 | «Manual o norma» al armar la clase | Empieza en el manual, con los temas cerrados y sus páginas («2 secciones · págs. 6 a 7», «7 entradas · pág. 8»); al abrir un tema, cada sección trae su adelanto y «pág. 6»; «Usar todo el tema» marca las dos; buscar «AL ANOCHECER» muestra el trozo con «al anochecer» resaltado; «desvio» encuentra el término «Desvío» con su definición y «pág. 8»; se agregan las 3 |
+| 91 | En clase | La pantalla de alumnos dice arriba «Manual… · pág. 6» con «Sección 2.1»; al pasar a la siguiente, «pág. 7» |
 
 **El guion inyectado, de verdad** (`tests/e2e/agente-navegador.spec.ts`, 11 pruebas). Carga el archivo real `src-tauri/js/aula-nav.js` en Chromium (el motor de WebView2, **no** WebView2) sobre páginas de prueba locales, en la página y en sus marcos, y le habla como lo hace la aplicación. No usa el puente.
 
@@ -415,6 +423,7 @@ Con un solo monitor, la pantalla de alumnos y la página «proyectada» son vent
 
 - **La aplicación de escritorio real** (`npx tauri build --debug --no-bundle`, WebKitGTK, Xvfb), abierta sin tocar nada durante 40 segundos y revisando después su base de datos. La carpeta `carga-inicial` llegó por el camino de recursos de Tauri (`resource_dir()`), el PDF se leyó por `aula://` con pdf.js dentro de la ventana y quedó: 1 guía «Manual de referencia para la conducción de vehículos» (emisor y nota del manifiesto, «pendiente de validación», con su PDF), **151 secciones en 13 temas** (3 sin tema), todas con su página y ninguna vacía; 1 material (el PDF, 9 055 074 bytes, con la misma huella SHA-256 que el archivo incluido) y `starterDone`. Entre copiar el PDF y guardar la guía pasaron 1,4 segundos. Al abrirla otra vez: lo mismo, sin duplicados.
 - **La interfaz en Chromium con el núcleo real** (`aula-bridge --carga-inicial src-tauri/resources/carga-inicial`): el mismo resultado; la bienvenida muestra «Aula Digital ya trae el manual oficial…», Inicio dice «1 de 4 listos» con el paso del manual marcado y Normativa abre la guía por temas.
+- **El diccionario con el manual real** (misma forma, a mano): Normativa muestra sus 15 temas, cada uno con «Usar este tema en una clase»; el tema «2.1.» se llevó a una clase nueva en 0,6 segundos; «Manual o norma» muestra los 15 temas con sus páginas («2.1.2. Normas de tránsito · 7 secciones · págs. 33 a 45»); «glorieta» encuentra el término con su definición (pág. 120), «senal de pare» la sección 2.1.3.1 con el trozo «…ante una señal de PARE?…» (pág. 52) y «alcohol» 5 secciones; en clase, la pantalla de alumnos dice «Manual de referencia para la conducción de vehículos · pág. 24».
 
 Esto es Linux: **en Windows no se ha ejecutado**. Allí cambian el lugar donde el instalador deja la carpeta `carga-inicial` (junto al ejecutable) y el motor que lee el PDF (WebView2).
 
@@ -480,6 +489,7 @@ Pendiente de hacer en el PC del profesor (no se puede hacer desde la nube):
 - [ ] **Carga inicial (1.2.0).** Instalar en un equipo donde nunca estuvo Aula Digital y abrirla: a los pocos segundos avisa «Manual de referencia para la conducción de vehículos ya está en Normativa, separado por temas». En **Normativa** está la guía con sus secciones por temas y «Ver en el PDF» abre la página; en **Materiales** está el PDF; en **Inicio**, el paso 1 de **Para empezar** dice «Listo». Cerrar y abrir: no se duplica.
 - [ ] **Actualizar desde la 1.1.0** con el manual ya traído a mano: no aparece una segunda guía. Sin el manual: aparece solo.
 - [ ] Borrar la guía y volver a cargarla con **Traer artículos → Desde un PDF → Usar el manual que viene con Aula Digital**.
+- [ ] **El manual como diccionario (1.2.0).** En Normativa, pulsar **Usar este tema en una clase** en «2.1.2. Normas de tránsito», crear la clase y abrirla: están sus 7 secciones, cada una con «pág. N». En esa clase, **Manual o norma** → buscar «glorieta» y «alcohol»: sale el trozo resaltado con su página. Dictar la clase con el proyector: arriba dice el manual y la página, y se lee desde el fondo del salón.
 - [ ] Traer **otra vez** el mismo PDF: avisa «Ya tiene…», no duplica y dice cuántas quedaron igual. Pulsar **Ya revisé todo** y comprobar que nada queda «Pendiente de validación».
 - [ ] Poner en una clase una **sección larga** del manual y proyectarla: se lee desde el fondo del salón, dice «1 de N», «Siguiente» pasa de pantalla y nada queda cortado ni tapa la nota amarilla. Probarlo en el proyector real (si no es panorámico, la letra puede bajar un poco: debe seguir leyéndose).
 - [ ] Instalar desde **Releases** la versión publicada; luego publicar una versión siguiente (por ejemplo 1.0.1) y comprobar que la copia instalada avisa, actualiza sola y muestra las novedades, sin perder clases.

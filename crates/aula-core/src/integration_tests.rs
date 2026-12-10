@@ -2903,3 +2903,52 @@ async fn la_carga_inicial_no_duplica_el_manual_que_el_profesor_ya_trajo() {
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_ne!(listed[0]["title"], json!(name), "no le cambia el nombre que ya tenía");
 }
+
+/// Secciones de un manual de prueba: dos de un tema, una de otro y un término del glosario.
+fn dictionary_sections() -> Value {
+    json!([
+        {"number": "1.1", "title": "La vía", "text": "Texto de la vía.", "category": "1. Las normas", "modifications": "", "page": 3},
+        {"number": "1.2", "title": "El carril", "text": "Texto del carril.", "category": "1. Las normas", "modifications": "", "page": 4},
+        {"number": "2.1", "title": "La distancia", "text": "Texto de la distancia.", "category": "2. Conducir", "modifications": "", "page": 9},
+        {"number": "", "title": "Acera", "text": "Parte de la vía para caminar.", "category": "Glosario", "modifications": "", "page": 12},
+    ])
+}
+
+#[tokio::test]
+async fn usar_un_tema_del_manual_lo_agrega_completo_y_dice_de_que_pagina_sale() {
+    let (_dir, core, _rec) = setup();
+    let report = call(&core, "legal.importArticles", json!({"target": guide_target("Manual de prueba", None), "articles": dictionary_sections()})).await;
+    let source_id = report["sourceId"].as_str().unwrap().to_string();
+    let articles = call(&core, "legal.articles", json!({"sourceId": source_id})).await;
+    let topic: Vec<String> =
+        articles.as_array().unwrap().iter().filter(|a| a["category"] == "1. Las normas").map(|a| a["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(topic.len(), 2);
+
+    let class = call(&core, "classes.create", json!({"moduleId": null, "title": "Clase con el manual", "targetMinutes": 60, "templateId": "builtin:60"})).await;
+    let block = class["blocks"][0]["id"].as_str().unwrap().to_string();
+
+    // Todo el tema, de una vez y en el orden del manual. Cada elemento sabe su página.
+    let class = call(&core, "items.addMany", json!({"blockId": block, "itemType": "article", "refIds": topic})).await;
+    let items = class["blocks"][0]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["article"]["number"], "1.1");
+    assert_eq!(items[0]["article"]["page"], 3);
+    assert_eq!(items[1]["article"]["number"], "1.2");
+    assert_eq!(items[1]["article"]["page"], 4);
+
+    // Si uno no existe no entra ninguno: la clase no queda a medias.
+    let glossary = articles.as_array().unwrap().iter().find(|a| a["title"] == "Acera").unwrap()["id"].as_str().unwrap().to_string();
+    let bad = dispatch(&core, "items.addMany", json!({"blockId": block, "itemType": "article", "refIds": [glossary, "no-existe"]})).await;
+    assert!(bad.is_err());
+    let class = call(&core, "classes.get", json!({"id": class["id"]})).await;
+    assert_eq!(class["blocks"][0]["items"].as_array().unwrap().len(), 2, "no quedó nada a medias");
+
+    // En clase, la pantalla de alumnos dice de qué manual y de qué página sale.
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.next", json!({})).await;
+    let stage = &call(&core, "classroom.state", json!({})).await["audience"]["stage"];
+    assert_eq!(stage["type"], "article");
+    assert_eq!(stage["sourceName"], "Manual de prueba");
+    assert_eq!(stage["label"], "Sección 1.1");
+    assert_eq!(stage["page"], 3);
+}

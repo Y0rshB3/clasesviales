@@ -176,7 +176,9 @@ onBeforeUnmount(() => articleObserver?.disconnect())
 
     <!-- Artículo -->
     <article v-else-if="stage.type === 'article'" class="article">
-      <p class="article-source">{{ stage.sourceName }}</p>
+      <p class="article-source" data-testid="article-source">
+        {{ stage.sourceName }}<span v-if="stage.page" data-testid="article-source-page"> · pág. {{ stage.page }}</span>
+      </p>
       <h1 class="article-title">
         <span v-if="stage.label">{{ stage.label }}</span>
         <span v-if="stage.label && stage.title"> · </span>{{ stage.title }}

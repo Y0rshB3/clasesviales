@@ -14,6 +14,8 @@ const NOTES = 'Edición de prueba. Copia sin cambios del PDF, incluida con la ap
 // Un PDF sin índice ni secciones: la carga inicial no lo puede separar.
 const BAD_DIR = resolve('tmp-e2e/carga-inicial-rota')
 const BAD_NAME = 'Manual inventado que no se deja separar'
+// La clase que se arma consultando el manual como un diccionario.
+const CLASS = 'Clase armada con el manual'
 
 const page = (n: number, body: string) => `<section class="page"><p class="num">${n}</p>${body}</section>`
 const MANUAL_HTML = `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
@@ -88,6 +90,8 @@ test.describe.serial('Carga inicial: el manual que viene con la aplicación', ()
 
   test.afterAll(async () => {
     // Las demás pruebas siguen sin carga inicial y sin este manual.
+    for (const c of (await invoke(teacher, 'classes.list', {})) as { id: string; title: string }[])
+      if (c.title === CLASS) await invoke(teacher, 'classes.delete', { id: c.id })
     for (const g of await guides(teacher)) await invoke(teacher, 'legal.deleteSource', { id: g.id })
     for (const r of (await invoke(teacher, 'resources.list', {})) as { id: string; title: string }[])
       if (r.title === NAME || r.title === BAD_NAME) await invoke(teacher, 'resources.delete', { id: r.id })
@@ -205,5 +209,119 @@ test.describe.serial('Carga inicial: el manual que viene con la aplicación', ()
     // El PDF no se copia dos veces a Materiales.
     const copies = ((await invoke(teacher, 'resources.list', {})) as { title: string }[]).filter((r) => r.title === BAD_NAME)
     expect(copies).toHaveLength(1)
+  })
+
+  test('5. Como un diccionario: «Usar este tema en una clase» lo agrega completo y dice de qué páginas sale', async () => {
+    const [guide] = await guides(teacher)
+    await goTo(teacher, `/normativa?fuente=${guide.id}`, { reload: true })
+    await expect(teacher.getByTestId('source-guide')).toBeVisible()
+    const topic = teacher.locator('.law-group-row', { hasText: '1. Papeles de la carga' })
+    await topic.getByTestId('group-use').click()
+    const what = teacher.getByTestId('use-what')
+    await expect(what).toContainText('1. Papeles de la carga')
+    await expect(what).toContainText(`2 secciones · págs. 4 a 5 de «${NAME}»`)
+    await teacher.getByTestId('use-class').selectOption('__new')
+    await expect(teacher.getByTestId('use-new-title')).toHaveValue('1. Papeles de la carga')
+    await teacher.getByTestId('use-new-title').fill(CLASS)
+    await teacher.waitForTimeout(300)
+    await teacher.screenshot({ path: resolve(SHOTS, '90-usar-un-tema-en-una-clase.jpg'), type: 'jpeg', quality: 82 })
+    await teacher.getByTestId('use-add').click()
+    const toast = teacher.locator('.toast', { hasText: `Se agregaron 2 secciones a «${CLASS}»` })
+    await expect(toast).toBeVisible()
+
+    // Una sola sección (o un término del glosario) también: va a la misma clase, que ya es la primera de la lista.
+    const card = teacher.getByTestId('article-card').filter({ hasText: 'Bahía' })
+    await card.getByTestId('article-use').click()
+    await expect(teacher.getByTestId('use-what')).toContainText(`1 entrada · pág. 8 de «${NAME}»`)
+    await expect(teacher.getByTestId('use-class').locator('option:checked')).toHaveText(CLASS)
+    await teacher.getByTestId('use-add').click()
+    await expect(teacher.locator('.toast', { hasText: `Se agregó 1 entrada a «${CLASS}»` })).toBeVisible()
+
+    // El mismo tema otra vez en la misma parte: avisa y no lo repite.
+    await topic.getByTestId('group-use').click()
+    await expect(teacher.getByTestId('use-already')).toHaveText('Todo esto ya está en esa parte de la clase.')
+    await expect(teacher.getByTestId('use-add')).toBeDisabled()
+    await teacher.getByTestId('modal-close').click()
+
+    // En la clase, cada elemento dice de qué manual y de qué página del PDF sale.
+    const cls = ((await invoke(teacher, 'classes.list', {})) as { id: string; title: string }[]).find((c) => c.title === CLASS)!
+    await goTo(teacher, `/clases/${cls.id}`)
+    await expect(teacher.getByText(`${NAME} · pág. 4`)).toBeVisible()
+    await expect(teacher.getByText(`${NAME} · pág. 5`)).toBeVisible()
+    await expect(teacher.getByText(`${NAME} · pág. 8`)).toBeVisible()
+    const detail = (await invoke(teacher, 'classes.get', { id: cls.id })) as { blocks: { kind: string; items: { article: { title: string } | null }[] }[] }
+    const used = detail.blocks.find((b) => b.items.length)!
+    expect(used.kind).toBe('content')
+    expect(used.items.map((i) => i.article?.title)).toEqual(['El permiso de la carga', 'La póliza de la carga', 'Bahía'])
+    // Los avisos se cierran para que no tapen la pantalla siguiente.
+    const closers = teacher.getByRole('button', { name: 'Cerrar aviso' })
+    while (await closers.count()) await closers.first().click()
+  })
+
+  test('6. Al armar la clase: se busca una palabra o se toma un tema, con un adelanto del texto y su página', async () => {
+    const cls = ((await invoke(teacher, 'classes.list', {})) as { id: string; title: string }[]).find((c) => c.title === CLASS)!
+    await goTo(teacher, `/clases/${cls.id}`)
+    await teacher.getByTestId('add-article').first().click()
+    await expect(teacher.getByTestId('tab-articles-pick')).toHaveAttribute('aria-pressed', 'true')
+    // Empieza en el manual, por los temas de su índice; cada entrada trae un adelanto y su página.
+    const topics = teacher.getByTestId('pick-topic')
+    await expect(topics.filter({ hasText: '2. Rodar con la carga' })).toContainText('2 secciones · págs. 6 a 7')
+    await expect(topics.filter({ hasText: 'Glosario' })).toContainText('7 entradas · pág. 8')
+    // Los temas llegan cerrados (son muchos en un manual de verdad); se abre el que interesa.
+    await expect(teacher.getByTestId('pick-article')).toHaveCount(0)
+    await topics.filter({ hasText: '2. Rodar con la carga' }).locator('.pick-topic-fold').click()
+    await expect(teacher.getByTestId('pick-article')).toHaveCount(2)
+    const distance = teacher.getByTestId('pick-article').filter({ hasText: 'Distancia de la carga' })
+    await expect(distance).toContainText('Se deja una distancia de ejemplo con el vehículo de adelante.')
+    await expect(distance.getByTestId('pick-article-page')).toHaveText('pág. 6')
+
+    // «Usar todo el tema» marca sus dos secciones.
+    await topics.filter({ hasText: '2. Rodar con la carga' }).getByTestId('pick-topic-all').click()
+    await expect(teacher.getByTestId('picker-add')).toContainText('Agregar 2')
+    await teacher.waitForTimeout(300)
+    await teacher.screenshot({ path: resolve(SHOTS, '91-manual-como-diccionario.jpg'), type: 'jpeg', quality: 82 })
+
+    // Buscar una palabra del texto, sin tildes ni mayúsculas: muestra el trozo donde aparece, resaltado.
+    const found = teacher.getByTestId('pick-article')
+    await teacher.getByTestId('picker-search').fill('AL ANOCHECER')
+    await expect(found).toHaveCount(1)
+    await expect(found).toContainText('Sección 2.2 · Luces de la carga')
+    await expect(found.getByTestId('pick-article-hit')).toHaveText('Las luces de ejemplo se encienden al anochecer.')
+    await expect(found.locator('mark')).toHaveText('al anochecer')
+    await expect(found.locator('input')).toBeChecked()
+    // Y como en un diccionario: «desvio» encuentra el término «Desvío» con su definición y su página.
+    await teacher.getByTestId('picker-search').fill('desvio')
+    await expect(found).toHaveCount(1)
+    await expect(found).toContainText('Desvío')
+    await expect(found).toContainText('Camino de ejemplo cuando la vía está cerrada.')
+    await expect(found.getByTestId('pick-article-page')).toHaveText('pág. 8')
+    await found.locator('input').check()
+    await expect(teacher.getByTestId('picker-add')).toContainText('Agregar 3')
+    await teacher.getByTestId('picker-add').click()
+    await expect(teacher.getByText(`${NAME} · pág. 6`)).toBeVisible()
+    await expect(teacher.getByText(`${NAME} · pág. 7`)).toBeVisible()
+    const detail = (await invoke(teacher, 'classes.get', { id: cls.id })) as { blocks: { items: { article: { title: string } | null }[] }[] }
+    const titles = detail.blocks.flatMap((b) => b.items.map((i) => i.article?.title))
+    expect(titles).toEqual(expect.arrayContaining(['Distancia de la carga', 'Luces de la carga', 'Desvío']))
+  })
+
+  test('7. En clase, la pantalla de alumnos dice de qué manual y de qué página del PDF sale el texto', async () => {
+    const cls = ((await invoke(teacher, 'classes.list', {})) as { id: string; title: string }[]).find((c) => c.title === CLASS)!
+    const audience = await (await teacher.context().browser()!.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 })).newPage()
+    await audience.goto('/audience.html')
+    await invoke(teacher, 'classroom.start', { classId: cls.id })
+    await invoke(teacher, 'classroom.show')
+    const stage = audience.getByTestId('audience-stage')
+    await expect(stage).toHaveAttribute('data-stage', 'article')
+    // Lo primero de la clase es lo que se agregó a su primera parte: la sección 2.1, de la página 6.
+    await expect(audience.getByTestId('article-source')).toHaveText(`${NAME} · pág. 6`)
+    await expect(stage).toContainText('Sección 2.1')
+    await expect(stage).toContainText('Se deja una distancia de ejemplo con el vehículo de adelante.')
+    await audience.waitForTimeout(300)
+    await audience.screenshot({ path: resolve(SHOTS, '92-alumnos-seccion-con-su-pagina.jpg'), type: 'jpeg', quality: 82 })
+    await invoke(teacher, 'classroom.next')
+    await expect(audience.getByTestId('article-source')).toHaveText(`${NAME} · pág. 7`)
+    await invoke(teacher, 'classroom.end')
+    await audience.close()
   })
 })

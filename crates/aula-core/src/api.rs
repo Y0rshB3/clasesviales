@@ -218,6 +218,17 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let x: classes::NewItem = args(a)?;
             ok(classes::add_item(&core.db(), &x)?)
         }
+        "items.addMany" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                block_id: String,
+                item_type: ItemType,
+                ref_ids: Vec<String>,
+            }
+            let x: A = args(a)?;
+            ok(classes::add_items(&mut core.db(), &x.block_id, x.item_type, &x.ref_ids)?)
+        }
         "items.setPages" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]

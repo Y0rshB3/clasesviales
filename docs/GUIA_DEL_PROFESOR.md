@@ -56,6 +56,7 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 4. En cada parte:
    - **Material**: agregue un PDF, un video MP4 o una imagen. También puede **arrastrarlos** desde el Explorador de Windows.
    - **Pregunta**: elija del banco, cree una o **pegue varias desde Word**.
+   - **Manual o norma**: tome un tema o una sección del manual de conducción (o un artículo de una norma). Vea [El manual como un diccionario](#el-manual-como-un-diccionario).
    - **Notas privadas**: recordatorios que solo verá usted.
 5. La barra de arriba indica si el contenido cabe en el tiempo («Cuadra justo», «Sobran 5 min de contenido»…).
 
@@ -315,6 +316,37 @@ Queda como **guía de estudio**:
 ![Los temas del manual, plegados](capturas/86-normativa-temas-plegados.jpg)
 
 **Buscar** no depende de tildes ni de mayúsculas: «senal» encuentra «Señal».
+
+### El manual como un diccionario
+
+El manual ya está cargado: usted solo dice **qué va a usar**. Hay dos formas.
+
+**1. Desde Normativa: «voy a usar este tema».**
+
+1. Abra **Normativa** y busque el tema (o escriba una palabra arriba, en **Buscar**).
+2. Pulse **Usar este tema en una clase** (al lado del nombre del tema) para llevarse todas sus secciones, o **Usar en una clase** en una sola sección o en un término del glosario.
+3. Elija **en cuál clase** y **en qué parte**. Si todavía no tiene la clase, elija **Crear una clase nueva…** y póngale nombre.
+4. Pulse **Agregar a la clase**. El aviso trae el botón **Abrir la clase**.
+
+![Usar un tema del manual en una clase](capturas/90-usar-un-tema-en-una-clase.jpg)
+
+La ventana dice qué se lleva y **de qué páginas del PDF sale** («2 secciones · págs. 4 a 5 de «Manual…»»). Lo que ya estaba en esa parte de la clase no se repite.
+
+**2. Al armar la clase: «Manual o norma».**
+
+1. En la parte de la clase, pulse **Manual o norma**.
+2. Aparece el manual por los temas de su índice, cada uno con sus páginas. Abra un tema para ver sus secciones, o pulse **Usar todo el tema**.
+3. O escriba una palabra en **Buscar** («glorieta», «alcohol», «senal de pare»): salen las secciones y los términos donde aparece, con **el trozo del texto resaltado** y su página.
+4. Marque lo que quiere y pulse **Agregar**.
+
+![El manual por temas al armar la clase](capturas/91-manual-como-diccionario.jpg)
+
+**Siempre dice de dónde sale.** En la clase, cada elemento dice «Manual… · pág. 24». Y en clase, la pantalla de alumnos muestra arriba el nombre del manual y la página: los alumnos saben dónde encontrarlo.
+
+![La pantalla de alumnos dice el manual y la página](capturas/92-alumnos-seccion-con-su-pagina.jpg)
+
+- La página es **donde empieza** la sección en el PDF. Una sección larga sigue en las páginas siguientes.
+- Las **leyes** no vienen incluidas (el manual las explica, pero no es la ley). Si trae el Código Nacional de Tránsito con **Traer artículos**, sus artículos aparecen aquí mismo, en **Buscar en:**.
 
 **Cuando termine de revisarlo.** Todo lo que se trae queda «Pendiente de validación». Cuando haya comparado el texto con el documento oficial, pulse **Ya revisé todo**: la aplicación le pregunta una vez y marca la guía y todas sus secciones como validadas. (Cada sección también se puede cambiar por separado, con el lápiz.)
 

@@ -394,3 +394,18 @@ Registro breve de decisiones de arquitectura. Cada una puede revisarse; si cambi
   - **Pendiente del dueño del producto:** antes de vender la aplicación o de publicar el instalador para descarga libre, pedir a la ANSV autorización por escrito para distribuir el manual. Sin ella, se quita en dos pasos (`LEEME.md` de la carpeta) y la aplicación vuelve a pedirle al profesor su copia.
   - Una edición nueva del manual llega con una versión nueva de la aplicación, pero en los equipos que ya lo tienen no se cambia sola: no se pisa lo que el profesor ya revisó.
   - Se descartó descargarlo de la página oficial con un clic: necesitaría Internet la primera vez y una dirección estable que desde aquí no se pudo comprobar.
+
+## ADR-31 — El manual como diccionario: usar un tema o una sección, y decir de qué página sale
+
+- **Contexto:** con el manual ya cargado (ADR-30), el dueño del producto pidió que funcione «como un diccionario»: que el profesor solo diga «voy a usar este tema» o «voy a usar esta cosa» y que la aplicación diga de qué parte del PDF salió. Lo que había: al armar una clase, «Artículo» abría una lista plana de las 151 entradas con el nombre de la fuente, sin temas, sin texto y sin página; desde Normativa no se podía llevar nada a una clase; en el proyector solo salía el nombre de la fuente.
+- **Decisión:**
+  - **Desde Normativa, «Usar este tema en una clase»** (en cada tema) **y «Usar en una clase»** (en cada sección o término). Una ventana pregunta en cuál clase y en qué parte; propone la última clase que el profesor tocó y su primera parte de tipo «Tema», y permite crear la clase ahí mismo (plantilla de 90 minutos). Dice qué se lleva y de qué páginas («6 secciones · págs. 11 a 18 de «Manual…»»). Lo que ya está en esa parte no se repite.
+  - **Al armar la clase, «Manual o norma»** (antes «Artículo»): empieza en el manual, por los temas de su índice (cerrados si son muchos), cada uno con cuántas entradas tiene y sus páginas, y con «Usar todo el tema». Cada entrada muestra un adelanto del texto y su página. Al buscar, el adelanto es **el trozo donde aparece la palabra**, resaltado, sin importar tildes ni mayúsculas. Si hay varias fuentes, «Buscar en:» elige una o todas.
+  - **De dónde sale, siempre a la vista:** «Manual… · pág. 24» en cada elemento de la clase y, en clase, arriba en la pantalla de alumnos (`AudienceStage::Article.page`). El nombre del manual y el número de página son públicos: no es información privada del profesor.
+  - **Un tema entra entero o no entra** (`items.addMany`, en una transacción, hasta 300 elementos): si una entrada ya no existe, la clase no queda a medias.
+  - **El texto no se toca.** El adelanto y el trozo resaltado se arman en la interfaz con el texto tal cual; lo que se proyecta es la sección completa, por pantallas (ADR-29).
+- **Consecuencias:**
+  - La página es **donde empieza** la sección en el PDF. Una sección larga sigue en otras páginas y eso no se muestra: el texto guardado no conserva los saltos de página. Para verla exacta está «Ver en el PDF».
+  - Los temas son los títulos del índice tal como quedaron al separar: «2.1.» y «2.1.2.» son temas distintos. «Usar este tema» en «2.1.» lleva solo su introducción, no sus subtemas.
+  - Sin PDF (texto pegado o una página web) no hay página: no se inventa.
+  - **Las leyes no vienen incluidas.** El manual las explica pero no es la ley; desde aquí no se pudo obtener el texto oficial y no se inventa. Si el profesor trae el Código con «Traer artículos», sus artículos entran al mismo buscador.

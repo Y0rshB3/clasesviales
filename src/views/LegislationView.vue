@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUp, BookOpen, BookText, CheckCheck, ChevronDown, ChevronRight, ChevronsUpDown, Download, FileText, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
+import { ArrowUp, BookOpen, BookText, CheckCheck, ChevronDown, ChevronRight, ChevronsUpDown, Download, FileText, Heart, Info, ListPlus, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
 import type { ArticleInput, Infraction, InfractionInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
 import { articleLabel, articleName, lawParts } from '@shared/lawFormat'
 import ArticleBody from '@shared/components/ArticleBody.vue'
@@ -13,6 +13,8 @@ import { useUi } from '@/stores/ui'
 import { validationStatuses } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
 import ImportLawDialog from '@/components/ImportLawDialog.vue'
+import UseInClassDialog from '@/components/UseInClassDialog.vue'
+import { byTopic, pagesLabel } from '@/lib/dictionary'
 import { starter, starterProgress } from '@/lib/starter'
 
 const ui = useUi()
@@ -157,15 +159,16 @@ const badge = (v: ValidationStatus) => (v === 'validated' ? 'badge-ok' : 'badge-
 
 // ---------- Como en un código de consulta ----------
 /** Artículos agrupados por capítulo, en el orden de la norma. */
-const groups = computed(() => {
-  const out: { category: string; items: LegalArticle[] }[] = []
-  for (const a of articles.value) {
-    const last = out[out.length - 1]
-    if (last && last.category === a.category) last.items.push(a)
-    else out.push({ category: a.category, items: [a] })
-  }
-  return out
-})
+const groups = computed(() => byTopic(articles.value))
+
+// ---------- Como un diccionario: «Usar en una clase» un tema completo o una sola entrada ----------
+const useIn = ref<{ title: string; articles: LegalArticle[] } | null>(null)
+function useTopic(g: { category: string; items: LegalArticle[] }) {
+  useIn.value = { title: g.category || current.value?.name || 'Sin tema', articles: g.items }
+}
+function useArticle(a: LegalArticle) {
+  useIn.value = { title: articleName(a) || a.sourceName, articles: [a] }
+}
 // Un manual tiene cientos de secciones: sus grupos (los títulos del índice) se pliegan.
 // Empiezan plegados si es largo; al buscar o al ver solo favoritos se muestra todo.
 const FOLD_FROM = 16
@@ -189,7 +192,9 @@ function toggleGroups() {
 const groupCount = (g: { items: LegalArticle[] }) => {
   const n = g.items.length
   const pending = g.items.filter((a) => a.validationStatus === 'pending').length
-  return `${n} ${n === 1 ? 'entrada' : 'entradas'}${pending ? ` · ${pending} por revisar` : ''}`
+  // Al final, de qué páginas del PDF sale el tema.
+  const pages = pagesLabel(g.items)
+  return `${n} ${n === 1 ? 'entrada' : 'entradas'}${pending ? ` · ${pending} por revisar` : ''}${pages ? ` · ${pages}` : ''}`
 }
 
 // ---------- «Revisé todo» ----------
@@ -473,18 +478,23 @@ async function saveSummary() {
         <!-- Artículos, por capítulo -->
         <template v-if="tab === 'articles'">
           <section v-for="(g, gi) in groups" :key="gi" class="col" style="gap: 12px">
-            <button
-              v-if="foldable"
-              class="law-group law-group--fold"
-              :aria-expanded="groupOpen(g)"
-              data-testid="law-group"
-              @click="toggleGroup(g)"
-            >
-              <component :is="groupOpen(g) ? ChevronDown : ChevronRight" :size="20" />
-              <span class="spacer">{{ g.category || 'Sin tema' }}</span>
-              <span class="law-group-count">{{ groupCount(g) }}</span>
-            </button>
-            <h3 v-else-if="g.category" class="law-group" data-testid="law-group">{{ g.category }}</h3>
+            <div v-if="foldable || g.category" class="law-group-row">
+              <button
+                v-if="foldable"
+                class="law-group law-group--fold"
+                :aria-expanded="groupOpen(g)"
+                data-testid="law-group"
+                @click="toggleGroup(g)"
+              >
+                <component :is="groupOpen(g) ? ChevronDown : ChevronRight" :size="20" />
+                <span class="spacer">{{ g.category || 'Sin tema' }}</span>
+                <span class="law-group-count">{{ groupCount(g) }}</span>
+              </button>
+              <h3 v-else class="law-group" data-testid="law-group">{{ g.category }}</h3>
+              <button class="btn btn-sm law-group-use" data-testid="group-use" :title="`Agregar todo «${g.category || 'Sin tema'}» a una clase`" @click="useTopic(g)">
+                <ListPlus :size="16" /> Usar este tema en una clase
+              </button>
+            </div>
             <article
               v-for="a in groupOpen(g) ? g.items : []"
               :key="a.id"
@@ -512,6 +522,7 @@ async function saveSummary() {
                 <button class="btn btn-sm" data-testid="article-summary" @click="openSummary(a)">
                   <MessageSquareText :size="16" /> {{ a.summary ? 'Resumen' : 'Resumir' }}
                 </button>
+                <button class="btn btn-sm" data-testid="article-use" @click="useArticle(a)"><ListPlus :size="16" /> Usar en una clase</button>
                 <button class="btn btn-ghost btn-icon btn-sm" aria-label="Editar" @click="editArticle(a)"><Pencil :size="16" /></button>
                 <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="removeArticle(a)"><Trash2 :size="16" /></button>
               </div>
@@ -705,6 +716,7 @@ async function saveSummary() {
       @close="importing = false; importOrigin = 'web'"
       @saved="afterImport"
     />
+    <UseInClassDialog v-if="useIn" :title="useIn.title" :articles="useIn.articles" @close="useIn = null" />
 
     <Modal v-if="confirmValidate && current" title="¿Ya comparó todo con el documento oficial?" @close="confirmValidate = false">
       <p>
@@ -792,6 +804,26 @@ async function saveSummary() {
   text-transform: uppercase;
   letter-spacing: 0.02em;
   font-size: 15px;
+}
+.law-group-row {
+  position: sticky;
+  top: 52px;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.law-group-row .law-group {
+  position: static;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.law-group-use {
+  flex: none;
+  white-space: nowrap;
+  background: var(--surface);
 }
 .law-group--fold {
   display: flex;
