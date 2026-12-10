@@ -202,7 +202,14 @@ const count = computed(() => selected.value.length)
                 <span class="subtle"> · {{ topicInfo(t) }}</span>
               </span>
             </button>
-            <button class="btn btn-sm" :class="{ 'btn-primary': !topicAllSelected(t) }" data-testid="pick-topic-all" @click="toggleTopicAll(t)">
+            <!-- Al buscar se ven solo las entradas encontradas: ahí no se ofrece «todo el tema». -->
+            <button
+              v-if="!search.trim()"
+              class="btn btn-sm"
+              :class="{ 'btn-primary': !topicAllSelected(t) }"
+              data-testid="pick-topic-all"
+              @click="toggleTopicAll(t)"
+            >
               {{ topicAllSelected(t) ? 'Quitar el tema' : 'Usar todo el tema' }}
             </button>
           </div>

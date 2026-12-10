@@ -289,6 +289,8 @@ test.describe.serial('Carga inicial: el manual que viene con la aplicación', ()
     await expect(found.getByTestId('pick-article-hit')).toHaveText('Las luces de ejemplo se encienden al anochecer.')
     await expect(found.locator('mark')).toHaveText('al anochecer')
     await expect(found.locator('input')).toBeChecked()
+    // Al buscar se ven solo las entradas encontradas: no se ofrece «Usar todo el tema».
+    await expect(teacher.getByTestId('pick-topic-all')).toHaveCount(0)
     // Y como en un diccionario: «desvio» encuentra el término «Desvío» con su definición y su página.
     await teacher.getByTestId('picker-search').fill('desvio')
     await expect(found).toHaveCount(1)
