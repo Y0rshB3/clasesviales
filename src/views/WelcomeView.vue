@@ -7,6 +7,7 @@ import { useMonitors } from '@/composables/useMonitors'
 import { useUi } from '@/stores/ui'
 import { useDemo } from '@/composables/useDemo'
 import DurationPicker from '@/components/DurationPicker.vue'
+import { starter } from '@/lib/starter'
 
 const router = useRouter()
 const ui = useUi()
@@ -85,6 +86,9 @@ async function finish(createClass: boolean) {
               <li>Use las flechas o su presentador; la tecla <span class="kbd">B</span> oculta la pantalla al instante.</li>
               <li>Todo se guarda solo. Lo que borre va a la papelera.</li>
             </ol>
+            <p v-if="starter.phase === 'reading' || starter.phase === 'saving' || starter.phase === 'done'" class="notice notice-ok" data-testid="welcome-manual">
+              Aula Digital ya trae el <strong>manual oficial de conducción</strong>: lo encuentra en Normativa, separado por temas.
+            </p>
           </div>
         </div>
       </template>

@@ -1,7 +1,7 @@
 {
   "name": "aula-digital",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Aula Digital del Profesor",
   "type": "module",
   "scripts": {

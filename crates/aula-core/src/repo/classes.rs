@@ -613,6 +613,13 @@ pub struct NewItem {
 }
 
 pub fn add_item(conn: &Connection, input: &NewItem) -> AppResult<ClassDetail> {
+    let class_id = insert_item(conn, input)?;
+    touch(conn, &class_id)?;
+    get_class(conn, &class_id)
+}
+
+/// Pone el elemento en su parte. Devuelve la clase.
+fn insert_item(conn: &Connection, input: &NewItem) -> AppResult<String> {
     let class_id = class_of_block(conn, &input.block_id)?;
     let (rid, qid, aid, kind) = match input.item_type {
         ItemType::Resource => {
@@ -640,7 +647,25 @@ pub fn add_item(conn: &Connection, input: &NewItem) -> AppResult<ClassDetail> {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![new_id(), input.block_id, kind, rid, qid, aid, pos],
     )?;
-    touch(conn, &class_id)?;
+    Ok(class_id)
+}
+
+/// Cuántos elementos se pueden agregar de una vez (un tema completo del manual).
+pub const ADD_MANY_MAX: usize = 300;
+
+/// Agrega varios elementos al final de una parte, en el orden recibido y de una sola vez:
+/// o entran todos o no entra ninguno. Es lo que hace «Usar este tema en una clase».
+pub fn add_items(conn: &mut Connection, block_id: &str, item_type: ItemType, ref_ids: &[String]) -> AppResult<ClassDetail> {
+    let class_id = class_of_block(conn, block_id)?;
+    if ref_ids.len() > ADD_MANY_MAX {
+        return Err(AppError::user(format!("Son demasiados elementos de una vez (máximo {ADD_MANY_MAX}). Elija menos.")));
+    }
+    let tx = conn.transaction()?;
+    for ref_id in ref_ids {
+        insert_item(&tx, &NewItem { block_id: block_id.to_string(), item_type, ref_id: ref_id.clone(), position: None })?;
+    }
+    touch(&tx, &class_id)?;
+    tx.commit()?;
     get_class(conn, &class_id)
 }
 

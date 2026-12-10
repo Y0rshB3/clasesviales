@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUp, BookOpen, BookText, CheckCheck, ChevronDown, ChevronRight, ChevronsUpDown, Download, FileText, Heart, Info, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
+import { ArrowUp, BookOpen, BookText, CheckCheck, ChevronDown, ChevronRight, ChevronsUpDown, Download, FileText, Heart, Info, ListPlus, MessageSquareText, Pencil, Plus, Scale, Sparkles, Trash2, Truck } from 'lucide-vue-next'
 import type { ArticleInput, Infraction, InfractionInput, LegalArticle, LegalSource, SourceInput, ValidationStatus } from '@shared/types'
 import { articleLabel, articleName, lawParts } from '@shared/lawFormat'
 import ArticleBody from '@shared/components/ArticleBody.vue'
@@ -13,6 +13,9 @@ import { useUi } from '@/stores/ui'
 import { validationStatuses } from '@/texts/es'
 import Modal from '@/components/Modal.vue'
 import ImportLawDialog from '@/components/ImportLawDialog.vue'
+import UseInClassDialog from '@/components/UseInClassDialog.vue'
+import { byTopic, pagesLabel } from '@/lib/dictionary'
+import { starter, starterProgress } from '@/lib/starter'
 
 const ui = useUi()
 const sources = ref<LegalSource[]>([])
@@ -37,6 +40,9 @@ async function loadArticles() {
 const route = useRoute()
 onMounted(async () => {
   await loadSources()
+  // «Ver» en el aviso de la carga inicial: abre directamente esa fuente.
+  const wanted = route.query.fuente
+  if (typeof wanted === 'string' && sources.value.some((s) => s.id === wanted)) sourceId.value = wanted
   await loadArticles()
   // Desde el asistente: «Buscar y guardar artículos» abre «Traer artículos» con lo que escribió.
   const q = route.query.traer
@@ -48,6 +54,22 @@ onMounted(async () => {
   }
 })
 watch([sourceId, favorites], loadArticles)
+// La carga inicial (el manual que viene con la aplicación) puede terminar con esta pantalla abierta.
+const loadingManual = computed(() => starterProgress(starter))
+/** Nombre del manual que viene con la aplicación, si trae alguno. */
+const starterName = ref<string | null>(null)
+onMounted(async () => {
+  starterName.value = await api.starter.available().catch(() => null)
+})
+watch(
+  () => starter.phase,
+  async (phase) => {
+    if (phase !== 'done') return
+    await loadSources()
+    if (starter.sourceId && sources.value.some((s) => s.id === starter.sourceId)) sourceId.value = starter.sourceId
+    await loadArticles()
+  },
+)
 let t: number | undefined
 watch(search, () => {
   window.clearTimeout(t)
@@ -137,15 +159,16 @@ const badge = (v: ValidationStatus) => (v === 'validated' ? 'badge-ok' : 'badge-
 
 // ---------- Como en un código de consulta ----------
 /** Artículos agrupados por capítulo, en el orden de la norma. */
-const groups = computed(() => {
-  const out: { category: string; items: LegalArticle[] }[] = []
-  for (const a of articles.value) {
-    const last = out[out.length - 1]
-    if (last && last.category === a.category) last.items.push(a)
-    else out.push({ category: a.category, items: [a] })
-  }
-  return out
-})
+const groups = computed(() => byTopic(articles.value))
+
+// ---------- Como un diccionario: «Usar en una clase» un tema completo o una sola entrada ----------
+const useIn = ref<{ title: string; articles: LegalArticle[] } | null>(null)
+function useTopic(g: { category: string; items: LegalArticle[] }) {
+  useIn.value = { title: g.category || current.value?.name || 'Sin tema', articles: g.items }
+}
+function useArticle(a: LegalArticle) {
+  useIn.value = { title: articleName(a) || a.sourceName, articles: [a] }
+}
 // Un manual tiene cientos de secciones: sus grupos (los títulos del índice) se pliegan.
 // Empiezan plegados si es largo; al buscar o al ver solo favoritos se muestra todo.
 const FOLD_FROM = 16
@@ -169,7 +192,9 @@ function toggleGroups() {
 const groupCount = (g: { items: LegalArticle[] }) => {
   const n = g.items.length
   const pending = g.items.filter((a) => a.validationStatus === 'pending').length
-  return `${n} ${n === 1 ? 'entrada' : 'entradas'}${pending ? ` · ${pending} por revisar` : ''}`
+  // Al final, de qué páginas del PDF sale el tema.
+  const pages = pagesLabel(g.items)
+  return `${n} ${n === 1 ? 'entrada' : 'entradas'}${pending ? ` · ${pending} por revisar` : ''}${pages ? ` · ${pages}` : ''}`
 }
 
 // ---------- «Revisé todo» ----------
@@ -370,8 +395,14 @@ async function saveSummary() {
         Aula Digital no trae legislación incluida. Con <strong>«Traer artículos»</strong> la busca en Internet, la toma de la página o del PDF oficial (o del
         texto que pegue) y usted elige qué artículos e infracciones guardar. Use el texto <strong>vigente</strong>: así se ve cómo se actualizó cada
         artículo («modificado por…»). Todo queda como <strong>«Pendiente de validación»</strong> hasta que lo compare con el texto oficial.
-        También puede traer una <strong>guía de estudio</strong> en PDF, como el manual oficial de conducción del Ministerio de Transporte y la ANSV: se
-        separa por las secciones de su índice.
+        <template v-if="starterName">
+          El <strong>manual oficial de conducción</strong> del Ministerio de Transporte y la ANSV sí viene incluido, como <strong>guía de estudio</strong>,
+          separado por los temas de su índice.
+        </template>
+        <template v-else>
+          También puede traer una <strong>guía de estudio</strong> en PDF, como el manual oficial de conducción del Ministerio de Transporte y la ANSV: se
+          separa por las secciones de su índice.
+        </template>
       </span>
     </div>
 
@@ -397,19 +428,21 @@ async function saveSummary() {
           </span>
           <span class="badge" :class="badge(s.validationStatus)">{{ s.validationStatus === 'validated' ? '✓' : '!' }}</span>
         </button>
-        <p v-if="!sources.length" class="subtle">Agregue la primera fuente, por ejemplo el código o la ley de tránsito vigente.</p>
+        <p v-if="loadingManual" class="subtle" data-testid="starter-loading">Aula Digital ya trae el manual oficial de conducción. {{ loadingManual }}</p>
+        <p v-else-if="!sources.length" class="subtle">Agregue la primera fuente, por ejemplo el código o la ley de tránsito vigente.</p>
       </div>
 
       <div class="col">
         <div v-if="current && !search" class="card">
-          <div class="row">
-            <div class="spacer">
+          <div class="row source-head">
+            <div class="spacer source-title">
               <h2>{{ current.name }}</h2>
               <p class="subtle">
                 {{ current.issuer || 'Emisor sin indicar' }}<span v-if="current.consultedAt"> · consultada el {{ current.consultedAt }}</span>
               </p>
               <a v-if="current.url" :href="current.url" class="small" target="_blank" rel="noreferrer">{{ current.url }}</a>
             </div>
+            <div class="row source-actions">
             <span v-if="current.kind === 'guide'" class="badge badge-blue" data-testid="source-guide"><BookOpen :size="14" /> Guía de estudio</span>
             <span class="badge" :class="badge(current.validationStatus)">{{ validationStatuses[current.validationStatus] }}</span>
             <button v-if="hasPending" class="btn btn-sm" data-testid="validate-all" @click="confirmValidate = true">
@@ -418,6 +451,7 @@ async function saveSummary() {
             <button class="btn btn-sm" @click="editSource(current)"><Pencil :size="16" /> Editar</button>
             <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar fuente" @click="removeSource(current)"><Trash2 :size="16" /></button>
             <button class="btn btn-primary" data-testid="new-article" @click="newArticle"><Plus :size="18" /> {{ current.kind === 'guide' ? 'Sección' : 'Artículo' }}</button>
+            </div>
           </div>
           <p v-if="current.kind === 'guide'" class="small subtle" style="margin: 8px 0 0" data-testid="source-guide-note">
             Material oficial para aprender y sacar preguntas. No reemplaza la norma: para lo que dice la ley y las multas, use la norma vigente.
@@ -444,18 +478,23 @@ async function saveSummary() {
         <!-- Artículos, por capítulo -->
         <template v-if="tab === 'articles'">
           <section v-for="(g, gi) in groups" :key="gi" class="col" style="gap: 12px">
-            <button
-              v-if="foldable"
-              class="law-group law-group--fold"
-              :aria-expanded="groupOpen(g)"
-              data-testid="law-group"
-              @click="toggleGroup(g)"
-            >
-              <component :is="groupOpen(g) ? ChevronDown : ChevronRight" :size="20" />
-              <span class="spacer">{{ g.category || 'Sin tema' }}</span>
-              <span class="law-group-count">{{ groupCount(g) }}</span>
-            </button>
-            <h3 v-else-if="g.category" class="law-group" data-testid="law-group">{{ g.category }}</h3>
+            <div v-if="foldable || g.category" class="law-group-row">
+              <button
+                v-if="foldable"
+                class="law-group law-group--fold"
+                :aria-expanded="groupOpen(g)"
+                data-testid="law-group"
+                @click="toggleGroup(g)"
+              >
+                <component :is="groupOpen(g) ? ChevronDown : ChevronRight" :size="20" />
+                <span class="spacer">{{ g.category || 'Sin tema' }}</span>
+                <span class="law-group-count">{{ groupCount(g) }}</span>
+              </button>
+              <h3 v-else class="law-group" data-testid="law-group">{{ g.category }}</h3>
+              <button class="btn btn-sm law-group-use" data-testid="group-use" :title="`Agregar todo «${g.category || 'Sin tema'}» a una clase`" @click="useTopic(g)">
+                <ListPlus :size="16" /> Usar este tema en una clase
+              </button>
+            </div>
             <article
               v-for="a in groupOpen(g) ? g.items : []"
               :key="a.id"
@@ -483,6 +522,7 @@ async function saveSummary() {
                 <button class="btn btn-sm" data-testid="article-summary" @click="openSummary(a)">
                   <MessageSquareText :size="16" /> {{ a.summary ? 'Resumen' : 'Resumir' }}
                 </button>
+                <button class="btn btn-sm" data-testid="article-use" @click="useArticle(a)"><ListPlus :size="16" /> Usar en una clase</button>
                 <button class="btn btn-ghost btn-icon btn-sm" aria-label="Editar" @click="editArticle(a)"><Pencil :size="16" /></button>
                 <button class="btn btn-ghost btn-icon btn-sm" aria-label="Eliminar" @click="removeArticle(a)"><Trash2 :size="16" /></button>
               </div>
@@ -676,6 +716,7 @@ async function saveSummary() {
       @close="importing = false; importOrigin = 'web'"
       @saved="afterImport"
     />
+    <UseInClassDialog v-if="useIn" :title="useIn.title" :articles="useIn.articles" @close="useIn = null" />
 
     <Modal v-if="confirmValidate && current" title="¿Ya comparó todo con el documento oficial?" @close="confirmValidate = false">
       <p>
@@ -731,6 +772,19 @@ async function saveSummary() {
 </template>
 
 <style scoped>
+/* Cabecera de la fuente: el nombre no se aprieta; las etiquetas y los botones bajan si no caben. */
+.source-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.source-title {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+.source-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .law-tabs {
   position: sticky;
   top: 0;
@@ -750,6 +804,26 @@ async function saveSummary() {
   text-transform: uppercase;
   letter-spacing: 0.02em;
   font-size: 15px;
+}
+.law-group-row {
+  position: sticky;
+  top: 52px;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.law-group-row .law-group {
+  position: static;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.law-group-use {
+  flex: none;
+  white-space: nowrap;
+  background: var(--surface);
 }
 .law-group--fold {
   display: flex;

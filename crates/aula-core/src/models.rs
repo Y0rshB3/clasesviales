@@ -754,6 +754,12 @@ pub struct Settings {
     pub browser_zoom: f64,
     /// El profesor quitó de Inicio la lista «Para empezar».
     pub first_steps_hidden: bool,
+    /// La carga inicial (el manual que viene con la aplicación) ya se hizo, o el profesor
+    /// ya tenía ese manual. No se repite: si después lo borra, no vuelve solo.
+    pub starter_done: bool,
+    /// Ya se avisó que la carga inicial no se pudo hacer. Se sigue intentando al abrir la
+    /// aplicación, pero sin repetir el aviso cada vez.
+    pub starter_warned: bool,
 }
 
 /// Límites del tamaño de la letra de las páginas web.
@@ -796,6 +802,8 @@ impl Default for Settings {
             browser_enabled: true,
             browser_zoom: BROWSER_ZOOM_DEFAULT,
             first_steps_hidden: false,
+            starter_done: false,
+            starter_warned: false,
         }
     }
 }

@@ -270,6 +270,8 @@ pub fn run() {
             let core = Core::open(&data_dir, host.clone(), host.clone(), Arc::new(KeyringSecrets))
                 .map_err(|e| Box::<dyn std::error::Error>::from(ApiError::from(e).message))?;
             core.set_updater(Arc::new(TauriUpdater(handle.clone())));
+            // Carga inicial: el manual oficial que viene en la carpeta de la aplicación (ADR-30).
+            core.set_starter_dir(app.path().resource_dir().ok().map(|d| d.join("carga-inicial")));
             app.manage(core.clone());
             // Navegador de la clase: una ventana aparte, sin ningún permiso, con su propia carpeta
             // de datos. Sus avisos llegan al núcleo desde el hilo del navegador, nunca desde

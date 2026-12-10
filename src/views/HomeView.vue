@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, CircleCheck, GraduationCap, Monitor, Play, Plus, Smartphone, Sparkles, TriangleAlert, Pencil, Wifi } from 'lucide-vue-next'
 import type { AiStatus, HomeSummary } from '@shared/types'
@@ -12,6 +12,7 @@ import { useClassroom } from '@/stores/classroom'
 import { greeting } from '@/texts/es'
 import { useDemo } from '@/composables/useDemo'
 import { firstSteps, type FirstStep } from '@/lib/firstSteps'
+import { starter, starterProgress } from '@/lib/starter'
 import NewClassDialog from '@/components/NewClassDialog.vue'
 import StartClassDialog from '@/components/StartClassDialog.vue'
 
@@ -30,13 +31,24 @@ const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1)
 
 onMounted(async () => {
   home.value = (await ui.attempt(() => api.home())) ?? null
+  manualIncluded.value = !!(await api.starter.available().catch(() => null))
   if ((ui.settings?.aiProvider ?? 'none') !== 'none') ai.value = (await ui.attempt(() => api.ai.status())) ?? null
 })
 
 const projectorOk = computed(() => projectors.value.length > 0)
 
+// La carga inicial (el manual que viene con la aplicación) corre sola: aquí se ve cómo va.
+const loadingManual = computed(() => starterProgress(starter))
+watch(
+  () => starter.phase,
+  async (phase) => {
+    if (phase === 'done') home.value = (await ui.attempt(() => api.home())) ?? home.value
+  },
+)
+
 // «Para empezar»: la carga inicial, paso a paso. Se va cuando todo está hecho o el profesor la quita.
-const steps = computed(() => (home.value ? firstSteps(home.value) : []))
+const manualIncluded = ref(false)
+const steps = computed(() => (home.value ? firstSteps(home.value, { manualIncluded: manualIncluded.value }) : []))
 const stepsDone = computed(() => steps.value.filter((s) => s.done).length)
 const showSteps = computed(() => steps.value.length > 0 && stepsDone.value < steps.value.length && !ui.settings?.firstStepsHidden && !ui.demoActive)
 function doStep(step: FirstStep) {
@@ -114,9 +126,13 @@ async function hideSteps() {
           <span v-else class="step-mark step-number">{{ i + 1 }}</span>
           <div class="spacer">
             <strong :class="{ 'step-done': st.done }">{{ st.title }}</strong>
-            <p v-if="!st.done" class="small muted">{{ st.hint }}</p>
+            <p v-if="!st.done && st.id === 'manual' && loadingManual" class="small muted" data-testid="first-step-manual-loading">
+              Aula Digital ya lo trae. {{ loadingManual }}
+            </p>
+            <p v-else-if="!st.done" class="small muted">{{ st.hint }}</p>
           </div>
           <span v-if="st.done" class="badge badge-ok">Listo</span>
+          <span v-else-if="st.id === 'manual' && loadingManual" class="badge">Cargando…</span>
           <button v-else class="btn" :data-testid="`first-step-${st.id}-go`" @click="doStep(st)">{{ st.action }}</button>
         </div>
       </div>

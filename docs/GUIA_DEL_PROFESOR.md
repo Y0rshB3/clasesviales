@@ -20,7 +20,7 @@ Al abrir Aula Digital por primera vez, un asistente de tres pasos le ayuda a:
 
 Después de la bienvenida, en **Inicio** aparece la lista **Para empezar**. Son los cuatro pasos para dejar lista su primera clase, y cada uno tiene un botón que lo lleva al sitio:
 
-1. **Traiga el manual oficial de conducción** → abre Normativa en «Traer artículos», en la pestaña «Desde un PDF» (vea [El manual oficial de conducción como base](#el-manual-oficial-de-conducción-como-base)).
+1. **El manual oficial de conducción, por temas.** Ya viene con Aula Digital y se carga solo la primera vez que abre la aplicación: este paso aparece **Listo** sin que usted haga nada (vea [El manual oficial de conducción como base](#el-manual-oficial-de-conducción-como-base)).
 2. **Cree su primera clase.**
 3. **Prepare preguntas para sus alumnos.**
 4. **Dicte la clase con el proyector.**
@@ -56,6 +56,7 @@ La opción **Demostración** (en el menú de la izquierda, junto a Ayuda) abre A
 4. En cada parte:
    - **Material**: agregue un PDF, un video MP4 o una imagen. También puede **arrastrarlos** desde el Explorador de Windows.
    - **Pregunta**: elija del banco, cree una o **pegue varias desde Word**.
+   - **Manual o norma**: tome un tema o una sección del manual de conducción (o un artículo de una norma). Vea [El manual como un diccionario](#el-manual-como-un-diccionario).
    - **Notas privadas**: recordatorios que solo verá usted.
 5. La barra de arriba indica si el contenido cabe en el tiempo («Cuadra justo», «Sobran 5 min de contenido»…).
 
@@ -211,7 +212,7 @@ Pulse **Plantilla Excel**, complétela, guárdela como CSV y use **Importar Exce
 
 ## 4. Normativa
 
-En **Normativa** se guardan las normas y los artículos que respaldan sus preguntas. Aula Digital no trae leyes incluidas ni las inventa: lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta, o como una parte más de la clase.
+En **Normativa** se guardan las normas y los artículos que respaldan sus preguntas. Aula Digital no trae leyes incluidas ni las inventa (lo único que trae es el manual oficial de conducción, como guía de estudio): lo que no esté verificado aparece como **«Pendiente de validación»**. Luego puede relacionar cada pregunta con su artículo. El artículo se muestra al revelar la respuesta, o como una parte más de la clase.
 
 ![Normativa](capturas/05-normativa.jpg)
 
@@ -281,8 +282,20 @@ El resumen de la IA es un borrador. Compárelo con el artículo y marque **«Rev
 
 El Ministerio de Transporte y la Agencia Nacional de Seguridad Vial (ANSV) publican el **«Manual de referencia para la conducción de vehículos»** en PDF. Trae lo básico para obtener la licencia y, según el mismo manual, el examen teórico se basa en sus temas. Por eso sirve como **base** de su Normativa. Después usted agrega lo demás: la ley vigente y sus propias secciones.
 
-1. Descargue el PDF desde la página oficial de la ANSV o del Ministerio de Transporte.
-2. Pulse **Normativa → Traer artículos → Desde un PDF** y elíjalo. Aula Digital reconoce que es un **manual** y lo separa por las secciones de su índice («1.2.1 La licencia de tránsito», «2.1.2.5 El alcohol…»). El glosario queda término por término.
+**Ya viene con Aula Digital.** La primera vez que abre la aplicación, el manual se carga solo: en unos segundos aparece el aviso «…ya está en Normativa, separado por temas» y lo encuentra en **Normativa**, con sus secciones bajo los temas del índice («1.2. Documentos obligatorios», «2.1.2. Normas de tránsito»…) y el glosario término por término. El PDF queda también en **Materiales**. No necesita Internet ni buscar ningún archivo.
+
+![El manual, ya cargado al abrir la aplicación](capturas/89-manual-ya-cargado.jpg)
+
+*(En la captura el manual es uno inventado para las pruebas.)*
+
+- Es la **copia exacta** del PDF oficial (edición 2026): no se le cambió nada.
+- Se carga **una sola vez**. Si lo borra, no vuelve solo.
+- Si usted ya lo había traído por su cuenta, Aula Digital lo reconoce y no lo duplica.
+
+**Si lo borró, o si salió una edición nueva:**
+
+1. Pulse **Normativa → Traer artículos → Desde un PDF**.
+2. Pulse **Usar el manual que viene con Aula Digital**. Si tiene una edición más nueva que descargó de la página de la ANSV o del Ministerio de Transporte, pulse **Elegir el PDF** y elíjala.
 3. Pulse **Marcar todos** y **Guardar**.
 
 ![Traer el manual por secciones](capturas/65-traer-manual-por-secciones.jpg)
@@ -294,6 +307,7 @@ Queda como **guía de estudio**:
 - **Para enseñar:** puede sacar preguntas con la IA de una sección o proyectarla en clase («Sección 2.1 · …»).
 - **No reemplaza la norma.** El mismo manual lo aclara. Para lo que dice la ley y las multas, traiga también el Código Nacional de Tránsito vigente.
 - **El texto no se cambia,** porque el manual pide no alterarlo. Sus explicaciones van en el resumen o en secciones propias (**+ Sección**).
+- **Llega «Pendiente de validación»,** como todo lo que se trae: el texto se saca del PDF y las tablas pueden quedar desordenadas. Cuando lo haya revisado, pulse **Ya revisé todo** (más abajo).
 
 ![El manual como guía de estudio](capturas/66-normativa-guia-de-estudio.jpg)
 
@@ -302,6 +316,37 @@ Queda como **guía de estudio**:
 ![Los temas del manual, plegados](capturas/86-normativa-temas-plegados.jpg)
 
 **Buscar** no depende de tildes ni de mayúsculas: «senal» encuentra «Señal».
+
+### El manual como un diccionario
+
+El manual ya está cargado: usted solo dice **qué va a usar**. Hay dos formas.
+
+**1. Desde Normativa: «voy a usar este tema».**
+
+1. Abra **Normativa** y busque el tema (o escriba una palabra arriba, en **Buscar**).
+2. Pulse **Usar este tema en una clase** (al lado del nombre del tema) para llevarse todas sus secciones, o **Usar en una clase** en una sola sección o en un término del glosario.
+3. Elija **en cuál clase** y **en qué parte**. Si todavía no tiene la clase, elija **Crear una clase nueva…** y póngale nombre.
+4. Pulse **Agregar a la clase**. El aviso trae el botón **Abrir la clase**.
+
+![Usar un tema del manual en una clase](capturas/90-usar-un-tema-en-una-clase.jpg)
+
+La ventana dice qué se lleva y **de qué páginas del PDF sale** («2 secciones · págs. 4 a 5 de «Manual…»»). Lo que ya estaba en esa parte de la clase no se repite.
+
+**2. Al armar la clase: «Manual o norma».**
+
+1. En la parte de la clase, pulse **Manual o norma**.
+2. Aparece el manual por los temas de su índice, cada uno con sus páginas. Abra un tema para ver sus secciones, o pulse **Usar todo el tema**.
+3. O escriba una palabra en **Buscar** («glorieta», «alcohol», «senal de pare»): salen las secciones y los términos donde aparece, con **el trozo del texto resaltado** y su página.
+4. Marque lo que quiere y pulse **Agregar**.
+
+![El manual por temas al armar la clase](capturas/91-manual-como-diccionario.jpg)
+
+**Siempre dice de dónde sale.** En la clase, cada elemento dice «Manual… · pág. 24». Y en clase, la pantalla de alumnos muestra arriba el nombre del manual y la página: los alumnos saben dónde encontrarlo.
+
+![La pantalla de alumnos dice el manual y la página](capturas/92-alumnos-seccion-con-su-pagina.jpg)
+
+- La página es **donde empieza** la sección en el PDF. Una sección larga sigue en las páginas siguientes.
+- Las **leyes** no vienen incluidas (el manual las explica, pero no es la ley). Si trae el Código Nacional de Tránsito con **Traer artículos**, sus artículos aparecen aquí mismo, en **Buscar en:**.
 
 **Cuando termine de revisarlo.** Todo lo que se trae queda «Pendiente de validación». Cuando haya comparado el texto con el documento oficial, pulse **Ya revisé todo**: la aplicación le pregunta una vez y marca la guía y todas sus secciones como validadas. (Cada sección también se puede cambiar por separado, con el lápiz.)
 

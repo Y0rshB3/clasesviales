@@ -4,6 +4,19 @@ Cada versión publicada toma de aquí lo que trae (la sección con su número). 
 que ve el profesor en «Versión nueva» y en «Novedades» después de actualizar: escríbalo
 en palabras sencillas.
 
+## 1.2.0
+
+El manual oficial de conducción ya viene con Aula Digital.
+
+• La primera vez que abre la aplicación, el «Manual de referencia para la conducción de vehículos» se carga solo: queda en Normativa, separado por los temas de su índice, y el PDF queda en Materiales. No necesita Internet y tarda unos segundos.
+• Úselo como un diccionario: en Normativa, cada tema tiene «Usar este tema en una clase» y cada sección «Usar en una clase». Usted dice en cuál clase y en qué parte, y queda agregado.
+• Al armar una clase, el botón «Manual o norma» abre el manual por temas. Busque una palabra (glorieta, alcohol, señal de pare) y verá el trozo donde aparece, resaltado.
+• Siempre dice de qué página del PDF sale: al elegir, en la clase y arriba en la pantalla de alumnos.
+• Llega como «Pendiente de validación», igual que todo lo que se trae de un documento: compárelo con el PDF y pulse «Ya revisé todo».
+• Si usted ya había traído el manual, no se duplica ni se cambia nada de lo suyo.
+• Si lo borra y lo quiere de nuevo: Normativa → «Traer artículos» → «Desde un PDF» → «Usar el manual que viene con Aula Digital».
+• El manual es material de estudio de la Agencia Nacional de Seguridad Vial y el Ministerio de Transporte; se incluye sin cambios. No reemplaza el Código Nacional de Tránsito.
+
 ## 1.1.0
 
 Páginas web y videos de otras plataformas, en la pantalla de alumnos.

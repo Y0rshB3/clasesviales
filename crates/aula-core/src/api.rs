@@ -218,6 +218,17 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             let x: classes::NewItem = args(a)?;
             ok(classes::add_item(&core.db(), &x)?)
         }
+        "items.addMany" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A {
+                block_id: String,
+                item_type: ItemType,
+                ref_ids: Vec<String>,
+            }
+            let x: A = args(a)?;
+            ok(classes::add_items(&mut core.db(), &x.block_id, x.item_type, &x.ref_ids)?)
+        }
         "items.setPages" => {
             #[derive(Deserialize)]
             #[serde(rename_all = "camelCase")]
@@ -544,6 +555,22 @@ async fn run(core: &Core, cmd: &str, a: Value) -> AppResult<Value> {
             }
             let x: A = args(a)?;
             ok(crate::lawtext::fetch(core, &x.url).await?)
+        }
+        // Carga inicial: el manual que viene con la aplicación (ADR-30).
+        // Cómo se llama ese manual, si la aplicación trae alguno.
+        "starter.available" => {
+            let name = if core.demo_active() { None } else { core.starter_dir().and_then(|d| crate::starter::manual_in(&d)).map(|(_, m)| m.name) };
+            ok(name)
+        }
+        "starter.manual" => {
+            #[derive(Deserialize)]
+            struct A {
+                /// El profesor lo pidió en «Traer artículos»: vale aunque la carga inicial ya se haya hecho.
+                #[serde(default)]
+                force: bool,
+            }
+            let x: A = args(a)?;
+            ok(starter_manual(core, x.force).await?)
         }
         "legal.importArticles" => {
             #[derive(Deserialize)]
@@ -1177,6 +1204,46 @@ pub fn dispatch_audience(core: &Core, cmd: &str, a: Value) -> Result<Value, ApiE
 }
 
 /// Copia archivos a la biblioteca. Cada archivo informa su propio resultado.
+/// Deja en Materiales el manual que viene con la aplicación y dice cuál es, para que la
+/// interfaz lo separe por secciones.
+///
+/// Sin `force` es la carga de la primera vez: devuelve `None` si ya se hizo, si la
+/// aplicación no trae manual o si el profesor ya lo tiene (y en ese caso lo anota, para
+/// no volver a mirar). Nunca en la demostración.
+async fn starter_manual(core: &Core, force: bool) -> AppResult<Option<crate::starter::StarterManual>> {
+    if core.demo_active() || (!force && misc::load_settings(&core.db())?.starter_done) {
+        return Ok(None);
+    }
+    let Some((path, entry)) = core.starter_dir().and_then(|d| crate::starter::manual_in(&d)) else {
+        return Ok(None);
+    };
+    let done = |core: &Core| core.update_settings(&json!({ "starterDone": true })).map(|_| None);
+    // Una guía con ese nombre (por ejemplo, otra edición que trajo a mano): no se toca nada.
+    if !force && crate::starter::already_has(&legal::list_sources(&core.db())?, None, &entry.name) {
+        return done(core);
+    }
+    let failed = || AppError::user("No se pudo abrir el manual que viene con la aplicación. Puede traerlo desde su propio PDF.");
+    let c = core.clone();
+    let p = path.display().to_string();
+    let result = tokio::task::spawn_blocking(move || import_files(&c, &[p], None)).await.map_err(|_| failed())?.pop().ok_or_else(failed)?;
+    let Some(res) = result.resource else {
+        return Err(result.error.map(AppError::user).unwrap_or_else(failed));
+    };
+    {
+        let db = core.db();
+        resources::set_source_only(&db, &res.id, false)?;
+        // Recién copiado: en Materiales lleva el nombre oficial, no el del archivo.
+        if !result.already_existed {
+            resources::update_resource(&db, &res.id, &resources::ResourcePatch { title: Some(entry.name.clone()), ..Default::default() })?;
+        }
+    }
+    // El mismo PDF ya es la base de una fuente: el profesor lo trajo por su cuenta.
+    if !force && crate::starter::already_has(&legal::list_sources(&core.db())?, Some(&res.id), &entry.name) {
+        return done(core);
+    }
+    Ok(Some(crate::starter::StarterManual { resource_id: res.id, name: entry.name, issuer: entry.issuer, url: entry.url, notes: entry.notes }))
+}
+
 pub fn import_files(core: &Core, paths: &[String], module_id: Option<&str>) -> Vec<ImportResult> {
     paths
         .iter()

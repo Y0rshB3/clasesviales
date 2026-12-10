@@ -2807,3 +2807,148 @@ async fn comprobacion_de_conexion_de_verdad() {
         assert_eq!(preflight_with(bad, t, never).await, Err(BrowserFailure::NotFound), "{bad}");
     }
 }
+
+/// Carpeta de carga inicial de prueba: un PDF (falso pero válido) y su descripción.
+fn starter_dir(name: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Manual_de_prueba.pdf"), format!("%PDF-1.4\n% {name}\n")).unwrap();
+    std::fs::write(
+        dir.path().join(crate::starter::MANIFEST),
+        json!({"manual": {"file": "Manual_de_prueba.pdf", "name": name, "issuer": "Entidad de prueba", "notes": "Copia sin cambios."}}).to_string(),
+    )
+    .unwrap();
+    dir
+}
+
+fn guide_target(name: &str, resource_id: Option<&str>) -> Value {
+    json!({"sourceId": null, "newSource": {"name": name, "issuer": "", "url": "", "consultedAt": "", "notes": "", "validationStatus": "pending", "kind": "guide", "resourceId": resource_id}})
+}
+
+fn one_section() -> Value {
+    json!([{"number": "1.1", "title": "La vía", "text": "Texto de la sección.", "category": "1. Las normas", "modifications": "", "page": 3}])
+}
+
+#[tokio::test]
+async fn la_carga_inicial_deja_el_manual_en_materiales_una_sola_vez() {
+    let (_dir, core, _rec) = setup();
+    let name = "Manual de prueba de la carga inicial";
+
+    // La aplicación no trae manual: no hay nada que cargar y nada cambia.
+    assert_eq!(call(&core, "starter.available", json!({})).await, Value::Null);
+    assert_eq!(call(&core, "starter.manual", json!({})).await, Value::Null);
+    assert_eq!(call(&core, "settings.get", json!({})).await["starterDone"], json!(false));
+
+    // Con el manual: queda en Materiales con su nombre oficial y la interfaz recibe de quién es.
+    let starter = starter_dir(name);
+    core.set_starter_dir(Some(starter.path().to_path_buf()));
+    assert_eq!(call(&core, "starter.available", json!({})).await, json!(name));
+    let manual = call(&core, "starter.manual", json!({})).await;
+    let id = manual["resourceId"].as_str().unwrap().to_string();
+    assert_eq!(manual["name"], json!(name));
+    assert_eq!(manual["issuer"], json!("Entidad de prueba"));
+    assert_eq!(manual["notes"], json!("Copia sin cambios."));
+    let listed = call(&core, "resources.list", json!({})).await;
+    assert_eq!(listed.as_array().unwrap().len(), 1, "se ve en Materiales");
+    assert_eq!(listed[0]["title"], json!(name));
+    assert_eq!(listed[0]["kind"], json!("pdf"));
+
+    // Si se cerró a medias, la siguiente vez sigue con el mismo PDF: no se duplica.
+    assert_eq!(call(&core, "starter.manual", json!({})).await["resourceId"], json!(id));
+    assert_eq!(call(&core, "resources.list", json!({})).await.as_array().unwrap().len(), 1);
+
+    // La interfaz guarda las secciones. Desde ahí la carga inicial ya está hecha.
+    call(&core, "legal.importArticles", json!({"target": guide_target(name, Some(&id)), "articles": one_section()})).await;
+    assert_eq!(call(&core, "home.summary", json!({})).await["guideCount"], json!(1));
+    assert_eq!(call(&core, "starter.manual", json!({})).await, Value::Null);
+    assert_eq!(call(&core, "settings.get", json!({})).await["starterDone"], json!(true));
+
+    // El profesor borra la guía: no vuelve sola…
+    let source = call(&core, "legal.sources", json!({})).await[0]["id"].as_str().unwrap().to_string();
+    call(&core, "legal.deleteSource", json!({"id": source})).await;
+    assert_eq!(call(&core, "starter.manual", json!({})).await, Value::Null);
+    // …pero la puede pedir en «Traer artículos».
+    assert_eq!(call(&core, "starter.manual", json!({"force": true})).await["resourceId"], json!(id));
+
+    // En la demostración no hay carga inicial.
+    call(&core, "demo.start", json!({})).await;
+    assert_eq!(call(&core, "starter.available", json!({})).await, Value::Null);
+    assert_eq!(call(&core, "starter.manual", json!({"force": true})).await, Value::Null);
+    call(&core, "demo.stop", json!({})).await;
+}
+
+#[tokio::test]
+async fn la_carga_inicial_no_duplica_el_manual_que_el_profesor_ya_trajo() {
+    let name = "Manual de prueba de la carga inicial";
+
+    // Ya tiene una guía con ese nombre (otra edición, traída a mano): no se copia nada.
+    let (_dir, core, _rec) = setup();
+    let starter = starter_dir(name);
+    core.set_starter_dir(Some(starter.path().to_path_buf()));
+    call(&core, "legal.importArticles", json!({"target": guide_target("MANUAL DE PRUEBA de la carga inicial", None), "articles": one_section()})).await;
+    assert_eq!(call(&core, "starter.manual", json!({})).await, Value::Null);
+    assert_eq!(call(&core, "settings.get", json!({})).await["starterDone"], json!(true));
+    assert_eq!(call(&core, "resources.list", json!({})).await.as_array().unwrap().len(), 0);
+    assert_eq!(call(&core, "legal.sources", json!({})).await.as_array().unwrap().len(), 1);
+
+    // Ya trajo ese mismo PDF y le puso otro nombre: se reconoce por el archivo.
+    let (_dir, core, _rec) = setup();
+    core.set_starter_dir(Some(starter.path().to_path_buf()));
+    let pdf = starter.path().join("Manual_de_prueba.pdf").display().to_string();
+    let imported = call(&core, "resources.import", json!({"paths": [pdf]})).await;
+    let id = imported[0]["resource"]["id"].as_str().unwrap().to_string();
+    call(&core, "legal.importArticles", json!({"target": guide_target("Mi manual", Some(&id)), "articles": one_section()})).await;
+    assert_eq!(call(&core, "starter.manual", json!({})).await, Value::Null);
+    assert_eq!(call(&core, "settings.get", json!({})).await["starterDone"], json!(true));
+    let listed = call(&core, "resources.list", json!({})).await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_ne!(listed[0]["title"], json!(name), "no le cambia el nombre que ya tenía");
+}
+
+/// Secciones de un manual de prueba: dos de un tema, una de otro y un término del glosario.
+fn dictionary_sections() -> Value {
+    json!([
+        {"number": "1.1", "title": "La vía", "text": "Texto de la vía.", "category": "1. Las normas", "modifications": "", "page": 3},
+        {"number": "1.2", "title": "El carril", "text": "Texto del carril.", "category": "1. Las normas", "modifications": "", "page": 4},
+        {"number": "2.1", "title": "La distancia", "text": "Texto de la distancia.", "category": "2. Conducir", "modifications": "", "page": 9},
+        {"number": "", "title": "Acera", "text": "Parte de la vía para caminar.", "category": "Glosario", "modifications": "", "page": 12},
+    ])
+}
+
+#[tokio::test]
+async fn usar_un_tema_del_manual_lo_agrega_completo_y_dice_de_que_pagina_sale() {
+    let (_dir, core, _rec) = setup();
+    let report = call(&core, "legal.importArticles", json!({"target": guide_target("Manual de prueba", None), "articles": dictionary_sections()})).await;
+    let source_id = report["sourceId"].as_str().unwrap().to_string();
+    let articles = call(&core, "legal.articles", json!({"sourceId": source_id})).await;
+    let topic: Vec<String> =
+        articles.as_array().unwrap().iter().filter(|a| a["category"] == "1. Las normas").map(|a| a["id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(topic.len(), 2);
+
+    let class = call(&core, "classes.create", json!({"moduleId": null, "title": "Clase con el manual", "targetMinutes": 60, "templateId": "builtin:60"})).await;
+    let block = class["blocks"][0]["id"].as_str().unwrap().to_string();
+
+    // Todo el tema, de una vez y en el orden del manual. Cada elemento sabe su página.
+    let class = call(&core, "items.addMany", json!({"blockId": block, "itemType": "article", "refIds": topic})).await;
+    let items = class["blocks"][0]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["article"]["number"], "1.1");
+    assert_eq!(items[0]["article"]["page"], 3);
+    assert_eq!(items[1]["article"]["number"], "1.2");
+    assert_eq!(items[1]["article"]["page"], 4);
+
+    // Si uno no existe no entra ninguno: la clase no queda a medias.
+    let glossary = articles.as_array().unwrap().iter().find(|a| a["title"] == "Acera").unwrap()["id"].as_str().unwrap().to_string();
+    let bad = dispatch(&core, "items.addMany", json!({"blockId": block, "itemType": "article", "refIds": [glossary, "no-existe"]})).await;
+    assert!(bad.is_err());
+    let class = call(&core, "classes.get", json!({"id": class["id"]})).await;
+    assert_eq!(class["blocks"][0]["items"].as_array().unwrap().len(), 2, "no quedó nada a medias");
+
+    // En clase, la pantalla de alumnos dice de qué manual y de qué página sale.
+    call(&core, "classroom.start", json!({"classId": class["id"]})).await;
+    call(&core, "classroom.next", json!({})).await;
+    let stage = &call(&core, "classroom.state", json!({})).await["audience"]["stage"];
+    assert_eq!(stage["type"], "article");
+    assert_eq!(stage["sourceName"], "Manual de prueba");
+    assert_eq!(stage["label"], "Sección 1.1");
+    assert_eq!(stage["page"], 3);
+}

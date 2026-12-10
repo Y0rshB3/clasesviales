@@ -37,6 +37,7 @@ import StartClassDialog from '@/components/StartClassDialog.vue'
 import DurationPicker from '@/components/DurationPicker.vue'
 import { linkMeta } from '@/lib/linkTexts'
 import { articleName } from '@shared/lawFormat'
+import { originLabel } from '@/lib/dictionary'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -103,9 +104,7 @@ function setMinutes(b: Block, delta: number) {
 }
 
 async function addItems(block: Block, type: ItemType, ids: string[]) {
-  for (const id of ids) {
-    await apply(() => api.items.add({ blockId: block.id, itemType: type, refId: id, position: null }))
-  }
+  if (ids.length) await apply(() => api.items.addMany(block.id, type, ids))
   picker.value = null
   if (ids.length) ui.toast(`${ids.length === 1 ? 'Se agregó 1 elemento' : `Se agregaron ${ids.length} elementos`} a «${block.title}».`, 'ok')
 }
@@ -138,7 +137,8 @@ function itemMeta(it: BlockItem): string {
     const c = it.question.options.findIndex((o) => o.isCorrect)
     return it.question.kind === 'poll' ? 'Encuesta' : `Pregunta · correcta: ${c >= 0 ? String.fromCharCode(65 + c) : '—'}`
   }
-  if (it.article) return it.article.sourceName
+  // De dónde sale: la fuente y la página de su PDF.
+  if (it.article) return originLabel(it.article)
   return ''
 }
 
@@ -331,7 +331,7 @@ async function duplicate(asTemplate: boolean) {
           <div class="row" style="margin: 10px 0 0 14px">
             <button class="btn btn-sm" data-testid="add-material" @click.stop="select(b); picker = { block: b, tab: 'resource' }"><Upload :size="16" /> Material</button>
             <button class="btn btn-sm" data-testid="add-question" @click.stop="select(b); picker = { block: b, tab: 'question' }"><ListChecks :size="16" /> Pregunta</button>
-            <button class="btn btn-sm" @click.stop="select(b); picker = { block: b, tab: 'article' }"><Scale :size="16" /> Artículo</button>
+            <button class="btn btn-sm" data-testid="add-article" title="Secciones del manual o artículos de una norma" @click.stop="select(b); picker = { block: b, tab: 'article' }"><Scale :size="16" /> Manual o norma</button>
             <button class="btn btn-sm" data-testid="create-slides" @click.stop="createSlides(b)"><LayoutPanelTop :size="16" /> Diapositivas</button>
             <span v-if="!b.items.length && b.kind !== 'break'" class="subtle">o suelte aquí sus archivos</span>
             <span v-if="!b.items.length && b.kind === 'break'" class="subtle">Durante la pausa, el proyector muestra una cuenta regresiva.</span>
